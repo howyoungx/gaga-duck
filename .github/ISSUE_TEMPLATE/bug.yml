@@ -1,0 +1,26 @@
+name: 它哪儿不对劲
+description: 长歪了、卡住了、点不到、说错话，都可以报
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: 出了什么事
+      description: 你做了什么，它做了什么。有截图或录屏最好，直接拖进来。
+    validations:
+      required: true
+  - type: input
+    id: where
+    attributes:
+      label: 在哪儿
+      description: Windows 10 还是 11、屏幕缩放多少；网页版就写用的什么浏览器、手机还是电脑
+      placeholder: Windows 11，150% 缩放
+    validations:
+      required: true
+  - type: dropdown
+    id: again
+    attributes:
+      label: 还会再来吗
+      options:
+        - 每次都这样
+        - 有时候
+        - 只见过一次

@@ -1,0 +1,102 @@
+# GAGA · 一只住在桌面上的白胖鸭
+
+Windows 桌面宠物，用 Rust 从头写的：下载 2.4 MB，不用安装，不联网。网页里也能玩。
+
+浑身都软，就嘴硬。捏脸、捏肚子会 duang duang 弹；捏翅膀扇两下，捏嘴巴嘎嘎叫；能喂、能揉、能一起玩；叫它玩，它先说不去，其实脚已经去了。几天没人理，它会难过，会背上小包袱去芦苇塘待一阵；晚上自己上床睡觉。
+
+<p align="center">
+  <img src="docs/img/cheek.webp" width="26%" alt="捏脸：往外拉，像麻薯一样长">
+  <img src="docs/img/wing.webp" width="26%" alt="捏翅膀，它扇两下">
+  <img src="docs/img/feed.webp" width="26%" alt="喂它吃甜玉米">
+  <img src="docs/img/night.webp" width="16%" alt="十点半自己上床睡觉">
+</p>
+
+**先玩一下**：<https://nm-technology.com/gaga/>（网页版，电脑和手机都行）　·　**下载 Windows 版**：[Releases](../../releases/latest)　·　[English](#english)
+
+## 启动、使用、退出
+
+1. **启动**：下载 `GAGA-windows.zip`，解压，双击 `GAGA.exe`。不用安装；Windows 10、11 都行。跳出蓝框就点「更多信息 → 仍要运行」（程序没有签名，电脑不认识它）。
+2. **使用**：按住身上哪儿都能捏，拉远就整只拎起来，放哪儿它就住哪儿（放到屏幕最左边或最右边，它会躲出去只露半张脸，点一下就回来）；右键是菜单：喂它、一起玩、哄它睡、换大小、关声音、改作息、嘴硬不嘴硬。
+3. **隐藏**：右键 → 隐藏；点右下角的鸭子头，或再双击一次 `GAGA.exe`，它就回来。
+4. **退出**：右键 → 退出，说声再见就走（不到一秒），后台不留东西。
+
+更细的说明在 [docs/使用说明.txt](docs/使用说明.txt)（下载包里也有一份）。
+
+## 它不做什么
+
+不联网，不看你在按什么，不弹广告，没有等级和抽卡，不会偷偷跟着电脑启动。这不只是说说：[`tools/build.sh`](tools/build.sh) 编完会把程序翻一遍，里面只要有监听键盘、读别的程序或联网的系统接口，就不算编成。
+
+放着不管时约占一个核的 1% 到 3%（看电脑新旧），内存十来 MB，睡着时 20 MB。想自己量，在 `GAGA.exe` 旁边打开命令行，输入 `GAGA --measure 60`。没有用浏览器内核，也不用显卡：每一张画都是自己算出来的。
+
+## 仓库里有什么
+
+| 文件夹 | 是什么 |
+|---|---|
+| `crates/core` | 整只鸭子：形象、骨架、软体弹簧、画图、动作、心情、声音、台词、菜单、存档。没有任何平台代码 |
+| `crates/win` | Windows 外壳：两扇透明窗口、右键菜单、托盘、播放声音、存档文件 |
+| `crates/web` 与 `site/` | 网页版：同一只鸭子编成 WebAssembly，加上那张网页 |
+| `crates/studio` | 摄影棚：不开窗口，把任何动作画成一张连环图，改动作时靠它看效果、测速度 |
+| `docs/` | [结构，和写新动作的规矩](docs/architecture.md)、[设计稿：长相、手感、心情、作息的全部规则](docs/design.md)、[要做到的事](docs/requirements.md)、[声音是怎么合成的](docs/sound.md)、[在真 Windows 上逐条检查](docs/真机检查.md) |
+| `tools/` | 打包、录动画、检查网页、在 Linux 上用 Wine 真的跑 exe（要装哪些，`tools/wine.sh` 开头写着）、在 GitHub 的真 Windows 上像人一样用一遍 |
+
+代码注释是英文，文档是中文。
+
+## 自己编
+
+在 Linux 上编，出来的就是 Windows 程序和网页。要四样东西：
+
+- [Rust](https://rustup.rs)（用的是 1.101），加两个目标：
+  `rustup target add x86_64-pc-windows-gnullvm wasm32-unknown-unknown`
+- [llvm-mingw](https://github.com/mstorsjo/llvm-mingw/releases)（用的是 20261215 的 `ucrt` 版）：解压，把里面的 `bin` 放进 `PATH`
+- C 编译器，Rust 链接时要用（Ubuntu、Debian：`sudo apt install build-essential`；只编网页版不用）
+- Python 3
+
+```
+tools/build.sh                                      # 编出 site/GAGA-windows.zip 和 site/gaga.wasm
+python3 -m http.server -b 127.0.0.1 -d site         # 开那张网页：http://127.0.0.1:8000
+cargo test --profile quick -p gaga-core --lib       # 规则、手感、画图的测试；去掉 --lib 是全部，要久得多
+cargo test --profile quick -p gaga-web -p gaga-win  # 两个外壳的测试
+cargo run --profile quick -p studio -- looks        # 把所有表情画成一张图：shots/looks.png
+```
+
+只想改网页版的话，不用装 llvm-mingw：`cargo build --release -p gaga-web --target wasm32-unknown-unknown && cp target/wasm32-unknown-unknown/release/gaga.wasm site/`。
+
+[`ci.yml`](.github/workflows/ci.yml) 里是同样的步骤，每次改动都在一台全新的电脑上从头走一遍。
+
+## 正在做
+
+- 跳绳、接零食不再铺一块大背景：小鸡和绳子就在你自己的桌面上。
+- 能一起做的事多六样：健身、读书、画肚皮、捉迷藏、上班、洗澡。`acts/together/` 里已经有它们的壳子，做完一样放进菜单一样。
+
+## 想改它
+
+- **教它一个新动作**：小动作最快：在 `crates/core/src/acts/gesture.rs` 的 `pose()` 里加一段，名字写进 `ALL`（画得出来）和 `SMALL`（它自己会想起来做），再 `cargo run --profile quick -p studio -- act gesture with=名字`，连环图在 `shots/act-gesture.png`。要自己一个文件的，照 `acts/here.rs` 写，在 `acts/mod.rs` 登记两处：`pub mod 名字;` 和 `by_name` 里的一行。规矩在 [docs/architecture.md](docs/architecture.md)。
+- **改台词**：都在 `crates/core/src/lines.rs`。每句不超过 16 个字，不说教，不卖惨。改完跑 `cargo test --profile quick -p gaga-core --lib -- lines:: text::`，不合规矩的会被点名；要是说缺字，换个字，或照 `tools/letters/make.py` 开头重做字库。
+- **换嗓子**：`crates/core/src/synth/recipe.rs` 开头换一个数，三种里挑，[先听一听](docs/quack/README.md)。
+- **报毛病**：开个 issue，写上 Windows 版本、屏幕缩放、怎么弄出来的；有录屏最好。
+
+## 许可
+
+**代码**按 [MIT](LICENSE) 许可，声音、台词、道具都是代码写出来的，也算在内：随便用、随便改，留着那份许可和署名就行。
+
+**GAGA 这个名字、图标，和这只鸭子的长相**：不赚钱的随便用，改过的版本也可以发给别人，写明是改过的就好。要拿去卖（做周边、放进收费或带广告的程序），请先开个 issue 问一声。
+
+有两样是别人的，各按各的许可：
+
+- **字**：`crates/core/assets/letters.bin` 和 `site/font/` 里的两个字体，是用资源圆体（Resource Han Rounded）做的，按 [SIL OFL 1.1](crates/core/assets/OFL.txt)：不能单独拿去卖，改了也还得是 OFL。
+- **几个造型公式**：代码里写着 After Inigo Quilez 的那几处，照他公开的写法改的，也是 MIT。
+
+这两份和程序里别的零件的许可原文，都在 [docs/第三方许可.txt](docs/第三方许可.txt)，随压缩包和网页一起给；整个拿去再发时，请把它也带上。
+
+---
+
+## English
+
+**GAGA is a soft, round, white duck that lives on your Windows desktop.** Pull its cheek and it stretches like mochi and wobbles back; pinch a wing and it flaps twice; pinch its beak and it quacks. Feed it, rub it, play with it. Ask it to play and it may talk back first, while its feet are already on their way. Leave it alone for days and it gets gloomy, packs a bundle and goes to the reeds for a while. At half past ten it climbs into its own little bed.
+
+- **Try it in the browser**: <https://nm-technology.com/gaga/> · **Download**: [latest release](../../releases/latest) (Windows 10/11, a 2.4 MB zip, nothing to install; it is not signed, so Windows asks once: *More info → Run anyway*). It speaks Chinese.
+- **No network, no keyboard hooks, no ads.** The build refuses a program that contains any such system call.
+- **Light**: 1% to 3% of one core and some ten MB of memory when left alone, 20 MB asleep; measure it yourself with `GAGA --measure 60`. No browser engine and no GPU: a small software renderer of its own draws every picture.
+- **One duck, two shells**: `crates/core` is the whole duck in plain Rust without platform code; `crates/win` puts it on a Windows desktop, `crates/web` into a page as WebAssembly.
+- **Build** (on Linux): Rust with the targets `x86_64-pc-windows-gnullvm` and `wasm32-unknown-unknown`, [llvm-mingw](https://github.com/mstorsjo/llvm-mingw/releases) in your `PATH`, a C compiler (`cc`), Python 3; then `tools/build.sh`. Tests: `cargo test --profile quick -p gaga-core --lib`.
+- **Licence**: the code, and with it the sounds, words and props, is under the [MIT licence](LICENSE). The name GAGA, its icon and the duck's looks are free for anything that makes no money, changed versions too (just say that they are changed); if you want to sell something with them, please open an issue first. Two things are other people's: the letters in `crates/core/assets/letters.bin` and `site/font/` are made from Resource Han Rounded and stay under the [SIL OFL 1.1](crates/core/assets/OFL.txt); a few shape formulas are adapted from Inigo Quilez (MIT). All notices are in [docs/第三方许可.txt](docs/第三方许可.txt): pass them on with the program.

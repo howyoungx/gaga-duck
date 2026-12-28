@@ -1,0 +1,14 @@
+# swaprun: started from a stick or out of the network, the program is read as a whole at once. Else it would fall over as
+# soon as somebody pulls that out: Windows reads a program bit by bit, as it is needed.
+# no-insert-timestamp: nor does it say when it was built. The same code gives the same program, byte for byte: so anybody can
+# check that the one they have been given was made from it.
+[target.x86_64-pc-windows-gnullvm]
+linker = "x86_64-w64-mingw32-clang"
+rustflags = ["-C", "target-feature=+crt-static", "-C", "link-arg=-Wl,-Xlink=-swaprun:cd", "-C", "link-arg=-Wl,-Xlink=-swaprun:net", "-C", "link-arg=-Wl,--no-insert-timestamp"]
+
+[target.aarch64-pc-windows-gnullvm]
+linker = "aarch64-w64-mingw32-clang"
+rustflags = ["-C", "target-feature=+crt-static", "-C", "link-arg=-Wl,-Xlink=-swaprun:cd", "-C", "link-arg=-Wl,-Xlink=-swaprun:net", "-C", "link-arg=-Wl,--no-insert-timestamp"]
+
+[target.wasm32-unknown-unknown]
+rustflags = ["-C", "target-feature=+simd128,+bulk-memory"]

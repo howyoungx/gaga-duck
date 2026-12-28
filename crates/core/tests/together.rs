@@ -1,0 +1,652 @@
+//! What everything they can do together has to stand, whatever it is: chosen from the menu, cut short at any moment, pulled about
+//! all the while, left alone; on a desktop, on a telephone; on the first day, and when the duck is sad.
+mod common;
+#[path = "common/honest.rs"]
+mod honest;
+use common::{at, Life, HOUR};
+use gaga_core::acts::together::{ways, BALK, DEEDS};
+use gaga_core::glam::Vec2;
+use gaga_core::lines::{lines, Say};
+use gaga_core::memory::{Memory, Past, Sulks};
+use gaga_core::menu::{id, Item};
+use gaga_core::pet::{Area, Ask, Means, Pet, Pointer};
+use gaga_core::pose::Pose;
+use gaga_core::util::Rng;
+
+/// So long any of them may go on without a hand (seconds), and so soon something has to be seen of it.
+const LONGEST: f64 = 60.0;
+const SOON: f64 = 2.0;
+
+fn afternoon() -> Life {
+    let mut l = Life::new(at(0, 15, 0));
+    l.p.mood.set(60.0);
+    l.go(3.0);
+    l.forget();
+    l
+}
+/// Sixty steps a second, as on a screen; until `is`, or so many seconds at most. Gives how long that took.
+fn until(l: &mut Life, most: f64, mut is: impl FnMut(&mut Life) -> bool) -> f64 {
+    let start = l.now.unix;
+    while !is(l) {
+        assert!(l.now.unix - start < most, "waited {most} s in vain, and it does {:?}: {:?}", l.p.doing(), l.did);
+        l.step(1.0 / 60.0);
+    }
+    l.now.unix - start
+}
+/// How much of the desktop the two sheets cover (square units).
+fn covers(l: &mut Life) -> f32 {
+    let u = l.p.unit();
+    let f = l.p.frame();
+    f.body.px.iter().zip(&f.air.px).filter(|(a, b)| a[3] > 8 || b[3] > 8).count() as f32 / (u * u)
+}
+/// Another posture (or it has blown up its cheeks), and not only another breath.
+fn other(a: &Pose, b: &Pose) -> bool {
+    let by = 0.2 * (a.cheek[0] - b.cheek[0]).abs() + a.at.distance(b.at) + (a.hips - b.hips).length() + (a.head - b.head).length() + (a.lean - b.lean).length();
+    by + (a.yaw - b.yaw).abs() + (a.pitch - b.pitch).abs() + (a.roll - b.roll).abs() + (a.squash - b.squash).abs() > 0.15
+}
+/// It has done things with them before, and did the last of them at once; and it lets them wait the next time that it talks back, unless
+/// it has done so just now.
+fn knows(p: &mut Pet) {
+    p.memory.sulks = Sulks { asked: 9, ..Sulks::default() };
+}
+/// They choose this until it lets them wait for it.
+fn waits(l: &mut Life, what: u32) {
+    for _ in 0..40 {
+        knows(&mut l.p);
+        l.p.mood.set(60.0);
+        l.forget();
+        l.p.command(what);
+        l.step(1.0 / 60.0);
+        l.step(1.0 / 60.0);
+        if l.p.doing() == BALK {
+            return;
+        }
+        l.p.play(gaga_core::acts::by_name("idle", "").unwrap(), 0.0);
+        l.go(0.5);
+    }
+    panic!("it never lets them wait for {what}");
+}
+/// It has said that it will not.
+fn mouths(l: &Life) -> bool {
+    let own = |w: &str| DEEDS.iter().any(|d| d.says.iter().any(|s| s.0 == format!("{}.no", d.name) && s.1.contains(&w)));
+    l.said.iter().any(|w| own(&w.1) || [Say::Mouth, Say::Bargain, Say::Feet].iter().any(|s| lines(*s).iter().any(|a| a.0 == w.1)))
+}
+/// All that it may answer back to.
+fn wishes() -> Vec<u32> {
+    [id::ROPE, id::CATCH].into_iter().chain((0..DEEDS.len()).map(|k| id::DO + k as u32)).collect()
+}
+/// What the studio calls that.
+fn named(what: u32) -> &'static str {
+    match what {
+        id::ROPE => "rope",
+        id::CATCH => "catch",
+        _ => DEEDS[(what - id::DO) as usize].name,
+    }
+}
+/// It does now what they have chosen.
+fn does(l: &Life, what: u32) -> bool {
+    match what {
+        id::ROPE => l.p.doing() == "rope",
+        id::CATCH => l.p.doing() == "catch",
+        _ => l.p.together().is_some_and(|k| id::DO + k as u32 == what),
+    }
+}
+
+#[test]
+fn it_does_what_people_choose_and_ends_by_itself() {
+    for (k, d) in DEEDS.iter().enumerate() {
+        let mut l = afternoon();
+        let (home, was, level, alone) = (l.p.spot, *l.p.pose(), l.level(), covers(&mut l));
+        l.p.command(id::DO + k as u32);
+        let took = until(&mut l, SOON, |l| l.p.together() == Some(k));
+        assert!(took < 0.2, "{}: it begins after {took} s", d.name);
+        until(&mut l, SOON, |l| other(l.p.pose(), &was) || (covers(l) - alone).abs() > 0.15);
+        let took = until(&mut l, LONGEST, |l| l.p.together().is_none());
+        assert!(took > 3.0, "{}: over after {took} s", d.name);
+        // It comes home, and nothing of it is left.
+        until(&mut l, 20.0, |l| l.p.doing() == "idle" && l.p.spot.distance(home) < 0.1 * l.p.unit());
+        l.go(2.0);
+        assert!(l.level() > level + 3.0, "{}: {} was {level}", d.name, l.level());
+        let p = l.p.memory.deeds[k];
+        assert!(p.times == 1 && p.step == 1 && p.last > 1.0, "{}: {p:?}", d.name);
+        assert!(l.asked.contains(&Ask::Save) && !l.did(BALK), "{}: {:?}", d.name, l.did);
+        // On the next day it still knows.
+        l.restart(20.0 * HOUR);
+        assert_eq!(l.p.memory.deeds[k], p, "{}", d.name);
+    }
+}
+
+/// Every ending it has, also the ones that hardly ever come: all of them come to an end, and are paid; it does not talk all the while.
+#[test]
+fn it_ends_in_every_way() {
+    for d in DEEDS {
+        assert!(d.ends.len() >= 2, "{}: always the same ending", d.name);
+        for end in d.ends.iter().chain(d.rare) {
+            let mut l = afternoon();
+            let level = l.level();
+            l.p.play(gaga_core::acts::by_name("do", &format!("{},{end}", d.name)).unwrap(), 0.3);
+            l.forget();
+            until(&mut l, LONGEST, |l| l.p.together().is_none());
+            assert!(l.level() > level + 3.0, "{} {end}: {} was {level}", d.name, l.level());
+            assert!(l.said.len() <= 4, "{} {end}: {:?}", d.name, l.said);
+        }
+    }
+}
+
+/// However often they do it in one day, it gets better at it by one step, and the next day by one more. What it was like it tells them
+/// when they meet again, once; after a week it does not speak of it any more.
+#[test]
+fn it_gets_better_from_day_to_day_and_remembers() {
+    for (k, d) in DEEDS.iter().enumerate() {
+        let next = d.says.iter().find(|s| s.0 == format!("{}.next", d.name)).unwrap_or_else(|| panic!("{} has nothing to tell the next day", d.name)).1;
+        let mut l = afternoon();
+        let once = |l: &mut Life| {
+            l.p.play(gaga_core::acts::by_name("do", d.name).unwrap(), 0.3);
+            until(l, LONGEST, |l| l.p.together().is_none());
+        };
+        once(&mut l);
+        once(&mut l);
+        assert_eq!((l.p.memory.deeds[k].times, l.p.memory.deeds[k].step), (2, 1), "{}", d.name);
+        let tells = |l: &Life| l.said.iter().filter(|w| next.contains(&w.1.as_str())).count();
+        l.p.memory.tale = Some((k, l.p.memory.deeds[k].day));
+        l.quick(1200.0, 0.25);
+        assert_eq!(tells(&l), 0, "{}: on the same day", d.name);
+        for (days, times) in [(1, 1), (5, 1), (9, 0)] {
+            let mut l = days_later(&l, days);
+            l.p.mood.set(60.0);
+            l.quick(240.0, 0.25);
+            assert_eq!(tells(&l), times, "{} after {days} days: {:?}", d.name, l.said);
+            once(&mut l);
+            assert_eq!(l.p.memory.deeds[k].step, 2, "{}", d.name);
+        }
+    }
+}
+/// The same duck so many days later, at the same hour. (Somebody has looked after it meanwhile.)
+fn days_later(l: &Life, days: i64) -> Life {
+    let mut n = Life::new(at(days, 15, 0));
+    (n.p.memory.deeds, n.p.memory.tale) = (l.p.memory.deeds, l.p.memory.tale);
+    n.p.memory.knows = Memory::PINCHED | Memory::LIFTED | Memory::MENU;
+    n
+}
+
+/// The third time within ten minutes it is tired: that is a short one.
+#[test]
+fn it_gets_tired_of_it() {
+    for d in DEEDS {
+        let mut l = afternoon();
+        let took: Vec<f64> = (0..3).map(|_| {
+            l.p.play(gaga_core::acts::by_name("do", d.name).unwrap(), 0.3);
+            l.step(1.0 / 60.0);
+            until(&mut l, LONGEST, |l| l.p.together().is_none())
+        }).collect();
+        assert!(took[2] <= 32.0, "{}: {took:?}", d.name);
+    }
+}
+
+/// People have worked for half an hour: it takes out something to do, too, beside them. It stays where it is, says nothing and is not
+/// heard; when they stop, it stops. Not more often than four times a day.
+#[test]
+fn it_works_beside_whoever_works() {
+    let names: Vec<_> = DEEDS.iter().filter_map(|d| Some(d.along?().name())).collect();
+    if names.is_empty() {
+        return;
+    }
+    let mut l = Life::new(at(0, 9, 0));
+    (l.p.world.typing, l.p.world.quiet) = (true, 0.5);
+    l.p.mood.set(70.0);
+    l.go(5.0);
+    l.forget();
+    let (home, mut times, mut was, mut first) = (l.p.spot, 0, false, 0.0);
+    for i in 0..8 * 3600 {
+        l.p.mood.set(70.0);
+        l.step(1.0);
+        let on = names.contains(&l.p.doing());
+        if on && !was {
+            times += 1;
+            first = if times == 1 { i as f64 } else { first };
+            (l.cues, l.said) = (0, vec![]);
+        }
+        if on {
+            assert!(l.p.spot.distance(home) < 0.3 * l.p.unit() && l.cues == 0 && l.said.is_empty(), "{:?} {}", l.said, l.cues);
+        }
+        was = on;
+    }
+    assert!((25.0 * 60.0..50.0 * 60.0).contains(&first) && times == 4, "{times} times, first after {first} s");
+    // They stop: it looks up, and then it puts its things away.
+    for d in DEEDS {
+        let Some(along) = d.along else { continue };
+        l.p.play(along(), 0.3);
+        l.go(5.0);
+        let name = l.p.doing();
+        for i in 0..64 {
+            (l.p.world.typing, l.p.world.quiet) = (false, i as f32);
+            l.go(1.0);
+        }
+        assert!(l.p.doing() != name, "{}: they have gone, and it is still at it", d.name);
+    }
+}
+
+/// What it does by itself once it knows how it goes: that is over soon, and not a word is said.
+#[test]
+fn it_practises_when_nobody_looks() {
+    let mut l = afternoon();
+    let names: Vec<_> = DEEDS.iter().map(|d| d.alone.map(|a| a().name())).collect();
+    for (k, d) in DEEDS.iter().enumerate() {
+        let Some(alone) = d.alone else { continue };
+        l.p.play(alone(), 0.3);
+        l.forget();
+        let name = l.p.doing();
+        until(&mut l, 45.0, |l| l.p.doing() != name);
+        assert!(l.said.is_empty(), "{}: {:?}", d.name, l.said);
+        // Not before they have done it twice.
+        for times in [0, 2] {
+            l.again(at(0, 9, 0), None);
+            l.p.memory.deeds = Default::default();
+            l.p.memory.deeds[k] = Past { times, ..Past::default() };
+            l.p.world.quiet = 30.0;
+            l.forget();
+            for _ in 0..9 * 3600 {
+                l.p.mood.set(70.0);
+                l.step(1.0);
+            }
+            assert_eq!(l.did(name), times == 2, "{} after {times} times", d.name);
+            assert!(!l.did.iter().any(|a| names.contains(&Some(a.1)) && a.1 != name));
+        }
+    }
+}
+
+/// Pinched in the middle of it, it goes on; lifted off the desktop, that is the end of it, and its things are gone at once.
+#[test]
+fn it_goes_on_when_it_is_pinched_and_not_when_it_is_lifted() {
+    for (k, d) in DEEDS.iter().enumerate() {
+        for after in [2.5, 9.0, 16.0] {
+            let mut l = afternoon();
+            // (It has said hello.)
+            until(&mut l, 20.0, |l| l.p.words().is_none() && l.p.doing() == "idle");
+            l.p.command(id::DO + k as u32);
+            l.go(after);
+            if l.p.together().is_none() {
+                continue;
+            }
+            // (Where nothing it holds is before its belly.)
+            l.p.frame();
+            let Some(at) = [0.8, 0.5, 1.1, 1.5].map(|y| l.p.spot - Vec2::Y * y * l.p.unit()).into_iter().find(|at| {
+                l.p.pointer(Pointer::Down(*at));
+                l.step(1.0 / 60.0);
+                l.p.pinched() || {
+                    l.p.pointer(Pointer::Up(*at));
+                    false
+                }
+            }) else { panic!("{} after {after} s: nothing of it can be pinched", d.name) };
+            l.go(0.5);
+            l.p.pointer(Pointer::Up(at));
+            l.go(1.0);
+            assert_eq!(l.p.together(), Some(k), "{} after {after} s: pinched, it forgets it", d.name);
+            l.p.pointer(Pointer::Down(at));
+            for i in 1..=30 {
+                l.p.pointer(Pointer::Move(at - Vec2::new(5.0 * i as f32, 5.0 * i as f32)));
+                l.step(1.0 / 60.0);
+            }
+            assert!(l.p.together().is_none() && l.p.doing() == "carry", "{} after {after} s: it does {}", d.name, l.p.doing());
+            l.go(0.5);
+            let mut bare = afternoon();
+            bare.p.play(gaga_core::acts::by_name("idle", "").unwrap(), 0.0);
+            bare.p.frame();
+            bare.p.pointer(Pointer::Down(at));
+            for i in 1..=30 {
+                bare.p.pointer(Pointer::Move(at - Vec2::new(5.0 * i as f32, 5.0 * i as f32)));
+                bare.step(1.0 / 60.0);
+            }
+            bare.go(0.5);
+            // (On the sheet that holds clicks: what it says about that is on the other one.)
+            let [now, alone] = [&mut l, &mut bare].map(|l| {
+                let u = l.p.unit();
+                l.p.frame().body.px.iter().filter(|p| p[3] > 8).count() as f32 / (u * u)
+            });
+            assert!((now - alone).abs() < 0.4, "{} after {after} s: {now} square units, and a duck by itself {alone}", d.name);
+        }
+    }
+}
+
+/// What is left on it afterwards: there when they are done, and still there after a new start; not in bed, not in a game, and no
+/// longer than it should.
+#[test]
+fn something_of_it_is_left_for_a_while() {
+    for (k, d) in DEEDS.iter().enumerate() {
+        let Some((secs, _)) = d.mark else { continue };
+        let mut l = afternoon();
+        l.p.command(id::DO + k as u32);
+        l.go(1.0);
+        until(&mut l, LONGEST, |l| l.p.together().is_none());
+        until(&mut l, 2.0, |l| l.p.wears() == Some(k));
+        let bare = |l: &mut Life| until(l, 2.0, |l| l.p.wears().is_none());
+        // (Quiet company is for people who work, maybe with others looking at their screen.)
+        for else_ in [id::ROPE, id::QUIET] {
+            l.p.command(else_);
+            bare(&mut l);
+            l.p.command(id::ENOUGH);
+            l.p.play(gaga_core::acts::by_name("idle", "").unwrap(), 0.0);
+            until(&mut l, 1.0, |l| l.p.wears() == Some(k));
+        }
+        l.restart(60.0);
+        until(&mut l, 20.0, |l| l.p.wears() == Some(k));
+        l.p.command(id::BED);
+        until(&mut l, 20.0, |l| l.p.wears().is_none());
+        l.go(30.0);
+        assert!(l.p.wears().is_none(), "{}: in bed", d.name);
+        let mut l = afternoon();
+        l.p.memory.mark = Some((k, l.now.unix + 20.0));
+        until(&mut l, 1.0, |l| l.p.wears() == Some(k));
+        until(&mut l, 21.5, |l| l.p.wears().is_none());
+        assert!((300.0..=8.0 * HOUR).contains(&secs), "{}: for {secs} s", d.name);
+        // A clock that was wrong when that was written down does not leave it there for good.
+        l.p.memory.mark = Some((k, l.now.unix + 9e6));
+        l.restart(5.0);
+        l.go(10.0);
+        assert!(l.p.wears().is_none(), "{}: for ever", d.name);
+    }
+}
+
+/// Two times it does at once what they choose, whatever that is, and the third time it lets them wait for it. From then on it is one in
+/// three, and that is counted together; after the first ten hardly ever they have to wait twice within twenty minutes.
+#[test]
+fn it_talks_back_once_in_three_times() {
+    let mut l = afternoon();
+    let (all, mut words, mut waited, mut last) = (wishes(), 0, 0, false);
+    let n = 180;
+    for i in 0..n {
+        let what = all[i * 5 % all.len()];
+        l.p.mood.set(60.0);
+        l.forget();
+        l.p.command(what);
+        let took = until(&mut l, 3.5, |l| does(l, what));
+        // (What it says has to be read off its cheeks and its bubble: it begins at once.)
+        let (waits, says) = (l.did(BALK), mouths(&l));
+        assert!(!(waits || says) || !last, "twice in a row: {i}");
+        assert!(waits && took <= 3.2 || !waits && took < 0.2, "{i}: {took} s");
+        match i {
+            0 | 1 => assert!(!waits && !says, "{i}: {:?} {:?}", l.did, l.said),
+            2 => assert!(waits, "{:?}", l.did),
+            _ => {}
+        }
+        (words, waited, last) = (words + (says && !waits) as usize, waited + waits as usize, waits || says);
+        // Something else, and then again.
+        l.p.command(id::EAT);
+        l.step(1.0 / 60.0);
+        l.p.command(id::SHOW);
+        l.go(1.0);
+        l.p.play(gaga_core::acts::by_name("idle", "").unwrap(), 0.0);
+        l.go(0.5);
+    }
+    assert!((n / 4..=5 * n / 12).contains(&(words + waited)), "{words} and {waited} of {n}");
+    assert!(waited as f64 <= 4.0 + n as f64 * 6.0 / 1200.0, "{waited} times within minutes");
+    // Sad, it is glad that somebody is there.
+    for i in 0..30 {
+        let what = all[i % all.len()];
+        knows(&mut l.p);
+        l.p.mood.set(12.0);
+        l.forget();
+        l.p.command(what);
+        until(&mut l, 0.5, |l| does(l, what));
+        assert!(!l.did(BALK) && !mouths(&l), "{:?}", l.said);
+        l.p.play(gaga_core::acts::by_name("idle", "").unwrap(), 0.0);
+        l.go(0.5);
+    }
+}
+
+/// They do not want to wait: a click on it, or the same choice once more, or another one, and it goes within a moment; and for ten
+/// minutes it does everything at once.
+#[test]
+fn whoever_does_not_wait_does_not_have_to() {
+    for what in wishes() {
+        for (how, after) in [0.2, 1.0, 2.2].into_iter().flat_map(|t| (0..3).map(move |how| (how, t))) {
+            let mut l = afternoon();
+            waits(&mut l, what);
+            l.go(after);
+            assert_eq!(l.p.doing(), BALK);
+            let mut then = what;
+            match how {
+                0 => {
+                    let at = l.belly();
+                    l.p.pointer(Pointer::Down(at));
+                    l.step(1.0 / 60.0);
+                    l.p.pointer(Pointer::Up(at));
+                }
+                1 => l.p.command(what),
+                _ => {
+                    then = if what == id::ROPE { id::CATCH } else { id::ROPE };
+                    l.p.command(then);
+                }
+            }
+            let took = until(&mut l, 1.0, |l| does(l, then));
+            assert!(took <= 0.2, "{what} after {after} s, {how}: {took} s");
+            for i in 0..12 {
+                l.p.play(gaga_core::acts::by_name("idle", "").unwrap(), 0.0);
+                l.go(40.0);
+                l.p.mood.set(60.0);
+                l.forget();
+                l.p.command(what);
+                until(&mut l, 0.2, |l| does(l, what));
+                assert!(!mouths(&l), "choice {i} after that: {:?}", l.said);
+            }
+        }
+    }
+}
+
+/// Every way to let them wait, before everything: it has heard them, that can be seen; it is over within three seconds, and it goes on
+/// with what they have chosen without a jerk.
+#[test]
+fn every_way_to_let_them_wait_is_soon_over() {
+    let mut tried = 0;
+    for id in wishes() {
+        let name = named(id);
+        for way in ways(name) {
+            let what = format!("{way} before {name}");
+            let mut l = afternoon();
+            let was = *l.p.pose();
+            l.p.play(gaga_core::acts::by_name("balk", &format!("{way},{name}")).expect(&what), 0.3);
+            l.forget();
+            until(&mut l, 0.9, |l| other(l.p.pose(), &was) || !l.said.is_empty());
+            let took = until(&mut l, 3.1, |l| does(l, id));
+            assert!(took > 0.5 && (1..=2).contains(&l.said.len()), "{what}: {took} s, {:?}", l.said);
+            l.go(1.0);
+            assert!(does(&l, id), "{what}: {}", l.p.doing());
+            tried += 1;
+        }
+    }
+    assert!(tried >= 6, "only {tried} of them were tried");
+}
+
+/// Carried off in the middle of that: it does it where they put it down.
+#[test]
+fn it_does_not_forget_it_in_the_air() {
+    for what in wishes() {
+        let mut l = afternoon();
+        waits(&mut l, what);
+        l.go(0.5);
+        let at = l.belly();
+        l.p.pointer(Pointer::Down(at));
+        for i in 1..=30 {
+            l.p.pointer(Pointer::Move(at - Vec2::new(5.0 * i as f32, 5.0 * i as f32)));
+            l.step(1.0 / 60.0);
+        }
+        assert_eq!(l.p.doing(), "carry");
+        l.p.pointer(Pointer::Up(at - Vec2::splat(150.0)));
+        until(&mut l, 6.0, |l| does(l, what));
+    }
+}
+
+/// To go, to come, to sleep, to be left in peace, to write a sign: all of that it does without a word, however often they ask.
+#[test]
+fn what_people_need_it_does_at_once() {
+    let mut l = afternoon();
+    for what in [id::HIDE, id::SHOW, id::CALL, id::QUIT, id::BED, id::UP, id::QUIET, id::ENOUGH, id::SIGN, id::SIT] {
+        for _ in 0..12 {
+            knows(&mut l.p);
+            l.p.mood.set(60.0);
+            l.forget();
+            l.p.command(what);
+            l.go(1.0);
+            assert!(!l.did(BALK) && !mouths(&l), "{what}: {:?} {:?}", l.did, l.said);
+            l.p.hidden = false;
+        }
+        l.p.play(gaga_core::acts::by_name("idle", "").unwrap(), 0.0);
+        l.go(2.0);
+    }
+}
+
+/// Whatever comes in between, at any moment: that begins at once, and the things are put away.
+#[test]
+fn anything_may_cut_in() {
+    let (all, mut tried) = (wishes(), 0);
+    for (k, &it) in all.iter().enumerate() {
+        let name = named(it);
+        // (The same once more is nothing else.)
+        let mut others = vec![id::EAT, id::ROPE, id::CATCH, id::BED, id::SIGN, id::QUIET, id::HOURS, id::DAYS, id::EVENING, id::HIDE, id::QUIT, all[(k + 1) % all.len()]];
+        others.retain(|o| *o != it);
+        for what in others {
+            // Below zero: so long before it is through with letting them wait for it.
+            for after in [-2.3, -1.5, -0.4, 0.3, 2.0, 5.0, 11.0, 19.0, 31.0] {
+                let mut l = afternoon();
+                if after < 0.0 {
+                    waits(&mut l, it);
+                    l.go(2.6 + after);
+                } else {
+                    l.p.command(it);
+                    l.go(after);
+                }
+                if !does(&l, it) && l.p.doing() != BALK {
+                    continue;
+                }
+                tried += 1;
+                l.forget();
+                l.p.menu();
+                l.go(0.5);
+                l.p.menu_closed();
+                l.p.command(what);
+                let what = format!("{name} after {after} s, then {what}");
+                match what.as_str() {
+                    _ if l.p.hidden => unreachable!(),
+                    w if w.ends_with(&format!(" {}", id::HIDE)) || w.ends_with(&format!(" {}", id::QUIT)) => {
+                        let took = until(&mut l, 2.0, |l| l.asked.iter().any(|a| matches!(a, Ask::Hide | Ask::Quit)));
+                        assert!(took < 1.0, "{what}: that took {took} s");
+                    }
+                    _ => {
+                        // (For its bed it may come to its end.)
+                        let most = if what.ends_with(&format!(" {}", id::BED)) || what.ends_with(&format!(" {}", id::EVENING)) { 6.0 } else { 1.0 };
+                        until(&mut l, most, |l| !does(l, it) && l.p.doing() != BALK);
+                    }
+                }
+                l.go(1.0);
+                assert!(l.p.pose().at.is_finite(), "{what}");
+            }
+        }
+    }
+    assert!(tried >= 100, "only {tried} times there was something to cut into");
+}
+
+#[test]
+fn its_cross_ends_it() {
+    for (k, d) in DEEDS.iter().enumerate() {
+        for touch in [false, true] {
+            for after in [2.0, 7.0, 15.0] {
+                let mut l = afternoon();
+                l.p.means = if touch { Means::Touch } else { Means::Desk };
+                l.p.command(id::DO + k as u32);
+                l.go(after);
+                if l.p.together().is_none() {
+                    continue;
+                }
+                let what = format!("{} after {after} s, {}", d.name, if touch { "a finger" } else { "a mouse" });
+                let at = l.p.cross().unwrap_or_else(|| panic!("{what}: no cross"));
+                if !touch {
+                    l.p.pointer(Pointer::Move(at));
+                    l.go(0.5);
+                }
+                l.p.frame();
+                assert!(l.p.solid(at), "{what}: nothing to press at {at}");
+                // Twenty pixels beside it, away from the duck, a finger still means it.
+                let off = if touch { (at - l.p.spot + Vec2::Y * l.p.unit()).normalize() * 20.0 } else { Vec2::ZERO };
+                l.p.pointer(Pointer::Down(at + off));
+                l.p.pointer(Pointer::Up(at + off));
+                until(&mut l, 2.5, |l| l.p.together().is_none());
+            }
+        }
+    }
+}
+
+/// Pulled about, clicked, scrubbed and teased all the while, on a desktop and on a telephone: no harm done, it comes to its end,
+/// every picture tells the truth about what has changed, and there is no card behind it: most of what it takes up is nothing.
+#[test]
+fn it_puts_up_with_every_hand() {
+    for (k, d) in DEEDS.iter().enumerate() {
+        for (seed, (w, h, scale)) in [(1920.0, 1040.0, 1.0), (390.0, 740.0, 1.2), (360.0, 640.0, 1.0)].into_iter().enumerate() {
+            let mut l = afternoon();
+            l.p.areas = vec![Area { x: 0.0, y: 0.0, w, h, scale }];
+            l.p.means = if w < 500.0 { Means::Touch } else { Means::Desk };
+            l.p.spot = Vec2::new(0.6 * w, 0.86 * h);
+            l.p.come_home();
+            l.p.home = l.p.spot;
+            let mut rng = Rng::new(40 + seed as u64);
+            l.p.command(id::DO + k as u32);
+            l.step(1.0 / 60.0);
+            let (mut seen, mut down, mut at, mut n, mut most) = (honest::Seen::default(), false, l.p.spot, 0, 0.0f32);
+            let start = l.now.unix;
+            while l.p.together() == Some(k) {
+                assert!(l.now.unix - start < 2.0 * LONGEST, "{}: it does not end", d.name);
+                if rng.chance(0.12) {
+                    down = !down;
+                    let u = l.p.unit();
+                    at = if rng.chance(0.3) { at } else { l.p.spot + Vec2::new(rng.range(-1.6, 1.6), rng.range(-2.2, 0.1)) * u };
+                    l.p.pointer(if down { Pointer::Down(at) } else { Pointer::Up(at) });
+                } else if rng.chance(0.6) {
+                    at += Vec2::new(rng.range(-30.0, 30.0), rng.range(-30.0, 30.0));
+                    l.p.pointer(Pointer::Move(at));
+                }
+                l.step(1.0 / 30.0);
+                n += 1;
+                if n % 7 == 0 {
+                    seen.next(&l.p.frame(), &format!("{} on {w} x {h}, {:.1} s", d.name, l.now.unix - start));
+                    most = most.max(covers(&mut l));
+                }
+            }
+            l.p.pointer(Pointer::Lost);
+            // The duck by itself covers 2.7 square units, and its bed with all around it 9.
+            assert!(most < 9.0, "{}: {most} square units of the desktop are covered", d.name);
+        }
+    }
+}
+
+#[test]
+fn the_menu_tells_how_far_they_have_got() {
+    fn sub<'a>(all: &'a [Item], name: &str) -> &'a [Item] {
+        all.iter().find_map(|i| match i { Item::Sub { text, items } if text == name => Some(&items[..]), _ => None }).expect(name)
+    }
+    let mut l = afternoon();
+    let menu = l.p.menu();
+    let words = |m: &[Item]| m.iter().map(|i| match i { Item::Do { text, .. } => text.clone(), _ => String::new() }).collect::<Vec<_>>();
+    // Some of them stand in the menu itself, right below the games; the others open to the side, right below those.
+    let all = |m: &[Item]| {
+        let games = m.iter().position(|i| matches!(i, Item::Sub { text, .. } if text == "一起玩")).unwrap();
+        let n = DEEDS.iter().filter(|d| d.first).count();
+        let mut all = words(&m[games + 1..][..n]);
+        if n < DEEDS.len() {
+            assert!(matches!(&m[games + 1 + n], Item::Sub { text, .. } if text == "一起做"));
+            all.extend(words(sub(m, "一起做")));
+        }
+        all
+    };
+    // Before the first time it boasts; afterwards it is the truth.
+    let boasts = all(&menu);
+    for p in &mut l.p.memory.deeds {
+        *p = Past { times: 9999, far: 99_999, last: 1.0, ..Past::default() };
+    }
+    let truth = all(&l.p.menu());
+    assert!(boasts.len() == DEEDS.len() && truth.len() == DEEDS.len());
+    for (d, (a, b)) in DEEDS.iter().filter(|d| d.first).chain(DEEDS.iter().filter(|d| !d.first)).zip(boasts.iter().zip(&truth)) {
+        for t in [a, b] {
+            assert!(t.starts_with(d.menu) && t.chars().count() <= 14, "{t}");
+        }
+        assert!(a != b && b.len() > d.menu.len(), "{a}, {b}");
+    }
+}

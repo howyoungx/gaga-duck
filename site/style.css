@@ -1,0 +1,551 @@
+/* The whole page is the duck's desktop: the wallpaper stays where it is, every chapter is a window that is scrolled over
+   it, and the taskbar and the duck stand in front. Order: phone first, then wide screens, then mouse and wide screen. */
+
+@font-face { font-family: "GAGA Round"; font-weight: 500; font-display: swap; src: url(font/gaga-medium.woff2) format("woff2") }
+@font-face { font-family: "GAGA Round"; font-weight: 900; font-display: swap; src: url(font/gaga-heavy.woff2) format("woff2") }
+
+:root {
+  --ink: #45301f; --soft: #7d6450; --line: #45301f1c; --paper: #fbf0d8; --cream: #f3e0b9; --butter: #ffdc85;
+  --orange: #c94a12; --orange-dark: #9e3508; --beak: #dd5418;
+  --sage: #cbdfc0; --pond: #bfe0de; --blush: #f7cdbd; --air: #cbdff0; --sand: #f0e2c4;
+  --round: 28px; --bar: 60px;
+  --spring: linear(0, .28 7%, 1.12 19%, 1.27 25%, 1.21 32%, .95 47%, .92 53%, 1.01 72%, 1.02 80%, 1);
+  /* the sky */
+  --sky-1: #bfe1e3; --sky-2: #dcefe0; --sky-3: #fcf2d8; --orb: #ffe9a6; --glow: #fff6d0; --cloud: #ffffffd9;
+  --hill-1: #c3dcc0; --hill-2: #a5cba3; --bank: #8ebc88; --water-1: #b9e2df; --water-2: #8fcdcd; --ripple: #ffffff9e; --reed: #6f9f6b; --tail: #9a6a42;
+  --on-sky: #45301f; --hard: #d34a10; --bar-face: #fff8ea; --bar-ink: #45301f; --chip: #f6e6c6;
+}
+[data-sky="dawn"] {
+  --sky-1: #f8cdb8; --sky-2: #fde3c4; --sky-3: #fff5dc; --orb: #ffd488; --glow: #ffe9bb; --cloud: #fff6ecd9;
+  --hill-1: #dcd5b0; --hill-2: #bccb9f; --bank: #a2bf8c; --water-1: #f3dfc8; --water-2: #b9d8cc; --reed: #7f9f6a;
+}
+[data-sky="dusk"] {
+  --sky-1: #ee9c84; --sky-2: #f8c08f; --sky-3: #ffe3ae; --orb: #ff9a57; --glow: #ffcf8e; --cloud: #ffe2c6cc;
+  --hill-1: #d3a98a; --hill-2: #aa9f7e; --bank: #8b9169; --water-1: #f8c99a; --water-2: #cf9d8d; --ripple: #fff0d290; --reed: #75784f; --tail: #7c4d30;
+  --on-sky: #4a2716; --hard: #a93206;
+}
+[data-sky="night"] {
+  --sky-1: #161e3d; --sky-2: #29325f; --sky-3: #585788; --orb: #ffefc6; --glow: #7f82b8; --cloud: #46507fb0;
+  --hill-1: #2f3d64; --hill-2: #263557; --bank: #1c2947; --water-1: #4b5b8e; --water-2: #2c3d6b; --ripple: #ffe9b86e; --reed: #38507a; --tail: #54486b;
+  --on-sky: #fff1d6; --hard: #ff9a5c; --bar-face: #2a3560; --bar-ink: #fff1d6; --chip: #3c4877;
+}
+
+* { box-sizing: border-box; margin: 0 }
+html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; background: var(--sky-2) }
+body {
+  font: 500 17px/1.7 "GAGA Round", ui-rounded, "Yuanti SC", "HarmonyOS Sans SC", MiSans, "PingFang SC", "Microsoft YaHei UI", "Noto Sans CJK SC", sans-serif;
+  color: var(--ink); font-synthesis: none; -webkit-font-smoothing: antialiased; overflow-x: clip;
+}
+h1, h2, h3, h4, b, dt, summary, .cta, .bar, .title { font-weight: 900 }
+h1, h2, h3 { line-height: 1.18; text-wrap: balance }
+/* Lines end where one breathes, in every browser: at a <wbr>. */
+h2, .board dd { word-break: keep-all }
+p { text-wrap: pretty }
+button, a { color: inherit; font: inherit; -webkit-tap-highlight-color: transparent }
+button { border: 0; background: none; padding: 0; cursor: pointer }
+[hidden] { display: none !important }
+:focus-visible { outline: 3px solid var(--beak); outline-offset: 3px; border-radius: 10px }
+kbd { font: inherit; font-weight: 900; white-space: nowrap }
+img, svg, video { display: block }
+ul, ol { list-style: none; padding: 0 }
+.skip { position: fixed; z-index: 30; top: -60px; left: 16px; padding: 10px 18px; border-radius: 99px; background: var(--paper) }
+.skip:focus { top: 12px }
+
+/* ---- the wallpaper ---- */
+.wall { position: fixed; z-index: -1; left: 0; bottom: 0; width: 100%; height: 100lvh }
+.wall * { transition: fill 1.4s, stop-color 1.4s, stroke 1.4s, opacity 1.4s, transform 1.4s cubic-bezier(.4, 0, .2, 1) }
+.sky-1 { stop-color: var(--sky-1) } .sky-2 { stop-color: var(--sky-2) } .sky-3 { stop-color: var(--sky-3) }
+.water-1 { stop-color: var(--water-1) } .water-2 { stop-color: var(--water-2) }
+.hill-1 { fill: var(--hill-1) } .hill-2 { fill: var(--hill-2) } .bank { fill: var(--bank) }
+.clouds { fill: var(--cloud) }
+.clouds path { animation: drift 90s ease-in-out infinite alternate }
+.clouds path + path { animation-duration: 70s; animation-direction: alternate-reverse }
+@keyframes drift { to { transform: translateX(90px) } }
+.sun { fill: var(--orb) } .glow { fill: var(--glow); opacity: .42 }
+.moon { fill: var(--orb); opacity: 0 } .dent { fill: #e9d3a4 }
+.stars { fill: #fff3d2; opacity: 0 }
+.ripples { stroke: var(--ripple); stroke-width: 5; stroke-linecap: round }
+.pads { fill: var(--hill-2) }
+#reed path { stroke: var(--reed) } #reed .tail { stroke: var(--tail) }
+.reeds use { animation: sway 7s ease-in-out infinite alternate; transform-box: fill-box; transform-origin: 50% 100% }
+@keyframes sway { from { rotate: -1.6deg } to { rotate: 2deg } }
+/* Whatever moves in there makes the browser paint the whole wallpaper again. A phone needs that time for the duck. */
+@media (max-width: 899px) { .clouds path, .reeds use { animation: none } }
+/* On a phone it hangs over the pond in the middle of the picture, on a wide screen behind the corner of a window. */
+.orb { transform: translate(var(--orb-x), var(--orb-y)); --orb-x: 960px; --orb-y: 470px }
+[data-sky="dawn"] .orb, [data-sky="dusk"] .orb { --orb-y: 590px }
+[data-sky="night"] .sun, [data-sky="day"] .stars { opacity: 0 }
+[data-sky="night"] .moon, [data-sky="night"] .stars { opacity: 1 }
+[data-sky="night"] .glow { opacity: .3 }
+
+/* ---- buttons ---- */
+.cta {
+  display: inline-block; padding: 14px 28px 15px; border-radius: 99px; background: var(--orange); color: #fff8ec; font-size: 19px; line-height: 1.3;
+  text-decoration: none; white-space: nowrap; box-shadow: 0 5px 0 var(--orange-dark); transition: transform .5s var(--spring), box-shadow .5s var(--spring), background .2s;
+}
+.cta:hover { background: #d65318 }
+.cta:active { transform: translateY(5px) scale(1.04, .94); box-shadow: 0 0 0 var(--orange-dark); transition-duration: .06s }
+.chips button, .chips .when-asleep, .tray button {
+  min-height: 40px; padding: 6px 15px; border-radius: 99px; background: var(--chip); color: var(--bar-ink); font-size: 15px; line-height: 1.4; white-space: nowrap;
+  transition: transform .5s var(--spring), background .3s;
+}
+.chips button:active, .tray button:active { transform: scale(1.1, .82); transition-duration: .06s }
+
+/* ---- the icons ---- */
+symbol .a { fill: #ffdc85 } symbol .b { fill: #eeb84a } symbol .d { fill: #8fcdcd } symbol .e { fill: #b8d6ad } symbol .f { fill: #dd5418 } symbol .g { fill: #45301f } symbol .h { fill: #fff6e2 }
+symbol .c { fill: none; stroke: #45301f; stroke-width: 3; stroke-linecap: round } symbol .i { fill: none; stroke: #c94a12; stroke-width: 5; stroke-linecap: round }
+#i-day .b { fill: #5d9a62 }
+
+/* ---- the first screen ---- */
+.desk { position: relative; height: 100svh; min-height: 540px; display: grid; grid-template: auto auto 1fr auto / 100%; padding: max(10px, env(safe-area-inset-top)) 20px 0; color: var(--on-sky) }
+.icons { display: none }
+.bar { display: contents; font-size: 15px }
+.start { grid-area: 1 / 1; align-self: center; justify-self: start; display: flex; align-items: center; gap: 7px; font-size: 18px; text-decoration: none }
+.tray { grid-area: 1 / 1; justify-self: end; display: flex; align-items: center; gap: 6px }
+.tray .cta { display: none }
+.tray button { display: flex; align-items: center; gap: 5px; padding: 6px 12px 6px 9px; background: color-mix(in srgb, var(--bar-face) 80%, transparent) }
+.tray svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round }
+.tray .horn { fill: currentColor }
+.sound[aria-pressed="true"] .cross, .sound[aria-pressed="false"] .waves { display: none }
+.peek span, .tray time { display: none }
+.peek[aria-pressed="false"] img { opacity: .45; filter: grayscale(1) }
+.peek[aria-pressed="false"] { animation: nudge 1.2s 2 }
+@keyframes nudge { 20% { transform: translateY(-6px) } 40% { transform: none } 55% { transform: translateY(-3px) } 70% { transform: none } }
+.chips {
+  grid-area: 4 / 1; margin: 0 -20px; padding: 11px 20px max(11px, env(safe-area-inset-bottom)); display: flex; align-items: center; gap: 8px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none;
+  /* No transition here: in a row that scrolls, Chrome goes on showing the colour it came from. */
+  background: var(--bar-face); color: var(--bar-ink); border-radius: 22px 22px 0 0;
+}
+.chips::-webkit-scrollbar { display: none }
+.chips span { display: flex; align-items: center; gap: 8px }
+.chips em { font-style: normal; opacity: .7; margin-left: 10px; white-space: nowrap }
+.chips .time button { background: none; box-shadow: inset 0 0 0 2px var(--chip) }
+/* Pressed while it was still in its egg (see index.html). */
+.bar button.heard { background: var(--orange); color: #fff8ec; box-shadow: none; animation: heard .6s ease-in-out infinite alternate }
+@keyframes heard { to { opacity: .7 } }
+.when-away, .when-asleep, .when-ahead, .is-away .when-home, .is-asleep .chips span.when-home { display: none !important }
+.is-away .when-away, .is-asleep .when-asleep, .is-ahead .when-ahead { display: block !important }
+
+.hello { grid-area: 2 / 1; padding-top: 14px }
+h1 { font-size: min(16.4vw, 9.4svh, 92px); line-height: 1.1; letter-spacing: -.02em }
+h1 > span { display: block }
+h1 b, h1 i { display: inline-block; font-style: normal; font-weight: 900 }
+h1 i { margin-right: -.5em }
+h1 .hard { color: var(--hard); cursor: pointer }
+.soft b { transform-origin: 50% 92%; transition: transform .9s var(--spring) }
+.soft b:hover { transform: scale(1.06, .95) }
+.soft b.in { transform: scale(1.24, .7); transition-duration: .07s }
+.hard.in { animation: knock .22s }
+@keyframes knock { 30% { transform: translateX(3px) } 60% { transform: translateX(-2px) } }
+.who { margin-top: 8px; font-size: 16px; line-height: 1.6 }
+.who + .who { margin-top: 0 }
+/* On the narrowest telephones each of them still is one line, or there is no room for a game below. */
+@media (max-width: 339px) { .who { font-size: 15px } }
+/* What it follows: a word for people with a mouse, and one for those without. */
+.hand { display: none }
+@media (hover: none) { .hand { display: inline } .mouse { display: none } }
+.get { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-top: 14px }
+/* With a face of its own: the moon may be right behind it. */
+.send { padding: 8px 12px; border-radius: 99px; background: var(--bar-face); color: var(--bar-ink); font-weight: 900; font-size: 15px }
+.fine { flex-basis: 100%; font-size: 14px; margin-top: 2px }
+/* On the smallest telephones the sign at its nest, and what is heard there while it is out, come by just here. */
+@media (max-width: 339px), (max-width: 559px) and (max-height: 625px) { .is-away .hello .fine { visibility: hidden } }
+
+.window { background: var(--paper); border-radius: var(--round); box-shadow: 0 30px 60px -34px #2b1b1080, 0 0 0 1px #45301f0d; color: var(--ink) }
+.doc { grid-area: 3 / 1; align-self: end; width: 58%; margin: 0 0 46px -4px; background: var(--paper); color: var(--ink); border-radius: 18px; box-shadow: 0 18px 40px -22px #2b1b1099; overflow: hidden; font-size: 14px }
+.doc .title { display: flex; align-items: center; justify-content: space-between; padding: 7px 8px 7px 14px; border-bottom: 1px solid var(--line); font-size: 13px; color: var(--soft) }
+.doc .max { padding: 3px 11px; border-radius: 99px; background: var(--cream); color: var(--ink) }
+.doc .max:active { transform: scale(1.08, .85) }
+.paper { padding: 10px 16px 16px; line-height: 1.75; outline: 0; word-break: keep-all }
+.paper p + p > b { display: inline-block; margin-top: .5em }
+/* Only where it reaches no word above it. On a narrow telephone the button for the link stands in a row of its own, and one of
+   these lines breaks. */
+@media (max-width: 389px) and (max-height: 797px), (max-width: 899px) and (max-height: 735px) { .doc { display: none } }
+/* A game wants a clear stage. */
+.doc { transition: opacity .3s, visibility .3s } .plays .doc { opacity: 0; visibility: hidden }
+.doc.full { position: fixed; z-index: 20; inset: 0; align-self: stretch; width: auto !important; height: auto !important; margin: 0; border-radius: 0; display: grid; grid-template-rows: auto 1fr; animation: grow .32s cubic-bezier(.2, .8, .2, 1) }
+.doc.full .paper { width: min(760px, 100%); margin: 0 auto; padding: 5vh 28px; font-size: clamp(18px, 2.4vw, 26px) }
+.doc.full .paper::after { content: "你在全屏，它自己躲开了。"; display: block; margin-top: 2.2em; padding-top: 1.1em; border-top: 2px dashed var(--line); font-weight: 900; color: var(--beak) }
+@keyframes grow { from { clip-path: inset(var(--from) round 18px) } to { clip-path: inset(0) } }
+
+/* While it is being brought: its egg, where it will stand, in the size it would hatch from. `--u` is what the duck is measured
+   in and `--floor` how high its ground lies; page.js says both exactly as soon as it runs (see `lay`). On a phone it is as big
+   as the room below the words allows: two lines in the size of `h1`, and `--words`, which is all the rest, less where both buttons
+   stand in one row. */
+.egg { --words: 333px; --u: clamp(80px, (100svh - var(--words) - 2.2 * min(16.4vw, 9.4svh, 92px)) / 2.32, min(140px, 33.34vw)); --floor: 59px; position: absolute; z-index: 1; left: 66%; bottom: calc(var(--floor) + .1 * var(--u)); width: calc(1.24 * var(--u)); margin-left: calc(-.62 * var(--u)); transition: opacity .2s }
+@media (min-width: 388px) { .egg { --words: 284px } }
+.egg img { width: 100%; height: auto }
+.egg .shade { position: absolute; inset: auto -5% -5%; height: 13%; background: radial-gradient(closest-side, #45301f59, #45301f00) }
+.egg .rock { position: relative; transform-origin: 50% 94%; animation: rock 2.4s ease-in-out infinite }
+:root:has(.heard) .egg .rock { animation-duration: 1s }
+@keyframes rock { 0%, 40%, 100% { transform: none } 48% { transform: rotate(-9deg) } 58% { transform: rotate(8deg) } 67% { transform: rotate(-6deg) } 76% { transform: rotate(4deg) } 86% { transform: rotate(-2deg) } }
+.egg.done { opacity: 0 }
+/* It could not be brought: its picture stands there, and what would need it is gone. */
+.egg.stand-in { width: 190px; margin-left: -95px; bottom: 40px }
+.still { position: absolute; right: 8%; bottom: 50px; width: min(46%, 330px); height: auto }
+.broken .chips > *, .broken .sound, .broken .peek { visibility: hidden }
+
+/* ---- the duck ---- */
+.stage { position: absolute; z-index: 6; inset: 0 0 auto; height: 100svh; min-height: 540px; overflow: hidden; pointer-events: none }
+/* In a game it is there wherever people scroll to. */
+.plays .stage { position: fixed; height: 100%; min-height: 0 }
+.duck, .duck-grip, .more, .coach, .return { position: absolute; left: 0; top: 0 }
+/* What goes about with it has a layer of its own: otherwise every step paints the whole stage again. */
+.duck, .more, .coach { will-change: transform }
+.duck { outline: 0; transition: opacity .2s, translate .42s var(--spring) }
+.duck-grip { pointer-events: auto; touch-action: none; -webkit-touch-callout: none }
+.stage[data-duck="hidden"] .duck, .stage[data-duck="hush"] .duck, .stage[data-duck="gone"] .duck { opacity: 0 }
+.on-duck, .on-duck * { cursor: grab !important }
+.holds-duck, .holds-duck * { cursor: grabbing !important; user-select: none !important; -webkit-user-select: none !important }
+.more { width: 44px; height: 44px; border-radius: 50%; background: var(--bar-face); color: var(--bar-ink); box-shadow: 0 6px 16px -8px #2b1b10a0; pointer-events: auto; transition: opacity .2s }
+.more svg { width: 22px; height: 22px; margin: auto; fill: currentColor }
+.holds-duck .more, .holds-duck .coach { opacity: 0 }
+.coach { width: max-content; max-width: 190px; padding: 7px 14px 8px; border-radius: 14px; background: var(--butter); color: #45301f; font-weight: 900; font-size: 15px; line-height: 1.4; transition: opacity .25s }
+.return { padding: 12px 22px; border-radius: 99px; background: var(--bar-face); color: var(--bar-ink); font-weight: 900; pointer-events: auto; box-shadow: 0 10px 24px -14px #2b1b10c0 }
+.toast {
+  position: fixed; z-index: 12; left: 50%; bottom: 86px; translate: -50% 0; width: max-content; max-width: calc(100vw - 32px); padding: 11px 20px 12px; border-radius: 20px; background: #3b2a1c; color: #fff4e0;
+  font-size: 15px; line-height: 1.5; opacity: 0; transform: translateY(14px) scale(.96); transition: opacity .2s, transform .5s var(--spring); pointer-events: none;
+}
+/* On a phone the duck fills the lower half, and it is what the words are about. */
+@media (max-width: 899px) { .toast { bottom: auto; top: max(62px, env(safe-area-inset-top)); transform: translateY(-14px) scale(.96) } }
+.toast.up { opacity: 1; transform: none; pointer-events: auto }
+.toast span { display: inline-block }
+.toast a, .toast button { font-weight: 900; color: var(--butter); margin-left: 8px }
+/* Beside the button it is about, its point goes to the picture there. (page.js knows where that is, see `point`.) */
+.toast.at::after { content: ""; position: absolute; left: var(--tip); top: 100%; margin-left: -10px; border: solid transparent; border-width: 11px 10px 0; border-top-color: #3b2a1c }
+.toast.under::after { top: auto; bottom: 100%; rotate: 180deg }
+
+/* ---- the menu ---- */
+.menu { position: fixed; z-index: 14; left: 0; top: 0 }
+.panel { position: fixed; min-width: 196px; max-height: calc(100vh - 16px); overflow-y: auto; padding: 8px; border-radius: 20px; background: var(--paper); color: var(--ink); box-shadow: 0 24px 50px -18px #2b1b1099, 0 0 0 1px #45301f14; font-size: 15px; line-height: 1.4; transform-origin: 0 0; animation: unfold .28s var(--spring) }
+@keyframes unfold { from { opacity: 0; transform: scale(.86, .7) } 40% { opacity: 1 } }
+.menu.leaving, .shade.leaving { opacity: 0; transition: opacity .14s; pointer-events: none }
+.panel hr { border: 0; height: 1px; margin: 7px 12px; background: var(--line) }
+.panel button { display: flex; align-items: center; width: 100%; min-height: 36px; padding: 6px 14px; border-radius: 13px; text-align: left; white-space: nowrap; outline: 0 }
+.panel:focus-visible { outline: 0 }
+.panel button:focus, .panel button[aria-expanded="true"] { background: var(--butter) }
+.panel button:focus-visible { box-shadow: inset 0 0 0 2px var(--beak) }
+.panel [aria-haspopup]::after { content: ""; width: 7px; height: 7px; margin-left: auto; border: solid; border-width: 2.5px 2.5px 0 0; border-radius: 2px; rotate: 45deg; opacity: .55 }
+.panel [aria-checked]::before { content: ""; flex: none; width: 13px; height: 7px; margin: -4px 11px 0 0; border: solid transparent; border-width: 0 0 3px 3px; border-radius: 2px; rotate: -45deg }
+.panel [aria-checked="true"]::before { border-color: var(--beak) }
+.panel [aria-checked="true"] { font-weight: 900 }
+.note { padding: 7px 14px; color: var(--soft); white-space: nowrap }
+.hearts { display: flex; gap: 3px; margin-bottom: 4px }
+.hearts svg { width: 17px; fill: #e8603c; stroke: #e8603c; stroke-width: 1.6; overflow: visible }
+.hearts .none { fill: none; stroke: #d9bfa4 }
+.sheet { inset: 0 }
+/* The duck is in front of it when it looks over the edge of the menu. */
+.shade { position: fixed; z-index: 6; inset: 0; background: #2b1b1066; animation: dim .2s }
+.shade + .stage .more, .shade + .stage .coach, .shade ~ .toast { opacity: 0 }
+@keyframes dim { from { opacity: 0 } }
+/* (Above it there is room for a face, also on a telephone that lies on its side.) */
+.sheet .panel { left: 0; right: 0; bottom: 0; max-height: min(78svh, 100svh - 120px, 620px); padding: 14px 12px max(16px, env(safe-area-inset-bottom)); border-radius: 26px 26px 0 0; font-size: 17px; overscroll-behavior: contain; animation: rise .42s var(--spring) }
+@keyframes rise { from { transform: translateY(60%) } }
+.sheet .from-right { animation: slide .26s cubic-bezier(.2, .8, .2, 1) }
+@keyframes slide { from { transform: translateX(40px); opacity: .3 } }
+.sheet .panel button { min-height: 50px; padding: 8px 18px; border-radius: 16px }
+.sheet .note { padding: 6px 18px 8px; white-space: normal }
+.sheet .back { font-weight: 900; margin-bottom: 4px }
+.sheet .back::before { content: ""; width: 9px; height: 9px; margin: 0 12px 0 2px; border: solid; border-width: 0 0 3px 3px; border-radius: 2px; rotate: 45deg }
+
+/* ---- windows ---- */
+main { display: grid; grid-template-columns: 100%; gap: 28px; padding: 28px 12px 0 }
+.window > * { margin-inline: 20px }
+.window > .title { display: flex; align-items: center; gap: 9px; margin: 0; padding: 12px 20px 11px; border-bottom: 1px solid var(--line); font-size: 14px; line-height: 1.4; color: var(--soft) }
+.window > .title svg { width: 24px; height: 24px }
+.window { padding-bottom: 24px; scroll-margin-top: 16px }
+h2 { font-size: clamp(33px, 9.4vw, 60px); letter-spacing: -.01em; padding-top: 28px }
+.lead { margin-top: 8px; color: var(--soft) }
+h3 { font-size: 23px }
+
+.tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 22px 10px 0 }
+.tiles li, .day li { position: relative; overflow: hidden; border-radius: 20px; isolation: isolate; cursor: pointer }
+.tiles li { min-height: 246px; padding: 16px 16px 0; background: var(--sage) }
+.tiles p { margin-top: 3px; font-size: 15px; line-height: 1.5 }
+.tiles .cheek, .tiles .lift, .tiles .rope, .tiles .catch, .tiles .edge, .tiles .feed { grid-column: 1 / -1 }
+.tiles .cheek { min-height: 390px } .tiles .lift { min-height: 470px } .tiles .feed { min-height: 368px } .tiles .rope { min-height: 344px } .tiles .catch { min-height: 286px } .tiles .edge { min-height: 370px }
+.tiles .lift, .tiles .foot { background: var(--pond) } .tiles .beak, .tiles .catch { background: var(--blush) } .tiles .belly { background: var(--air) } .tiles .wing, .tiles .rope { background: var(--sand) } .tiles .edge { background: var(--air) }
+.tiles button, .day button { position: absolute; z-index: 2; inset: 0; border-radius: inherit }
+.tiles button:focus-visible, .day button:focus-visible { outline-offset: -5px }
+.tiles li, .day li { transition: transform .6s var(--spring) }
+.tiles li:active, .day li:active { transform: scale(1.015, .975); transition-duration: .08s }
+/* The clips have the colour of what they lie on; the rim is blurred, in case a browser sees that a little differently. */
+video { position: absolute; z-index: -1; left: 50%; bottom: 0; translate: -50% 0; width: 100%; height: auto; max-width: 330px; aspect-ratio: var(--shape, 560 / 500);
+  -webkit-mask: linear-gradient(#0000, #000 9%), linear-gradient(90deg, #0000, #000 9% 91%, #0000); -webkit-mask-composite: source-in; mask: linear-gradient(#0000, #000 9%), linear-gradient(90deg, #0000, #000 9% 91%, #0000); mask-composite: intersect }
+.tiles .cheek { --shape: 720 / 640 } .tiles .lift { --shape: 560 / 1080 } .tiles .rope { --shape: 800 / 560 } .tiles .catch { --shape: 1000 / 526 } .tiles .edge { --shape: 640 / 580 } .day { --shape: 440 / 640 }
+.tiles .cheek video { max-width: 370px } .tiles .rope video { max-width: 450px } .tiles .catch video { max-width: none }
+.tiles .lift video { width: auto; height: 430px }
+/* Where this card ends, its screen ends: nothing is blurred there. */
+.tiles .edge video { left: auto; right: 0; translate: none; max-width: 380px; -webkit-mask-image: linear-gradient(#0000, #000 9%), linear-gradient(90deg, #0000, #000 9%); mask-image: linear-gradient(#0000, #000 9%), linear-gradient(90deg, #0000, #000 9%) }
+
+/* No clip: the portrait stands where it would play. */
+.bare::before { content: ""; position: absolute; z-index: -1; left: 50%; bottom: 2px; width: min(100%, var(--wide, 230px)); aspect-ratio: 1; translate: -50% 0; background: url(img/portrait.webp) 50% / contain no-repeat }
+.tiles .cheek { --wide: 320px } .tiles .lift { --wide: 300px } .tiles .rope, .tiles .catch, .tiles .edge { --wide: 210px }
+.lift.bare::before { bottom: 64px; rotate: 7deg }
+.edge.bare::before { left: 100%; rotate: -8deg }
+.day .bare::before { --wide: 138px; left: 78% }
+
+.day { margin: 22px 10px 0; display: grid; border-radius: 20px; overflow: hidden }
+.day li { border-radius: 0; min-height: 148px; padding: 18px 46% 16px 18px; background: var(--c); color: var(--on, var(--ink)) }
+.day li:nth-child(1) { --c: #fbd8b6 } .day li:nth-child(2) { --c: #cde5dd } .day li:nth-child(3) { --c: #e8dcb4 } .day li:nth-child(4) { --c: #f1b797 } .day li:nth-child(5) { --c: #cba9ba } .day li:nth-child(6) { --c: #323f6e; --on: #fff1d6 }
+.day span { font-size: 15px }
+.day p { font-size: 15px; line-height: 1.5; margin-top: 3px }
+.day video { left: auto; right: 0; translate: none; width: 42%; max-width: 150px }
+
+/* Snapshots of what it does when nobody looks: as many as there are, the row goes on to the side. */
+.caught { margin-top: 40px; font-size: 27px }
+.shots { display: grid; grid-auto-flow: column; grid-auto-columns: 76%; gap: 14px; margin: 10px 0 0; padding: 10px 20px 28px; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; scrollbar-width: none }
+.shots li { position: relative; scroll-snap-align: center; padding: 9px 9px 16px; border-radius: 5px; background: #fffcf5; box-shadow: 0 14px 24px -16px #2b1b1090, 0 0 0 1px #45301f12; cursor: pointer; transition: transform .6s var(--spring) }
+.shots li:nth-child(odd) { rotate: -1.1deg } .shots li:nth-child(even) { rotate: .8deg }
+.shots li:active { transform: scale(1.015, .975); transition-duration: .08s }
+.shots li::before { content: ""; display: block; aspect-ratio: 480 / 500; border-radius: 3px; background: var(--c) }
+.shots h4 { margin: 12px 7px 0; font-size: 20px; line-height: 1.25 }
+.shots p { margin: 3px 7px 0; font-size: 15px; line-height: 1.5 }
+.shots button { position: absolute; z-index: 2; inset: 0; border-radius: inherit }
+.shots video { z-index: 0; left: 9px; top: 9px; bottom: auto; translate: none; width: calc(100% - 18px); max-width: none; border-radius: 3px; -webkit-mask: none; mask: none; --shape: 480 / 500 }
+.shots .bare::before { position: static; translate: none; width: auto; background: url(img/portrait.webp) 50% / contain no-repeat, var(--c) }
+.lead.rare { margin-top: -6px; font-size: 16px }
+
+.body { margin-top: 14px }
+figure { position: relative }
+figure img { width: 100%; max-width: 420px; height: auto; margin: 0 auto; border-radius: 44px; background: var(--pond) }
+figure ul { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; font-size: 15px; line-height: 1.5; margin-top: 8px }
+figure b { display: block; font-size: 18px }
+.why { margin-top: 26px }
+.why > div + div { margin-top: 18px }
+
+.notes { color: var(--on-sky); padding: 22px 0 10px; scroll-margin-top: 0 }
+.notes h2 { padding: 10px 8px 20px }
+.board { display: grid; gap: 16px }
+.board article:nth-child(odd) { rotate: -.5deg } .board article:nth-child(even) { rotate: .4deg }
+.board article { padding: 22px 22px 24px; border-radius: 6px 6px 26px 6px; background: #ffe7a3; color: var(--ink); box-shadow: 0 16px 26px -20px #2b1b10b0 }
+.board article:nth-child(2) { background: #cfe4f3 } .board article:nth-child(3) { background: #fbd3c3 } .board article:nth-child(4) { background: #d5e6c8 } .board article:nth-child(5) { background: #f0dfb9 } .board article:nth-child(6) { background: #ffe7a3 }
+.board h3 { font-size: 27px; margin-bottom: 8px }
+.board ol { counter-reset: n }
+.board ol li { counter-increment: n; padding-left: 1.6em; position: relative }
+.board ol li::before { content: counter(n); position: absolute; left: 0; font-weight: 900; color: var(--beak) }
+.board p + p { margin-top: .5em }
+.board .cta { margin-top: 16px }
+.board dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px }
+.board dd { margin: 0; overflow-wrap: anywhere }
+.board .none { margin-top: 14px; font-size: 15px; line-height: 1.55 }
+.copy { text-decoration: underline; text-decoration-style: dotted; text-decoration-thickness: 2px; text-underline-offset: 4px }
+.dialog { margin-top: 14px; padding: 16px 18px; border-radius: 4px; background: #1b62ad; color: #fff; font-size: 15px; line-height: 1.55; min-height: 176px; display: grid; grid-template-rows: auto 1fr auto; gap: 6px }
+.dialog > p + p { margin: 0 }
+.dialog b { font-size: 19px }
+.info { text-decoration: underline; text-underline-offset: 3px; margin-left: 4px }
+.dialog div { display: flex; justify-content: flex-end; gap: 10px }
+.dialog span, .run { padding: 5px 16px; border: 2px solid #ffffff8c; line-height: 1.5 }
+.dialog span { opacity: .6 }
+.run { background: #fff; color: #1b4f8a; font-weight: 900 }
+.info, .run { animation: here 1.6s infinite }
+@keyframes here { 0%, 100% { box-shadow: 0 0 0 0 #ffdc85 } 60% { box-shadow: 0 0 0 7px #ffdc8500 } }
+
+.table { margin-top: 18px }
+.table > div { display: grid; grid-template-columns: 1fr auto; align-items: baseline; padding: 13px 0; border-top: 1px solid var(--line) }
+.table dt { font-size: 18px }
+.table dd { margin: 0 }
+.table dd b { font-size: 38px; line-height: 1.1; font-variant-numeric: tabular-nums }
+.table small { font-size: 16px; margin-left: 5px }
+.table dd + dd { grid-column: 1 / -1; color: var(--soft); font-size: 15px }
+
+details { border-top: 1px solid var(--line) }
+h2 + details { margin-top: 18px }
+summary { display: flex; justify-content: space-between; gap: 16px; padding: 15px 0; font-size: 18px; line-height: 1.45; cursor: pointer; list-style: none }
+summary::-webkit-details-marker { display: none }
+summary::after { content: "+"; font-size: 24px; line-height: 1; color: var(--beak); transition: rotate .4s var(--spring) }
+details[open] summary::after { rotate: 45deg }
+details p { padding: 0 2em 18px 0; color: var(--soft) }
+
+/* Where the duck does not come along down here, its picture says goodbye. */
+.bye { min-height: 86svh; padding: 11vh 8px 28px; color: var(--on-sky); display: grid; grid-template-rows: auto auto 1fr; justify-items: start; background: url(img/portrait.webp) 88% calc(100% - 62px) / 236px no-repeat }
+.bye h2 { font-size: min(18vw, 120px) }
+.bye .get { margin-top: 18px }
+.font { align-self: end; margin-top: 270px; font-size: 13px; opacity: .8 }
+
+/* ---- wide ---- */
+@media (min-width: 900px) {
+  .desk { display: block; padding: 0; min-height: 600px }
+  .icons { position: absolute; left: 22px; top: 26px; display: grid; gap: 8px; font-size: 14px; line-height: 1.3; font-weight: 900 }
+  .icons a { width: 88px; padding: 10px 4px 8px; border-radius: 16px; display: grid; justify-items: center; gap: 6px; text-decoration: none }
+  .icons a:hover { background: color-mix(in srgb, var(--bar-face) 45%, transparent) }
+  .icons svg { width: 46px; height: 46px; transition: transform .6s var(--spring) }
+  .icons a:active svg { transform: scale(1.12, .84); transition-duration: .06s }
+  .on-phone, .send { display: none }
+  .bar {
+    position: absolute; z-index: 5; left: 0; right: 0; bottom: 0; height: var(--bar); padding: 0 16px 0 18px; display: flex; align-items: center; gap: 18px;
+    background: var(--bar-face); color: var(--bar-ink); transition: background 1.4s, color 1.4s;
+  }
+  .start { font-size: 20px }
+  .chips { flex: 1; margin: 0; padding: 0 0 0 4px; border-radius: 0; background: none }
+  .chips button { min-height: 38px }
+  .tray { margin-left: auto; gap: 8px }
+  .tray button { background: none; padding: 6px 10px }
+  .tray button:hover, .chips .time button:hover { background: var(--chip) }
+  .peek span, .tray time { display: block }
+  .tray time { font-size: 17px; font-variant-numeric: tabular-nums; min-width: 3.2em; text-align: right; padding-right: 6px }
+
+  .orb { --orb-x: 1494px; --orb-y: 130px }
+  [data-sky="dawn"] .orb, [data-sky="dusk"] .orb { --orb-x: 830px; --orb-y: 570px }
+
+  .hello { position: absolute; left: clamp(128px, 11.600vw, 210px); top: clamp(56px, 15svh, 170px); padding: 0 }
+  h1 { font-size: min(9.200vw, 16.800svh, 172px); line-height: 1.12 }
+  .who { font-size: clamp(19px, 1.700vw, 26px); margin-top: 20px }
+  .get { margin-top: 28px; gap: 10px 20px }
+  .hello .cta, .bye .cta { font-size: 23px; padding: 17px 38px 18px }
+  .fine { flex-basis: auto; font-size: 15px }
+  .doc { position: absolute; right: 7.500vw; top: 15svh; width: min(35vw, 500px); height: min(46svh, 410px); margin: 0; font-size: 17px; border-radius: 20px }
+  .doc .title { font-size: 15px; padding: 9px 10px 9px 20px }
+  .doc .max { padding: 4px 15px }
+  /* (Here people write in it.) */
+  .paper { padding: 20px 28px; word-break: normal }
+  .egg { --u: min(clamp(115px, min(11.25vw, 18svh), 210px), max(80px, (100svh - 57px) / 3.65)); --floor: 57px; left: 74% }
+  .egg.stand-in { width: 330px; margin-left: -165px; bottom: 46px }
+  /* Under the headline: the duck stands on the right, and the words are about it. */
+  .toast { left: clamp(128px, 11.600vw, 210px); translate: none; bottom: calc(var(--bar) + 22px); font-size: 16px }
+
+  main { width: min(1120px, 100vw - 64px); margin: 0 auto; gap: 88px; padding: 88px 0 0 }
+  .window { padding-bottom: 48px; scroll-margin-top: 40px }
+  .window > * { margin-inline: 48px }
+  .window > .title { padding: 15px 28px 14px; font-size: 15px }
+  h2 { padding-top: 46px }
+  .lead { font-size: 19px; margin-top: 12px }
+  .tiles { margin: 34px 24px 0; gap: 14px; grid-template-columns: repeat(6, 1fr); grid-auto-rows: minmax(344px, auto) }
+  .tiles li { padding: 24px 26px 0; border-radius: 26px }
+  .tiles h3 { font-size: 30px } .tiles p { font-size: 16px; margin-top: 6px }
+  .tiles .cheek { grid-column: 1 / 5; min-height: 404px } .tiles .lift { grid-column: 5 / 7; grid-row: 1 / 3 }
+  .tiles .beak, .tiles .belly, .tiles .wing, .tiles .foot, .tiles .feed { grid-column: span 2; min-height: 0 }
+  .tiles .rope, .tiles .catch { grid-column: span 3; min-height: 420px }
+  .tiles .cheek p { max-width: 11em }
+  .tiles video { max-width: 290px } .tiles .cheek video { max-width: 450px; left: 66% } .tiles .lift video { max-width: none; width: 100%; height: auto }
+  .tiles .edge { grid-column: 1 / -1; min-height: 404px }
+  .tiles .edge p { max-width: 17em } .tiles .edge video { width: auto; max-width: none; height: 390px }
+
+  .tiles { --wide: 240px } .tiles .cheek { --wide: 370px } .cheek.bare::before { left: 66% } .tiles .lift { --wide: 340px } .lift.bare::before { bottom: 150px }
+  .day .bare::before { --wide: 190px; left: 50%; bottom: 20px }
+
+  .day { grid-template-columns: repeat(6, 1fr); margin: 34px 24px 0; border-radius: 26px }
+  .day li { min-height: 440px; padding: 24px 18px 0 }
+  .day h3 { font-size: 25px; margin-top: 2px }
+  .day video { left: 50%; right: auto; translate: -50% 0; width: 132%; max-width: none }
+  .day :is([data-clip="leave"], [data-clip="night"]) video { width: 100% }
+
+  .caught { margin-top: 64px; font-size: 34px }
+  .shots { grid-auto-columns: 1fr; gap: 28px; margin: 16px 0 0; padding: 14px 24px 36px }
+  /* The fourth one looks round the corner. */
+  .shots:has(li:nth-child(4)) { grid-auto-columns: 30% }
+  .shots li { padding: 12px 12px 20px } .shots video { left: 12px; top: 12px; width: calc(100% - 24px) }
+  .shots h4 { font-size: 24px; margin-top: 16px } .shots p { font-size: 16px }
+
+  .body { display: grid; grid-template-columns: auto 1fr; gap: 13em; align-items: center; margin-top: 26px }
+  .why { margin: 0 } .why > div + div { margin-top: 28px } .why h3 { font-size: 26px } .why p { margin-top: 6px }
+  figure { width: clamp(320px, 29vw, 420px); margin-left: 8.6em }
+  figure img { max-width: none }
+  figure ul { display: block; margin: 0 }
+  figure li { position: absolute; top: calc(var(--y) * 1%); font-size: 15px; line-height: 1.45; text-wrap: balance }
+  figure b { font-size: 21px; line-height: 1.2; margin: -.6em 0 3px; background: var(--paper) }
+  /* The line runs from the word to the spot on the duck. */
+  figure li::before { content: ""; position: absolute; top: 0; height: 2px; background: #45301f80 }
+  figure li::after { content: ""; position: absolute; top: -5px; width: 12px; height: 12px; border-radius: 50%; background: var(--ink); border: 2.5px solid var(--paper) }
+  figure .to-left { right: calc(100% + .6em); width: 9.1em }
+  figure .to-left b { width: max-content; padding-right: 10px; position: relative; z-index: 1 }
+  figure .to-left::before { left: 2em; right: calc(var(--x) * -.01 * clamp(320px, 29vw, 420px) - .6em) }
+  figure .to-left::after { right: calc(var(--x) * -.01 * clamp(320px, 29vw, 420px) - .6em - 6px) }
+  figure .to-right { left: calc(100% + .6em); width: 8em }
+  figure .to-right b { width: max-content; padding-left: 10px; margin-left: -10px; position: relative; z-index: 1 }
+  figure .to-right::before { right: 6em; left: calc((var(--x) - 100) * .01 * clamp(320px, 29vw, 420px) - .6em) }
+  figure .to-right::after { left: calc((var(--x) - 100) * .01 * clamp(320px, 29vw, 420px) - .6em - 6px) }
+
+  .notes h2 { padding: 0 0 34px }
+  .board { grid-template-columns: repeat(3, 1fr); gap: 30px 26px; align-items: start }
+  .board article { padding: 28px 28px 30px; min-height: 300px }
+  .board article:nth-child(1) { rotate: -1.400deg } .board article:nth-child(2) { rotate: .800deg } .board article:nth-child(3) { rotate: -.600deg } .board article:nth-child(4) { rotate: 1.200deg } .board article:nth-child(5) { rotate: -1deg } .board article:nth-child(6) { rotate: .700deg }
+  .board h3 { font-size: 32px }
+
+  .table > div { grid-template-columns: 9em 8.500em 1fr; padding: 16px 0 }
+  .table dt { font-size: 20px } .table dd b { font-size: 50px }
+  .table dd + dd { grid-column: auto; font-size: 17px }
+  summary { font-size: 21px; padding: 20px 0 }
+  details p { max-width: 36em; font-size: 18px }
+  .bye { padding: 6vh 0 24px }
+  .bye h2 { font-size: min(12vw, 190px) }
+}
+
+@media (min-width: 900px) and (max-width: 1390px) {
+  .body { display: block } figure { margin: 0 auto }
+  .why { display: grid; grid-template-columns: repeat(3, 1fr); gap: 30px; margin-top: 34px } .why > div + div { margin: 0 }
+}
+
+/* The stage of a game is as wide as it is: on a small computer the line beside the button would end beneath it, so it goes below the
+   button. In a low window what the page has to tell stands just there: where there is room beside the button, it goes only while
+   they play. */
+@media (min-width: 900px) and (max-width: 1365px) and (min-height: 680px), (min-width: 900px) and (max-width: 1099px) and (min-height: 600px) { .hello .fine { flex-basis: 100% } }
+@media (min-width: 900px) and (max-width: 1559px) and (min-height: 600px) { .plays .hello .fine { flex-basis: 100% } }
+
+/* All of its buttons fit on the bar of a small computer, also those that only come while its clock is turned on. */
+@media (min-width: 900px) and (max-width: 1399px) {
+  .bar { gap: 12px }
+  .chips, .chips span { gap: 6px }
+  .chips button { padding: 6px 10px }
+  .chips em { margin-left: 4px }
+}
+
+/* On a low screen the reeds would grow through the words. */
+@media (min-width: 900px) and (max-height: 820px) { .reeds use:nth-child(-n+3) { translate: 285px 0 } }
+
+/* ---- a low window, most of all a telephone held sideways: the whole duck and its bar are to be seen, the words make room ---- */
+@media (max-width: 899px) and (max-height: 539px) {
+  /* Such a telephone may have a corner cut out of its screen. */
+  .desk { --side: max(20px, env(safe-area-inset-left), env(safe-area-inset-right)); min-height: 0; padding-inline: var(--side) }
+  .stage { min-height: 0 }
+  .chips { margin-inline: calc(-1 * var(--side)); padding: 7px var(--side) max(7px, env(safe-area-inset-bottom)) }
+  .hello { padding-top: 6px }
+  .hello .cta { font-size: 17px; padding: 10px 20px 11px }
+  .send { font-size: 14px; padding: 7px 10px }
+  .egg { --floor: 51px }
+  .egg.stand-in { width: min(190px, 54svh); margin-left: max(-95px, -27svh) }
+}
+/* Where it is wide enough they stand beside the duck. (page.js asks for the same.) */
+@media (min-width: 560px) and (max-width: 899px) and (max-height: 539px) {
+  .egg { --u: clamp(70px, (100svh - 51px) / 3.65, min(140px, 33.34vw)); left: 74% }
+  .toast { left: max(20px, env(safe-area-inset-left)); translate: none; top: auto; bottom: 66px; max-width: 54vw; transform: translateY(14px) scale(.96) }
+  .reeds use:nth-child(-n+3) { translate: 285px 0 }
+}
+@media (min-width: 560px) and (max-width: 899px) and (max-height: 349px) { .on-phone { display: none } }
+@media (min-width: 560px) and (max-width: 899px) and (max-height: 309px) { .fine { display: none } }
+/* Where it is not there are fewer of them. */
+@media (max-width: 559px) and (max-height: 539px) {
+  h1 { font-size: min(10.200vw, 52px) }
+  h1 > span { display: inline }
+  h1 .soft i { margin-right: -.3em }
+  .on-phone, .fine { display: none }
+}
+@media (min-width: 900px) and (max-height: 599px) { .desk, .stage { min-height: 0 } }
+@media (min-width: 900px) and (max-height: 499px) {
+  .icons, .doc { display: none }
+  .hello { left: max(40px, env(safe-area-inset-left)); top: 6svh }
+  h1 { font-size: min(9.200vw, 15svh) }
+  .who { font-size: 19px; margin-top: 10px }
+  .get { margin-top: 14px }
+  .hello .cta { font-size: 19px; padding: 11px 26px 12px }
+  .toast { left: max(40px, env(safe-area-inset-left)) }
+  .egg.stand-in { width: 54svh; margin-left: -27svh }
+  .reeds use:nth-child(-n+3) { translate: 360px 0 }
+}
+
+/* ---- a mouse and a wide screen: bar and duck come along, and there is a lane for it beside the windows ---- */
+@media (min-width: 1000px) and (hover: hover) and (pointer: fine) {
+  .bar { position: fixed }
+  .stage { position: fixed; height: 100%; min-height: 0 }
+  main { width: min(1120px, 100vw - 256px); margin-left: max(48px, (100vw - 1120px) * .4) }
+  .more { opacity: 0 }
+  .more:focus-visible, .more[aria-expanded="true"], .near-duck .more { opacity: 1 }
+  .bye { min-height: 100svh; padding-bottom: calc(var(--bar) + 24px); background: none }
+  .tray .cta { display: block; font-size: 16px; padding: 7px 18px 8px; box-shadow: none; opacity: 0; visibility: hidden; transition: opacity .3s, visibility .3s }
+  .scrolled .tray .cta { opacity: 1; visibility: visible }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto }
+  *, *::before, *::after { animation: none !important; transition-duration: .01s !important }
+}

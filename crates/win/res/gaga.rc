@@ -1,0 +1,36 @@
+// What Windows shows of the program without starting it. build.rs compiles this and writes version.h.
+#pragma code_page(65001)
+#include "version.h"
+
+// The first icon is the one of the program; tray.rs knows both by these numbers.
+1 ICON "gaga.ico"
+2 ICON "nest.ico"
+
+// 24: a manifest.
+1 24 "gaga.manifest"
+
+1 VERSIONINFO
+FILEVERSION NUMBERS
+PRODUCTVERSION NUMBERS
+FILEOS 0x40004
+FILETYPE 0x1
+{
+  BLOCK "StringFileInfo"
+  {
+    // Chinese, Unicode.
+    BLOCK "080404B0"
+    {
+      VALUE "CompanyName", "GAGA"
+      VALUE "FileDescription", "GAGA 桌面小鸭"
+      VALUE "FileVersion", VERSION
+      VALUE "InternalName", "GAGA"
+      VALUE "OriginalFilename", "GAGA.exe"
+      VALUE "ProductName", "GAGA"
+      VALUE "ProductVersion", VERSION
+    }
+  }
+  BLOCK "VarFileInfo"
+  {
+    VALUE "Translation", 0x0804, 0x04B0
+  }
+}

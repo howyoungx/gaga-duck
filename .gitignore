@@ -1,0 +1,17 @@
+/target/
+node_modules
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+__pycache__/
+.venv/
+.DS_Store
+*.log
+/tmp/
+/shots/
+
+# Built by tools/build.sh; people get them from the releases.
+/site/gaga.wasm
+/site/GAGA-windows.zip

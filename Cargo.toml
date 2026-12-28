@@ -1,0 +1,30 @@
+[workspace]
+resolver = "2"
+members = ["crates/core", "crates/studio", "crates/web", "crates/win"]
+
+[workspace.package]
+version = "1.0.0"
+edition = "2021"
+license = "MIT"
+repository = "https://github.com/howyoungx/gaga-duck"
+homepage = "https://nm-technology.com/gaga/"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+
+# For tests and for looking at pictures: as quick as a release, but built in a fraction of the time.
+[profile.quick]
+inherits = "release"
+lto = false
+codegen-units = 16
+incremental = true
+strip = false
+
+# Fast enough to look at pictures, quick to rebuild.
+[profile.dev]
+opt-level = 2
+debug = 1

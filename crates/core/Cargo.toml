@@ -1,0 +1,12 @@
+[package]
+name = "gaga-core"
+version.workspace = true
+edition.workspace = true
+# (The letters in assets/ are under the other one.)
+license = "MIT AND OFL-1.1"
+repository.workspace = true
+homepage.workspace = true
+
+[dependencies]
+glam = { version = "0.30", default-features = false, features = ["std"] }
+wide = "0.7"

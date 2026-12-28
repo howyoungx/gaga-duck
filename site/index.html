@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="zh-CN" data-sky="day">
+<head>
+<meta charset="utf-8">
+<!-- The page talks to its own address and to nobody else; whatever somebody on the way adds to it stays out. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' data: blob:; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>GAGA：一只住在你桌面上的鸭子</title>
+<meta name="description" content="浑身都软，就嘴硬。能捏、能拎、能喂，到点自己上床睡觉。免安装，不联网。打开网页就能先捏两下。">
+<meta name="theme-color" content="#bfe1e3">
+<meta property="og:type" content="website">
+<meta property="og:title" content="GAGA：一只住在你桌面上的鸭子">
+<meta property="og:description" content="浑身都软，就嘴硬。点开就能先捏两下。">
+<meta property="og:url" content="https://nm-technology.com/gaga/">
+<meta property="og:image" content="https://nm-technology.com/gaga/img/og.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:locale" content="zh_CN">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/png" sizes="48x48" href="img/icon-48.png">
+<link rel="icon" type="image/png" sizes="192x192" href="img/icon-192.png">
+<link rel="apple-touch-icon" href="img/icon-180.png">
+<link rel="preload" href="font/gaga-heavy.woff2" as="font" type="font/woff2" crossorigin>
+<script>
+// The wallpaper and the clock on the bar show what time it is, and that from the first moment on: hence here. Where the duck
+// lives it is the duck's time (see page.js), for people can turn that on.
+const SKY = { dawn: '#f8cdb8', day: '#bfe1e3', dusk: '#ee9c84', night: '#161e3d' }
+const sky = h => h < 5 || h >= 20 ? 'night' : h < 8 ? 'dawn' : h < 17 ? 'day' : 'dusk'
+const clock = (h, m) => {
+  const root = document.documentElement, time = document.querySelector('time'), is = sky(h)
+  if (time) time.textContent = `${h}:${String(m).padStart(2, '0')}`
+  if (root.dataset.sky === is) return
+  root.dataset.sky = is
+  document.querySelector('meta[name="theme-color"]').content = SKY[is]
+}
+const real = (d = new Date()) => clock(d.getHours(), d.getMinutes())
+real()
+// The duck, fetched before anything asks for it. (Safari would fetch it twice, were this a <link rel="preload">.)
+const PROGRAM = fetch('gaga.wasm')
+// Whoever presses a button of the bar while it is still in its egg has been heard: the button shows it, and page.js does
+// the last of it as soon as the duck is out.
+let HEARD = null
+const hear = e => {
+  const b = e.target.closest('.chips button, .sound, .peek')
+  if (!b) return
+  HEARD?.classList.remove('heard')
+  HEARD = b
+  b.classList.add('heard')
+}
+document.addEventListener('click', hear)
+</script>
+<link rel="modulepreload" href="gaga.js">
+<link rel="modulepreload" href="menu.js">
+<link rel="modulepreload" href="snap.js">
+<link rel="stylesheet" href="style.css">
+<script>
+// The numbers on this page, all in this one place. null: not measured yet, and whatever needs it stays hidden.
+const FACTS = {
+  zip: 2.4,       // MB: GAGA-windows.zip
+  memory: 9,      // MB: private memory of GAGA.exe on the desktop, on a real Windows (tools/real.py, step `idle`); in bed `asleep`
+}
+const facts = () => document.querySelectorAll('[data-fact]').forEach(e => {
+  const v = FACTS[e.dataset.fact]
+  if (v == null) e.closest('[data-needs]').hidden = true
+  else e.textContent = v < 10 ? +v.toFixed(1) : Math.round(v)
+})
+</script>
+</head>
+<body>
+<a class="skip" href="#play">跳到介绍</a>
+
+<!-- The wallpaper: the reed pond, where the duck goes when it needs a change of air. -->
+<svg class="wall" viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1"><stop class="sky-1"/><stop class="sky-2" offset=".45"/><stop class="sky-3" offset=".72"/></linearGradient>
+    <linearGradient id="water" x2="0" y2="1"><stop class="water-1"/><stop class="water-2" offset="1"/></linearGradient>
+    <g id="reed" fill="none" stroke-linecap="round"><path d="M0 0C2-60-4-120 4-196" stroke-width="5"/><path d="M0 0c-16-44-40-70-66-84M2-20c12-50 34-82 62-98" stroke-width="7"/><path class="tail" d="M4-196v-44" stroke-width="17"/></g>
+  </defs>
+  <rect width="1600" height="1000" fill="url(#sky)"/>
+  <g class="stars"><circle cx="180" cy="120" r="3"/><circle cx="330" cy="250" r="2"/><circle cx="470" cy="90" r="2.5"/><circle cx="640" cy="200" r="3"/><circle cx="760" cy="70" r="2"/><circle cx="905" cy="150" r="2.5"/><circle cx="1040" cy="310" r="2"/><circle cx="1330" cy="110" r="3"/><circle cx="1450" cy="260" r="2.5"/><circle cx="1540" cy="80" r="2"/><circle cx="90" cy="330" r="2"/><circle cx="560" cy="360" r="2"/></g>
+  <g class="orb"><circle class="glow" r="150"/><circle class="sun" r="78"/><g class="moon"><circle r="62"/><circle class="dent" cx="-18" cy="-14" r="13"/><circle class="dent" cx="18" cy="18" r="9"/><circle class="dent" cx="12" cy="-22" r="6"/></g></g>
+  <g class="clouds"><path d="M560 118h190a40 40 0 0 0 0-80h-6a62 62 0 0 0-118-18 50 50 0 0 0-66 42 28 28 0 0 0 0 56Z"/><path d="M790 560h150a30 30 0 0 0 0-60h-6a46 46 0 0 0-88-14 38 38 0 0 0-56 33 21 21 0 0 0 0 41Z"/></g>
+  <path class="hill-1" d="M0 640C150 540 330 520 500 600s260 60 420-10 330-60 480 20 160 60 200 40v350H0Z"/>
+  <path class="hill-2" d="M0 700c180-70 380-60 560 0s420 60 640 0 300-30 400 0v300H0Z"/>
+  <path fill="url(#water)" d="M330 1000c60-120 200-170 420-196 300-36 620-40 850-10v206Z"/>
+  <g class="ripples"><path d="M700 868h180M930 900h120M1240 858h200M1130 928h90M560 936h140M1420 910h110"/></g>
+  <g class="pads"><path d="M840 844c0-9 26-16 58-16s58 7 58 16-26 16-58 16c-13 0-25-1-35-3l33-14Z"/><path d="M1360 884c0-8 22-14 50-14s50 6 50 14-22 14-50 14-50-6-50-14Z"/><path d="M640 912c0-9 26-16 58-16s58 7 58 16-26 16-58 16-58-7-58-16Z"/></g>
+  <path class="bank" d="M0 780c150-20 280 30 380 110 50 40 80 80 96 110H0Z"/>
+  <g class="reeds"><use href="#reed" transform="translate(640 900) scale(.74)"/><use href="#reed" transform="translate(676 912) scale(.56)"/><use href="#reed" transform="translate(600 916) scale(.84)"/><use href="#reed" transform="translate(1530 900) scale(1.05)"/><use href="#reed" transform="translate(1576 912) scale(.76)"/></g>
+</svg>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-play" viewBox="0 0 48 48"><rect class="d" x="5" y="5" width="38" height="38" rx="9"/><path class="h" d="M20 13c7 0 10 4 12 7 2 2 5 2 7 4-3 2-5 4-6 7-2 4-6 6-13 6-8 0-12-5-12-12s4-12 12-12Z"/><circle class="g" cx="16.500" cy="23" r="1.800"/><circle class="g" cx="25.500" cy="23" r="1.800"/><path class="f" d="M18 29c2-2 5-2 7 0-1 2-6 2-7 0Z"/></symbol>
+  <symbol id="i-day" viewBox="0 0 48 48"><rect class="d" x="5" y="5" width="38" height="38" rx="9"/><circle class="a" cx="19" cy="20" r="7"/><path class="b" d="M5 32c8-6 16-5 22-1s11 3 16 0v3a9 9 0 0 1-9 9H14a9 9 0 0 1-9-9Z"/></symbol>
+  <symbol id="i-look" viewBox="0 0 48 48"><rect class="e" x="5" y="5" width="38" height="38" rx="9"/><path class="h" d="M24 11c7 0 12 5 12 12 0 8-5 14-12 14s-12-6-12-14c0-7 5-12 12-12Z"/><path class="f" d="M18 27c3-3 9-3 12 0-2 4-10 4-12 0Z"/><circle class="g" cx="18.500" cy="21" r="1.800"/><circle class="g" cx="29.500" cy="21" r="1.800"/></symbol>
+  <symbol id="i-how" viewBox="0 0 48 48"><path class="a" d="M8 9a4 4 0 0 1 4-4h24a4 4 0 0 1 4 4v22L30 43H12a4 4 0 0 1-4-4Z"/><path class="b" d="M40 31H33a3 3 0 0 0-3 3v9Z"/><path class="c" d="M15 16h18M15 23h18M15 30h9"/></symbol>
+  <symbol id="i-quiet" viewBox="0 0 48 48"><rect class="e" x="5" y="5" width="38" height="38" rx="9"/><path class="i" d="M14 34v-6M24 34V24M34 34V14"/></symbol>
+  <symbol id="i-faq" viewBox="0 0 48 48"><path class="h" d="M8 9a4 4 0 0 1 4-4h24a4 4 0 0 1 4 4v30a4 4 0 0 1-4 4H12a4 4 0 0 1-4-4Z"/><path class="c" d="M18.500 19c0-7.500 11-7.500 11 0 0 5-5.500 4.500-5.500 10"/><circle class="g" cx="24" cy="35" r="2.200"/></symbol>
+</svg>
+
+<header class="desk" id="top">
+  <nav class="icons" aria-label="这一页上有什么">
+    <a href="#how"><svg aria-hidden="true"><use href="#i-how"/></svg>怎么用</a>
+    <a href="#day"><svg aria-hidden="true"><use href="#i-day"/></svg>它的一天</a>
+    <a href="#look"><svg aria-hidden="true"><use href="#i-look"/></svg>长相说明</a>
+    <a href="#faq"><svg aria-hidden="true"><use href="#i-faq"/></svg>问答</a>
+  </nav>
+
+  <div class="hello">
+    <h1 aria-label="浑身都软，就嘴硬。"><span aria-hidden="true" class="soft"><b>浑</b><b>身</b><b>都</b><b>软</b><i>，</i></span><span aria-hidden="true">就<b class="hard">嘴硬</b><i>。</i></span></h1>
+    <p class="who">GAGA，一只住在你桌面上的鸭子。</p>
+    <p class="who on-phone">先在手机上捏两下，回电脑再领它回家。</p>
+    <div class="get">
+      <a class="cta" href="GAGA-windows.zip" download>下载 Windows 版</a>
+      <button class="send" type="button">把链接发到电脑</button>
+      <p class="fine" data-needs><span data-fact="zip"></span> MB · 免安装，双击就来 · 不联网</p>
+    </div>
+  </div>
+  <script>facts()</script>
+
+  <section class="doc" aria-label="一份周报">
+    <div class="title"><span>周报.doc</span><button type="button" class="max">全屏</button></div>
+    <div class="paper" role="textbox" aria-multiline="true" aria-label="周报，可以接着写" spellcheck="false">
+      <p><b>本周工作总结</b></p>
+      <p>1. 捏了鸭子。</p>
+      <p>2. 鸭子嘎了一声。</p>
+      <p>3. 又捏了一下，<wbr>确认没坏。</p>
+      <p><b>下周计划</b></p>
+      <p>1. 同上。</p>
+      <p>2. 争取不被发现。</p>
+    </div>
+  </section>
+
+  <!-- While it is being brought. (The egg as the core draws it: `studio act show with=egg:0`, cut out, 280 pixels wide.) -->
+  <div class="egg" role="status" aria-label="正在孵"><i class="shade"></i><img class="rock" width="280" height="340" alt="" src="data:image/webp;base64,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"></div>
+  <noscript><style>.desk > .egg { display: none }</style><img class="still" src="img/portrait.webp" alt="GAGA"></noscript>
+
+  <div class="bar" role="group" aria-label="任务栏">
+    <a class="start" href="#top"><img src="img/icon-48.png" alt="" width="30" height="30">GAGA</a>
+    <div class="chips">
+      <span class="when-home">
+        <button type="button" data-do="40">喂玉米</button>
+        <button type="button" data-do="8">跳绳</button>
+        <button type="button" data-do="9">接零食</button>
+      </span>
+      <button type="button" class="when-asleep" data-do="7">叫醒它</button>
+      <button type="button" class="when-away" data-do="5">喊它一声</button>
+      <span class="time" role="group" aria-label="时光机">
+        <em>时光机</em>
+        <button type="button" class="when-home" data-do="100">三小时没理它</button>
+        <button type="button" class="when-home" data-do="101">三天没理它</button>
+        <button type="button" class="when-away" data-do="105">它该到家了</button>
+        <button type="button" data-do="102">天黑了</button>
+        <button type="button" data-do="103">天亮了</button>
+        <button type="button" class="when-home" data-do="106">要跨年了</button>
+        <button type="button" class="when-ahead" data-do="104">回到现在</button>
+      </span>
+    </div>
+    <div class="tray">
+      <a class="cta" href="GAGA-windows.zip" download>下载</a>
+      <button type="button" class="sound" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="horn" d="M4 9.500h3.500L12.500 5v14l-5-4.500H4a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1Z"/><path class="waves" d="M16 9.200a4 4 0 0 1 0 5.600M18.600 6.600a7.600 7.600 0 0 1 0 10.800"/><path class="cross" d="m16 9.500 5 5m0-5-5 5"/></svg><span>有声</span></button>
+      <button type="button" class="peek" aria-pressed="true"><img src="img/icon-48.png" alt="" width="24" height="24"><span>藏起来</span></button>
+      <time></time><script>real()</script>
+    </div>
+  </div>
+</header>
+
+<main>
+  <section class="window" id="play" aria-labelledby="play-h">
+    <div class="title"><svg aria-hidden="true"><use href="#i-play"/></svg><span>捏捏看</span></div>
+    <h2 id="play-h">捏哪儿，<wbr>都不一样。</h2>
+    <p class="lead">点一张，它当场做给你看。</p>
+    <ul class="tiles">
+      <li class="cheek" data-clip="cheek" data-act="react cheek"><h3>脸</h3><p>往外拉，像麻薯一样长。松手，duang。</p></li>
+      <li class="lift" data-clip="lift" data-act="react head"><h3>拎起来</h3><p>拉到头，啵，整只离地。放哪儿，它就住哪儿。</p></li>
+      <li class="beak" data-clip="beak" data-act="react beak"><h3>嘴巴</h3><p>嘎。捏住不放：唔唔。</p></li>
+      <li class="belly" data-clip="belly" data-act="react belly"><h3>肚子</h3><p>一按一个坑，它笑成一团。</p></li>
+      <li class="wing" data-clip="wing" data-act="react wing"><h3>翅膀</h3><p>扇两下，身子跟着一颠。</p></li>
+      <li class="foot" data-clip="foot" data-act="react foot"><h3>脚丫</h3><p>脚趾张开，啪嗒两下。</p></li>
+      <li class="feed" data-clip="feed" data-do="40"><h3>喂它</h3><p>六样吃的，六种吃法。<br>哪样第一好吃，它吃到才说。</p></li>
+      <li class="rope" data-clip="rope" data-do="8"><h3>跳绳</h3><p>邻居家两只小鸡摇绳。你点一下，它跳一下。</p></li>
+      <li class="catch" data-clip="catch" data-do="9"><h3>接零食</h3><p>天上掉吃的。<span class="mouse">鼠标</span><span class="hand">手</span>往哪边，它往哪边跑。</p></li>
+      <li class="edge" data-clip="edge" data-act="edge right"><h3>屏幕边上</h3><p>往边上一放，哧溜躲出去，只露一只眼睛和半截嘴。连着吓它三回试试。</p></li>
+    </ul>
+  </section>
+
+  <section class="window" id="day" aria-labelledby="day-h">
+    <div class="title"><svg aria-hidden="true"><use href="#i-day"/></svg><span>它的一天</span></div>
+    <h2 id="day-h">你忙的时候，<wbr>它也有事。</h2>
+    <p class="lead">点一个时候，它马上过到那会儿。</p>
+    <ol class="day">
+      <li data-clip="morning" data-do="103"><span>早上</span><h3>醒了</h3><p>等你坐到电脑前才起，免得早安说给空椅子听。</p></li>
+      <li data-clip="noon" data-do="104"><span>白天</span><h3>自己待着</h3><p>抖抖毛，数数脚趾，溜达一小圈。</p></li>
+      <li data-clip="low" data-feel="62" data-act="wilt"><span>半天没人理</span><h3>有点闷</h3><p>慢慢坐下，叹一小口气，抬眼看看你在不在。</p></li>
+      <li data-clip="leave" data-do="101"><span>好几天没人理</span><h3>出门散心</h3><p>留封信，去芦苇塘。每天理它一下，它就不走。</p></li>
+      <li data-clip="back" data-do="105"><span>一小时之内</span><h3>回来了</h3><p>带一件小东西给你，不翻旧账。</p></li>
+      <li data-clip="night" data-do="102"><span>22:30</span><h3>睡了</h3><p>戴上睡帽，自己拉好被子。呼噜是圆的。</p></li>
+    </ol>
+    <!-- One line each, as many as there are: the row grows to the side. -->
+    <h3 class="caught">趁你没看见，拍到的。</h3>
+    <p class="lead">隔十几分钟，它就自己来一段，一声不吭。点一张，它当场重演。</p>
+    <ul class="shots">
+      <li data-clip="flower" data-act="big flower" style="--c: var(--air)"><h4>种了一朵花</h4><p>盯着它，不长。捂上眼，长了。</p></li>
+      <li data-clip="bubbles" data-act="big bubbles" style="--c: var(--blush)"><h4>吹泡泡</h4><p>最大的那个，把自己装进去了。</p></li>
+      <li data-clip="snow" data-act="big snow" style="--c: var(--sand)"><h4>堆小雪鸭</h4><p>刚排好队，一个喷嚏，全倒了。</p></li>
+      <li data-clip="cocoa" data-act="big cocoa" style="--c: var(--sage)"><h4>喝可可</h4><p>喝出一撇胡子，马上端起来了。</p></li>
+      <li data-clip="butterfly" data-act="big butterfly" style="--c: var(--blush)"><h4>蝴蝶停嘴上了</h4><p>对着眼，憋着气。还是打了个喷嚏。</p></li>
+      <li data-clip="book" data-act="big book" style="--c: var(--sand)"><h4>看书</h4><p>书一扣，换了张猫头鹰脸。</p></li>
+      <li data-clip="upend" data-act="big upend" style="--c: var(--pond)"><h4>倒栽葱</h4><p>头在水里找吃的，脚在上面蹬。</p></li>
+    </ul>
+    <p class="lead rare">每一段都藏着另一个结局。演二十回，才露一回。</p>
+  </section>
+
+  <section class="window" id="look" aria-labelledby="look-h">
+    <div class="title"><svg aria-hidden="true"><use href="#i-look"/></svg><span>长相说明</span></div>
+    <h2 id="look-h">照着刚蒸好的<wbr>年糕捏的。</h2>
+    <div class="body">
+      <figure>
+        <img src="img/portrait.webp" alt="GAGA 站着，圆头、鼓脸、扁嘴、小翅膀" width="900" height="900" loading="lazy">
+        <!-- What each line points at, in per cent of the picture: from its left, from its top. -->
+        <ul>
+          <li class="to-right" style="--x: 51; --y: 5"><b>呆毛</b>心情不好，它先塌。</li>
+          <li class="to-left" style="--x: 28; --y: 46"><b>鼓脸</b>两团，留给你捏的。</li>
+          <li class="to-right" style="--x: 57; --y: 43"><b>扁嘴</b>全身就这儿硬。</li>
+          <li class="to-left" style="--x: 17; --y: 69"><b>小翅膀</b>飞不走，但会挥手。</li>
+          <li class="to-right" style="--x: 62; --y: 68"><b>圆肚子</b>按下去有坑，松手弹回来。</li>
+          <li class="to-left" style="--x: 36; --y: 90"><b>脚蹼</b>外八，走路左右晃。</li>
+        </ul>
+      </figure>
+      <div class="why">
+        <div><h3>名字就是叫声</h3><p>GAGA。捏一下嘴，自己听。</p></div>
+        <div><h3>心情写在身上</h3><p>没有红点喊你。高兴就摇尾巴，闷了就坐下，难过的时候，头顶飘一小朵云。想看分数，菜单第一行就有。</p></div>
+        <div><h3>不卖惨</h3><p>饿了也不喊饿。它说：「我的肚子说了句话，你听。」</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="notes" id="how" aria-labelledby="how-h">
+    <h2 id="how-h">便签贴这儿了。</h2>
+    <div class="board">
+      <article>
+        <h3>打开</h3>
+        <ol><li>下载，解压。</li><li>把 <kbd>GAGA.exe</kbd> 拖到桌面，别在压缩包里直接打开。</li><li>双击它。不用安装，Windows 10、11 都行。</li></ol>
+        <a class="cta" href="GAGA-windows.zip" download>下载 Windows 版</a>
+      </article>
+      <article class="blue">
+        <h3>弹出蓝框？</h3>
+        <p>它还是只没名气的小鸭子，电脑不认识它。先点<b>更多信息</b>，再点<b>仍要运行</b>。在这儿练一遍：</p>
+        <div class="dialog" role="group" aria-label="练习用的蓝框">
+          <p><b>Windows 已保护你的电脑</b></p>
+          <p class="unknown">阻止了无法识别的应用启动。<button type="button" class="info">更多信息</button></p>
+          <p class="known" hidden>应用：GAGA.exe</p>
+          <div><button type="button" class="run" hidden>仍要运行</button><span>不运行</span></div>
+        </div>
+        <p class="none">根本没有「仍要运行」？是电脑开了「智能应用控制」。别为它关掉，就在这页上玩，也一样。</p>
+      </article>
+      <article id="fingers">
+        <h3>玩</h3>
+        <dl><dt class="mouse">左键</dt><dd class="mouse">捏、<wbr>揉、<wbr>拉，<wbr>拉远就拎起来。</dd><dt class="mouse">右键</dt><dd class="mouse">喂它、<wbr>玩游戏、<wbr>改大小、<wbr>关声音，<wbr>都在这里面。</dd><dt class="hand">点</dt><dd class="hand">捏它一下，<wbr>点哪儿都不一样。</dd><dt class="hand">按住</dt><dd class="hand">揉它，<wbr>往外拉，<wbr>拉远就拎起来。</dd><dt class="hand">「⋯」</dt><dd class="hand">喂它、<wbr>玩游戏、<wbr>改大小、<wbr>关声音，<wbr>都在这里面。</dd><dt>跳绳</dt><dd>点一下，<wbr>跳一下。</dd><dt>接零食</dt><dd><span class="mouse">鼠标</span><span class="hand">手</span>往哪边，<wbr>它往哪边跑。</dd></dl>
+      </article>
+      <article>
+        <h3>藏起来</h3>
+        <p>右键，点<b>隐藏</b>。</p>
+        <p>想它了，点屏幕右下角的鸭子头，它可能收在小箭头里；或者再双击一次 <kbd>GAGA.exe</kbd>。</p>
+      </article>
+      <article>
+        <h3>让它走</h3>
+        <p>右键，点<b>退出</b>。它挥挥手，一秒就走，后台不留东西。</p>
+        <p>万一卡住了，再双击一次 <kbd>GAGA.exe</kbd>，它会问你要不要重新叫醒。</p>
+      </article>
+      <article>
+        <h3>删干净</h3>
+        <ol><li>勾过「开机时叫我」的，先在设置里去掉。</li><li>退出。</li><li>删掉 <kbd>GAGA.exe</kbd> 和 <button type="button" class="copy" data-copy="%APPDATA%\GAGA" title="点一下复制"><kbd>%APPDATA%\GAGA</kbd></button> 文件夹。</li></ol>
+        <p>它就搬走了。</p>
+      </article>
+    </div>
+  </section>
+
+  <section class="window" id="quiet" aria-labelledby="quiet-h">
+    <div class="title"><svg aria-hidden="true"><use href="#i-quiet"/></svg><span>任务管理器</span></div>
+    <h2 id="quiet-h">你忙你的。</h2>
+    <p class="lead">占多少，它说了不算。按 <kbd>Ctrl + Shift + Esc</kbd>，自己看。</p>
+    <dl class="table">
+      <div data-needs><dt>内存</dt><dd><b data-fact="memory"></b><small>MB</small></dd><dd>刚打开的时候。玩开了十几，睡着了 20：床也要占地方。</dd></div>
+      <div><dt>处理器</dt><dd><b>&lt;1</b><small>%</small></dd><dd>你不碰它的时候。</dd></div>
+      <div><dt>联网</dt><dd><b>0</b><small>次</small></dd><dd>不要账号，不收集任何东西。</dd></div>
+      <div><dt>自己出声</dt><dd><b>0</b><small>次</small></dd><dd>放着不管，它就不响。</dd></div>
+      <div><dt>弹窗</dt><dd><b>0</b><small>个</small></dd><dd>不抢焦点。你打字的时候，它不走动，也不说话。</dd></div>
+      <div><dt>全屏的时候</dt><dd><b>0</b><small>只</small></dd><dd>看片、演示、打游戏，它自己躲开，完了再回来。</dd></div>
+      <div><dt>开机启动</dt><dd><b>关</b></dd><dd>想天天见它，在菜单里勾一下「开机时叫我」。</dd></div>
+    </dl>
+  </section>
+
+  <section class="window" id="faq" aria-labelledby="faq-h">
+    <div class="title"><svg aria-hidden="true"><use href="#i-faq"/></svg><span>问答</span></div>
+    <h2 id="faq-h">还有什么想问的。</h2>
+    <details><summary>它会死吗？</summary><p>不会，也不会怪你忙。最多出门散散心，一小时之内回来。</p></details>
+    <details><summary>叫它玩，它怎么说不去？</summary><p>就是嘴硬，脚已经去了。等不及，再点它一下。不爱听，在它的菜单里找「设置」，把「嘴硬」改成「从不」。</p></details>
+    <details><summary>网页里这只，和下载的一样吗？</summary><p>同一只，用的是同一份代码。网页里的住在这个浏览器里，下载的才住进你的桌面。</p></details>
+    <details><summary>不是 Windows 怎么办？</summary><p>桌面版目前只有 Windows。别的电脑和手机，先在网页里捏。</p></details>
+    <details><summary>收钱吗？</summary><p>不收。没有广告，没有等级，没有每日任务，也没有抽卡。</p></details>
+    <details><summary>源代码能看吗？</summary><p>能看，能改，拿去用也行，都在 <a href="https://github.com/howyoungx/gaga-duck" target="_blank" rel="noopener">GitHub</a> 上。改坏了，它也不怪你。</p></details>
+    <details><summary>上班用会不会被发现？</summary><p>放着不管，它就不出声。右键点「隐藏」，它就收起来了。被发现了，就说是同事的。</p></details>
+  </section>
+
+  <footer class="bye">
+    <h2>领它回家。</h2>
+    <div class="get">
+      <a class="cta" href="GAGA-windows.zip" download>下载 Windows 版</a>
+      <button class="send" type="button">把链接发到电脑</button>
+      <p class="fine" data-needs><span data-fact="zip"></span> MB · 免安装，双击就来 · 不联网</p>
+    </div>
+    <p class="font">字体：资源圆体，<a href="font/OFL.txt">SIL OFL 1.1</a> · <a href="licenses.txt">第三方许可</a> · <a href="https://github.com/howyoungx/gaga-duck" target="_blank" rel="noopener">源代码</a></p>
+  </footer>
+</main>
+
+<div class="stage">
+  <p class="coach" hidden></p>
+  <button type="button" class="more" data-above aria-haspopup="menu" aria-expanded="false" aria-label="GAGA 的菜单" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="2.200"/><circle cx="12" cy="12" r="2.200"/><circle cx="19" cy="12" r="2.200"/></svg></button>
+  <button type="button" class="return" data-above hidden>叫它回来</button>
+</div>
+<p class="toast" role="status" data-above></p>
+<script>facts()</script>
+<script type="module" src="page.js"></script>
+</body>
+</html>

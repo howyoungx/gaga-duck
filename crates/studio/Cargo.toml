@@ -1,0 +1,12 @@
+[package]
+name = "studio"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+[dependencies]
+gaga-core = { path = "../core" }
+png = "0.17"
+glam = { version = "0.30", default-features = false, features = ["std"] }

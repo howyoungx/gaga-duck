@@ -1,0 +1,41 @@
+//! GAGA: the whole duck. No platform code in here: the Windows program, the web page and the
+//! headless studio all drive this one crate and show the pixels it draws.
+pub mod acts;
+pub mod book;
+pub mod brain;
+pub mod bubble;
+pub mod canvas;
+pub mod face;
+pub mod fx;
+pub mod hand;
+pub mod hud;
+pub mod life;
+pub mod light;
+pub mod lines;
+pub mod look;
+pub mod memory;
+pub mod menu;
+pub mod mesh;
+pub mod mien;
+pub mod mood;
+pub mod pace;
+pub mod paper;
+pub mod pet;
+pub mod png;
+pub mod pond;
+pub mod portrait;
+pub mod pose;
+pub mod props;
+pub mod raster;
+pub mod reach;
+pub mod reads;
+pub mod rig;
+pub mod save;
+pub mod shape;
+pub mod soft;
+pub mod synth;
+pub mod text;
+pub mod touch;
+pub mod util;
+
+pub use glam;
