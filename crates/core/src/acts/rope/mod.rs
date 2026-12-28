@@ -1,12 +1,15 @@
 //! Skipping: a game for two, or just for itself.
 //!
 //! rules.rs knows when the rope comes and what counts, people.rs what people do about it. duck.rs and chicks.rs know how
-//! the three of them move, stage.rs what lies about on the cloth, beat.rs what is heard and when, ends.rs how a round
+//! the three of them move, stage.rs what flies about around them, beat.rs what is heard and when, ends.rs how a round
 //! ends, alone.rs how the duck practises when nobody looks. Here is the order of things.
+//!
+//! There is no stage, only the desktop. The chicks come out from behind the duck, and at the end they slip back there and
+//! are gone. The count jumps out of its head (see hud.rs).
 use super::{Act, Ctx, Flow, Room};
 use crate::canvas::Canvas;
 use crate::fx::Bit;
-use crate::hud::Hud;
+use crate::hud::{catches, round, Hud, Raised};
 use crate::lines::Say;
 use crate::mood::Care;
 use crate::pet::{Ask, Means};
@@ -16,15 +19,15 @@ use crate::props::headband::Headband;
 use crate::props::rope::{self, swing, Line, Look, Loose, Swing};
 use crate::rig::{Cam, Region, Rig, TILT};
 use crate::synth::Sound;
-use crate::util::{glide, lerp};
+use crate::util::{back_out, glide, lerp, part};
 use beat::{cue, fast, read, strike, tone, Beat, Note};
-use chicks::{side, Lids, FAR, POST};
+use chicks::{side, Lids, POST};
 use duck::{Body, Moment, TRICKS};
-use ends::End;
+use ends::{End, UP};
 use glam::{Vec2, Vec3};
 use people::People;
 use rules::{Ev, How, Rules, St, FULL, REST, WAVES};
-use stage::{arc, ring, smooth, Stage, H, HALF, MID, ROOM};
+use stage::{arc, ring, smooth, Stage, H, HALF, MID, REACH, ROOM};
 use std::cell::Cell;
 use std::f32::consts::{PI, TAU};
 
@@ -41,12 +44,25 @@ mod rules;
 mod stage;
 
 /// How the two of them swing it.
-const SWING: Swing = Swing { high: 1.24 * H, deep: 0.52 * H, ahead: 0.35 };
-/// How far the camera looks down onto the stage.
+const SWING: Swing = Swing { high: 1.21 * H, deep: 0.52 * H, ahead: 0.35 };
+/// How far the camera looks down onto them.
 const DOWN: f32 = 0.21;
-/// The chicks need so long to bring the rope.
-const ENTER: f32 = 0.95;
-const LEAVE: f32 = 1.75;
+/// The chicks need so long to come out and bring the rope; and to take a bow and be gone, until the duck has looked for them.
+const ENTER: f32 = 1.10;
+const LEAVE: f32 = 2.45;
+/// So high the count hangs while the rope goes round: over the rope. The larger it is, the higher.
+const HANGS: f32 = 2.86;
+const LARGE: f32 = 0.12;
+/// So much room there has to be over the line of its feet: up there are the count, the board with the result, and the duck when
+/// it is thrown into the air.
+const TALL: f32 = 3.90;
+/// Ended by the cross, a round has no board: so long its count stays before it goes, and only then the duck says something.
+const SUMS: f32 = 0.95;
+/// How far the sign leans on the shoulder of the chick that brings it, and of the one that carries it off again (radians); and
+/// behind its back, where it is small enough not to be seen.
+const CARRIED: f32 = -0.95;
+const TAKEN_OFF: f32 = -0.45;
+const HIDDEN: f32 = -0.35;
 /// While the duck stands there the rope goes no further than this: it lies against its ankles, over its toes.
 const ANKLES: f32 = TAU - 0.33;
 /// After a stumble it lies on the ground for so long. Then they take it up again, within so much time.
@@ -60,7 +76,7 @@ enum Scene {
     New,
     /// Too sad to play. It wants to be asked nicely.
     No,
-    /// Waddles to a place where the whole stage is on the screen.
+    /// Waddles to a place where all of them are on the screen.
     Walk,
     /// The chicks bring the rope.
     Enter,
@@ -135,11 +151,23 @@ pub struct Rope {
     lids: Lids,
     stage: Stage,
     hud: Hud,
+    /// The board with the result, as it is held up.
+    raised: Raised,
+    /// The sign as 喳喳 has it: how far it leans, how large it is, how high it is held (0 to 1). What stood there when a round was
+    /// ended: it is taken away again. How sleepy 喳喳 has got from waiting, 0 to 1, and since when it is wide awake again.
+    sign: [f32; 3],
+    carries: Option<&'static str>,
+    nods: f32,
+    woke: f32,
+    /// A round has been ended by the cross, and its count is still to be read.
+    sums: bool,
     look: Look,
     way: Way,
     shot: Shot,
     /// The rope as it was drawn: what hangs on the duck is only known once the duck is bent.
     drawn: Cell<Line>,
+    /// The same goes for how high its curl reaches.
+    peak: Cell<f32>,
     cut: Option<Cut>,
     /// How everything was when it had to go.
     gone: Option<Shot>,
@@ -213,9 +241,13 @@ impl Rope {
         };
         r.hud.best = r.best;
         r.hud.count(r.rules.n);
+        r.hud.nears(r.rules.n, r.best, 10);
         r.a = if e == End::Hug { TAU } else { ANKLES };
         r.shot.kids = [0, 1].map(|i| chicks::turn(i, r.a));
         r.shot.line = swing([r.shot.kids[0].tip(0), r.shot.kids[1].tip(1)], r.a, SWING);
+        (r.hud.shown, r.last) = (1.0, Some(e));
+        // (The count has been there for a while.)
+        (0..60).for_each(|_| r.hud.step(1.0 / 60.0));
         (r.scene, r.t, r.tilt) = (Scene::End(e), -1e-4, DOWN);
         Some(r)
     }
@@ -226,7 +258,7 @@ impl Rope {
         r
     }
     pub fn new(game: bool) -> Self {
-        let kids = [0, 1].map(|i| chicks::runs(i, side(i) * FAR, -side(i), 0.0, 3.0));
+        let kids = [0, 1].map(|i| chicks::peeps(i, 0.0, 0.0));
         let line = [Vec3::ZERO; rope::N];
         Rope {
             game,
@@ -239,10 +271,17 @@ impl Rope {
             lids: Lids::default(),
             stage: Stage::default(),
             hud: Hud::new(MID, HALF, 0),
+            raised: Raised::default(),
+            sign: [CARRIED, 1.0, 0.0],
+            carries: None,
+            nods: 0.0,
+            woke: 9.0,
+            sums: false,
             look: Look::default(),
             way: Way::None,
             shot: Shot { pose: Pose::default(), kids, line },
             drawn: Cell::new(line),
+            peak: Cell::new(0.0),
             cut: None,
             gone: None,
             band: Headband::default(),
@@ -304,7 +343,7 @@ impl Rope {
         let l = self.drawn.get();
         if self.way == Way::None || l[0] == l[1] { self.shot.line } else { l }
     }
-    /// On the cloth?
+    /// Are the chicks here, or just coming or going?
     fn staged(&self) -> bool {
         matches!(self.scene, Scene::Enter | Scene::Play | Scene::End(_) | Scene::Leave | Scene::Gone)
     }
@@ -330,7 +369,7 @@ impl Rope {
             self.start(c);
         }
     }
-    /// Off to the stage, or the stage comes here.
+    /// If they would not all be on the screen here, it goes where they are.
     fn start(&mut self, c: &mut Ctx) {
         let to = place(c);
         if to.distance(c.spot) > 0.08 * c.unit {
@@ -355,9 +394,10 @@ impl Rope {
         self.rest = None;
         self.a = TAU - REST as f32;
         self.hud.count(0);
-        self.hud.lift(false);
-        (self.hud.best, self.hud.gold) = (self.best, false);
+        (self.hud.best, self.hud.board) = (self.best, None);
+        self.hud.nears(0, self.best, 10);
         self.hud.note.clear();
+        (self.sums, self.carries) = (false, None);
     }
     /// Is this scene over? What comes then?
     fn flow(&mut self, c: &mut Ctx) -> Option<Flow> {
@@ -369,11 +409,7 @@ impl Rope {
             }
             Scene::No if self.t > 8.0 => return Some(Flow::Done),
             Scene::Walk if self.t >= self.trek.1 => self.go(Scene::Enter, 0.1),
-            Scene::Enter if self.t >= ENTER => {
-                c.tell(Say::RopeReady);
-                c.bubble.or_not();
-                self.go(Scene::Play, 0.12);
-            }
+            Scene::Enter if self.t >= ENTER => self.go(Scene::Play, 0.12),
             Scene::Play if self.deserted(c) => self.give_up(c),
             // Whoever wants more has had time to say so.
             Scene::End(e) if self.t > e.board() + 6.0 => self.finish(c),
@@ -394,14 +430,19 @@ impl Rope {
     /// The game is over, whatever the reason.
     fn finish(&mut self, c: &mut Ctx) {
         self.lend(c, false);
-        if !matches!(self.scene, Scene::End(_)) && self.rules.n > 0 && self.people.air.is_none() {
+        self.sums = !matches!(self.scene, Scene::End(_)) && self.rules.n > 0 && self.people.air.is_none();
+        self.carries = self.hud.hint.filter(|_| self.hud.signs() > 0.5);
+        // The board sinks behind the duck again. If there was none yet, the count stays for a moment, with the best beside it.
+        self.hud.board = None;
+        self.hud.note.clear();
+        if self.sums {
             self.pay(c);
             self.rise();
-            if !c.world.hush {
-                c.tell(self.verdict());
-            }
+            let words = if self.hud.gold { "新纪录！".into() } else { format!("最好 {}", self.best.max(self.rules.n)) };
+            self.tell_all(&words, 9.0);
+        } else {
+            self.hud.count(0);
         }
-        self.hud.lift(false);
         self.reel = match self.way {
             Way::Coil(_) => 0.27,
             Way::Beak(_) => 0.32,
@@ -528,6 +569,7 @@ impl Rope {
                     self.drop([true; 2], &|i| Vec3::new(0.0, 0.5, 4.6) * (PI * i as f32 / (rope::N - 1) as f32).sin());
                     self.streak = 0;
                     self.body.shock = 0.5;
+                    self.hud.trip();
                     const HEARD: &[Note] = &[
                         (0.00, Sound::Trip, 1.1, 0.6, 0.0),
                         (0.06, Sound::DuangBelly, 1.15, 0.6, 0.0),
@@ -552,9 +594,7 @@ impl Rope {
     fn over(&mut self, c: &mut Ctx, e: End) {
         self.pay(c);
         self.last = Some(e);
-        if e != End::Hug {
-            self.hud.note.clear();
-        }
+        self.hud.note.clear();
         self.go(Scene::End(e), 0.05);
     }
     /// The rope goes through under its feet: what is seen of that, once.
@@ -567,7 +607,7 @@ impl Rope {
             _ if self.people.air.is_some() => {}
             Some((How::Perfect, _)) => {
                 self.body.over(0.0, c.soft);
-                self.stage.halo(c.rng);
+                self.stage.just_right(c.rng);
             }
             // Good all the same; but one can see which way it was off.
             Some((How::Good, off)) => {
@@ -614,14 +654,6 @@ impl Rope {
             self.cheer = 0.7;
             strike(c, &[(0.0, Sound::Peep, 1.35, 0.45, -0.6), (0.05, Sound::Peep, 1.35, 0.45, 0.6)]);
         }
-        match n {
-            10 => self.tell_all("热身鸭！", 1.6),
-            30 => self.tell_all("弹簧鸭！", 1.6),
-            50 => self.tell_all("风火鸭！", 1.6),
-            FULL => self.tell_all("鸭中豪杰！", End::Hug.board()),
-            200 => self.tell_all("鸭仙！", 9.0),
-            _ => {}
-        }
         if self.best >= 10 {
             if self.close_to_best() {
                 self.tell_all(&format!("还差 {}", self.best - n), 9.0);
@@ -629,8 +661,8 @@ impl Rope {
                 self.tell_all("平了！", 9.0);
             } else if n == self.best + 1 {
                 self.tell_all("新纪录！", 2.5);
-                self.hud.gold = true;
                 self.cheer = 0.9;
+                self.stage.confetti(16, c.rng);
                 for (k, step) in [0, 4, 7].into_iter().enumerate() {
                     cue(c, Sound::Ding, tone(step + 5), 0.6, 0.0, 0.075 * k as f32);
                 }
@@ -774,48 +806,111 @@ impl Rope {
         }
     }
 
-    /// 叽叽 brings the rope and throws the other end across to 喳喳.
+    /// They have been behind the duck all along. 叽叽 looks out on one side, 喳喳 on the other: nobody there? Out they run, and
+    /// 叽叽 throws the other end of the rope across to 喳喳.
     fn enter(&mut self, c: &mut Ctx, kids: &mut [Chick; 2]) {
+        const PEEPS: f32 = 0.42;
+        // Looks out, is off, and is there: each of them.
+        const OUT: [[f32; 3]; 2] = [[0.02, 0.26, 0.56], [0.13, 0.36, 0.68]];
+        const THROW: [f32; 2] = [0.58, 0.94];
         let t = self.t;
-        self.hud.spread(t / 0.26);
+        self.hud.shown = smooth(0.0, 0.26, t);
         for (who, k) in kids.iter_mut().enumerate() {
-            // Not before the card is rolled out as far as there.
-            let (from, to) = [(0.09, 0.47), (0.15, 0.57)][who];
-            let u = ((t - from) / (to - from)).clamp(0.0, 1.0);
-            let m = side(who);
-            let run = chicks::runs(who, m * lerp(FAR, POST, u * (2.0 - u)), -m, t, 3.6);
-            *k = run.mix(&chicks::turn(who, TAU - REST as f32), smooth(to - 0.08, to + 0.10, t));
+            let [out, off, there] = OUT[who];
+            let peep = smooth(out, out + 0.13, t);
+            let u = ((t - off) / (there - off)).clamp(0.0, 1.0);
+            let run = chicks::slips(who, lerp(PEEPS, 1.0, u * (2.0 - u)), 1.0, t, 3.6);
+            *k = chicks::peeps(who, PEEPS * peep, peep).mix(&run, smooth(off - 0.02, off + 0.06, t));
+            *k = k.mix(&chicks::turn(who, TAU - REST as f32), smooth(there - 0.08, there + 0.10, t));
         }
         // It winds up, throws, and looks after it.
-        let throw = smooth(0.30, 0.42, t) * smooth(0.62, 0.50, t);
+        let [throws, catches] = THROW;
+        let throw = smooth(throws - 0.12, throws, t) * smooth(throws + 0.20, throws + 0.08, t);
         kids[0].wing[0] += 0.9 * throw;
-        kids[0].pitch += 0.25 * ring(t - 0.44, 1.6, 6.0);
+        kids[0].pitch += 0.25 * ring(t - throws - 0.02, 1.6, 6.0);
         // The other one jumps for it.
-        kids[1].wing[1] += 0.8 * smooth(0.5, 0.62, t) * smooth(0.95, 0.75, t);
-        chicks::hops(&mut kids[1], 0.16, (t - 0.62) / 0.24);
-        self.way = Way::Thrown(smooth(0.42, 0.78, t) * 0.4 + 0.6 * ((t - 0.42) / 0.36).clamp(0.0, 1.0));
+        kids[1].wing[1] += 0.8 * smooth(throws + 0.08, throws + 0.20, t) * smooth(catches + 0.17, catches - 0.03, t);
+        chicks::hops(&mut kids[1], 0.16, (t - catches + 0.16) / 0.24);
+        self.way = if t < OUT[0][1] {
+            // (Nobody shows it before it is needed.)
+            Way::None
+        } else {
+            Way::Thrown(smooth(throws, catches, t) * 0.4 + 0.6 * ((t - throws) / (catches - throws)).clamp(0.0, 1.0))
+        };
         let m = Moment { rope: TAU - REST as f32, ..Moment::default() };
         self.body.rise(None, c.soft, c.dt);
         self.body.pose(c.pose, &m, c.dt);
-        // The duck looks from one to the other.
-        let to = lerp(-1.0, 1.0, smooth(0.40, 0.72, t)) * smooth(0.02, 0.15, t) * smooth(0.98, 0.84, t);
-        c.pose.head.y = 0.55 * to;
-        c.pose.face.look[0] = to;
-        c.pose.head.x = 0.16 * arc((t - 0.42) / 0.34);
+        // What was that, behind it? The duck looks round on one side, then on the other; then after the rope.
+        let quick = |a: f32, b: f32| smooth(a, a + 0.09, t) * smooth(b + 0.09, b, t);
+        let behind = quick(0.24, 0.50) - quick(0.04, 0.17);
+        let after = lerp(-1.0, 1.0, smooth(throws, catches - 0.04, t)) * smooth(throws - 0.05, throws + 0.03, t) * smooth(ENTER + 0.03, ENTER - 0.10, t);
+        c.pose.head.y = 0.62 * behind + 0.55 * after;
+        c.pose.face.look[0] = (behind + after).clamp(-1.0, 1.0);
+        c.pose.head.x = 0.16 * arc((t - throws) / (catches - throws));
         c.pose.face.smile = 0.9;
-        c.pose.beak = 0.35 * smooth(0.2, 0.4, t);
+        c.pose.beak = 0.35 * smooth(0.36, 0.54, t);
+        self.holds_the_sign(c.dt, kids);
         const HEARD: &[Note] = &[
-            (0.12, Sound::Peep, 1.0, 0.45, -0.6),
-            (0.26, Sound::Peep, 1.189, 0.45, 0.6),
-            (0.40, Sound::Whoosh, 1.0, 0.30, 0.0),
-            (0.80, Sound::Peep, 1.33, 0.45, 0.6),
-            (0.86, Sound::Tick, 0.9, 0.7, 0.0),
+            (0.05, Sound::Peep, 1.0, 0.45, -0.6),
+            (0.17, Sound::Peep, 1.189, 0.45, 0.6),
+            (THROW[0] - 0.02, Sound::Whoosh, 1.0, 0.30, 0.0),
+            (THROW[1] + 0.02, Sound::Peep, 1.33, 0.45, 0.6),
+            (THROW[1] + 0.08, Sound::Tick, 0.9, 0.7, 0.0),
         ];
         read(c, t, HEARD);
     }
+    /// 喳喳 has a wing free: with that one it holds up the sign that tells what to do. It comes out with it on its shoulder, and
+    /// puts it up. Later it takes it out from behind its back, and puts it away there again. And if it is still up when all is over,
+    /// it carries it off.
+    fn holds_the_sign(&mut self, dt: f32, kids: &mut [Chick; 2]) {
+        let (t, there) = (self.t, self.hud.signs());
+        let to = match self.scene {
+            Scene::Enter => {
+                let up = smooth(0.66, 0.84, t);
+                [CARRIED * (1.0 - up) + 0.20 * ring(t - 0.80, 2.4, 7.0), 1.0, up]
+            }
+            Scene::Leave if self.carries.is_some() => {
+                // It goes ahead of the chick. So behind the duck it is held upright, and close: else it would come out on the other side.
+                let (up, tuck) = (smooth(0.80, 0.62, t), smooth(1.04, 1.24, t));
+                [TAKEN_OFF * (1.0 - up) * (1.0 - tuck), 1.0 - 0.45 * tuck, up]
+            }
+            _ => [HIDDEN * (1.0 - back_out(there)) - 0.30 * self.nods, 0.45 + 0.55 * smooth(0.0, 0.7, there), smooth(0.0, 0.6, there) * (1.0 - 0.30 * self.nods)],
+        };
+        // (It may have to put it up in the middle of the way, when somebody cannot wait.)
+        for (is, to) in self.sign.iter_mut().zip(to) {
+            glide(is, to, if there > 0.0 { 0.025 } else { 0.0 }, dt);
+        }
+        let (k, up) = (&mut kids[1], self.sign[2]);
+        k.wing[0] = lerp(k.wing[0], lerp(1.0, 2.2, up), there);
+        k.reach[0] = lerp(k.reach[0], lerp(0.2, 0.7, up), there);
+    }
+    /// They have been gone for so long that 喳喳 nods off, and the sign goes down with it. As soon as they are back it has never
+    /// been asleep.
+    fn dozes(&mut self, dt: f32, kids: &mut [Chick; 2]) {
+        let p = &self.people;
+        let alone = p.held && !p.there();
+        if !alone && self.nods > 0.4 && self.woke > 1.0 {
+            self.woke = 0.0;
+            self.lids.wakes(1);
+        }
+        self.woke += dt;
+        glide(&mut self.nods, if alone { smooth(3.0, 4.6, p.waited()) } else { 0.0 }, if alone { 0.10 } else { 0.03 }, dt);
+        let k = &mut kids[1];
+        if self.nods > 0.01 {
+            // Down goes its head, slowly, and up again with a start; and down.
+            let u = (p.waited() / 2.6).fract();
+            let sinks = smooth(0.0, 0.80, u) * smooth(1.0, 0.90, u);
+            k.blink = k.blink.max(self.nods);
+            k.head.x -= (0.16 + 0.26 * sinks) * self.nods;
+            k.pitch += 0.10 * sinks * self.nods;
+            k.squash *= 1.0 - 0.05 * self.nods;
+        }
+        k.wide = k.wide.max(smooth(0.55, 0.35, self.woke));
+        chicks::hops(k, 0.18, self.woke / 0.26);
+    }
 
     fn play(&mut self, c: &mut Ctx, kids: &mut [Chick; 2]) {
-        self.hud.spread(1.0);
+        self.hud.shown = 1.0;
         let on = self.rules.st() == St::Run;
         let lies = TAU - REST as f32;
         if on {
@@ -855,6 +950,7 @@ impl Rope {
         let ideal = self.ideal();
         let air = hop.map(|_| self.rules.height(self.now) as f32 * H);
         if self.body.rise(air, c.soft, c.dt) {
+            self.hud.land(0.7);
             self.stage.sides(0.5, 1, 0.8, c.rng);
             c.sound(Sound::Step, 1.05, 0.5);
         }
@@ -876,7 +972,9 @@ impl Rope {
             c.pose.face.worry = lerp(c.pose.face.worry, 1.0, k);
         }
         if on && self.novice && self.people.air.is_none() && self.beat.turns < 3 && self.now >= ideal && self.now - (c.dt as f64) * 1000.0 < ideal {
-            self.stage.call(self.people.with_keys());
+            // (Over 喳喳 is the sign, as long as it is held up. And whatever the duck was saying, now is now.)
+            self.stage.call(self.people.with_keys(), if self.hud.signs() > 0.0 { -1.0 } else { 1.0 });
+            c.bubble.hush();
         }
         if on && tired > 0.35 && c.rng.chance(c.dt * 1.6 * tired) {
             c.fx.pop(Bit::Sweat, Vec2::new(0.55 * c.rng.sign(), 1.7 + self.body.y), c.rng);
@@ -966,6 +1064,8 @@ impl Rope {
         }
         self.sneeze(c, kids);
         self.quacked(c, kids);
+        self.dozes(c.dt, kids);
+        self.holds_the_sign(c.dt, kids);
     }
     /// All look round: was that you?
     fn quacked(&mut self, c: &mut Ctx, kids: &mut [Chick; 2]) {
@@ -1012,7 +1112,7 @@ impl Rope {
             chicks::hops(other, 0.12, self.achoo / 0.18);
         }
     }
-    /// What a fast rope leaves in the eye.
+    /// What a fast rope leaves in the eye: a thin tail close behind it, that covers nothing.
     fn streaks(&mut self, c: &mut Ctx, on: bool) {
         let k = &self.shot.kids;
         let ends = [k[0].tip(0), k[1].tip(1)];
@@ -1022,7 +1122,7 @@ impl Rope {
         self.trail.clear();
         if self.blur > 0.03 && on {
             let how = self.round_it();
-            self.trail.extend([45.0, 34.0, 23.0, 12.0, 0.0].map(|ago| swing(ends, at(ago), how)));
+            self.trail.extend([18.0, 13.5, 9.0, 4.5, 0.0].map(|ago| swing(ends, at(ago), how)));
         }
     }
     /// Gold after five good ones in a row, a rainbow after twenty. It fades slowly: nobody is told off.
@@ -1034,21 +1134,29 @@ impl Rope {
         self.look.run = (self.look.run + dt * 0.7).fract();
     }
 
+    /// They take a bow and slip back behind the duck. It waves after them, and looks for them there: gone.
     fn leave(&mut self, c: &mut Ctx, kids: &mut [Chick; 2]) {
         let t = self.t;
-        // It rolls up behind them.
-        self.hud.spread((1.62 - t) / 0.36);
+        if self.sums && t >= SUMS {
+            // The count has been read. Now the duck has something to say to that.
+            self.sums = false;
+            self.hud.note.clear();
+            self.hud.count(0);
+            if !c.world.hush {
+                c.tell(self.verdict());
+            }
+        }
+        self.hud.shown = smooth(1.60, 1.40, t);
         self.body.rise(None, c.soft, c.dt);
         glide(&mut self.body.puff, 0.0, 0.5, c.dt);
         self.body.pose(c.pose, &Moment { rope: TAU - REST as f32, ..Moment::default() }, c.dt);
         for (who, k) in kids.iter_mut().enumerate() {
-            let m = side(who);
-            let from = 0.86 + 0.06 * who as f32;
-            let u = ((t - from) / 0.72).max(0.0);
-            let run = chicks::runs(who, m * lerp(POST, FAR, u * u * 0.4 + u * 0.6), m, t, 3.0);
-            *k = chicks::stands(who, m * POST).bow(t).mix(&run, smooth(from - 0.06, from + 0.10, t));
+            let from = 0.84 + 0.10 * who as f32;
+            let u = part(from, from + 0.48, t);
+            let run = chicks::slips(who, 1.0 - u * (0.6 + 0.4 * u), -1.0, t, 3.4);
+            *k = chicks::stands(who, side(who) * POST).bow(t).mix(&run, smooth(from - 0.06, from + 0.10, t));
         }
-        if t >= 1.35 {
+        if chicks::hides(&kids[0]) {
             self.way = Way::None;
         } else if t >= self.reel {
             if !matches!(self.way, Way::Reeled(_)) {
@@ -1064,22 +1172,82 @@ impl Rope {
             self.way = Way::Loose;
         }
         // It waves after them.
-        let k = smooth(0.55, 0.75, t) * smooth(1.65, 1.4, t);
-        let w = &mut c.pose.wing[0];
+        let k = smooth(0.50, 0.70, t) * smooth(1.42, 1.22, t);
+        let p = &mut *c.pose;
+        let w = &mut p.wing[0];
         (w.raise, w.swing) = (lerp(w.raise, 1.30 + 0.38 * (t * TAU * 2.6).sin(), k), lerp(w.swing, -0.35, k));
-        c.pose.head.z += 0.10 * k;
-        c.pose.face.smile = 0.8;
+        p.head.z += 0.10 * k;
+        p.face.smile = 0.8;
+        // Where are they? It turns round for them, on one side, on the other: nobody. Oh well.
+        let step = |a: f32, b: f32| smooth(a, a + 0.13, t) * smooth(b + 0.13, b, t);
+        let [left, right] = [step(1.36, 1.68), step(1.76, 2.08)];
+        let (to, much) = (right - left, left.max(right));
+        p.yaw += 0.42 * to;
+        p.head.y += 0.62 * to;
+        p.face.look[0] = lerp(p.face.look[0], to, much);
+        p.face.smile = lerp(p.face.smile, -0.1, much);
+        p.face.worry = lerp(p.face.worry, 0.5, much);
+        for e in &mut p.face.eye {
+            e.size = lerp(e.size, 1.08, much);
+        }
+        let oh = arc((t - 2.18) / 0.27);
+        for w in &mut p.wing {
+            w.raise = lerp(w.raise, 0.75, oh);
+        }
+        p.head.z += 0.14 * oh;
+        self.holds_the_sign(c.dt, kids);
         glide(&mut self.look.gold, 0.0, 0.2, c.dt);
         glide(&mut self.look.rainbow, 0.0, 0.2, c.dt);
     }
 
+    /// Where the count goes: out of the top of its head, and up over the rope. While the rope rests it sits down on its head; and
+    /// there it stays at the end of a round, until the board comes. But when something is about to land up there, or its head is on
+    /// its way up, it is beside all that before.
+    fn hang(&mut self) {
+        // (To the tip of its curl it is a little further; and somebody may sit up there.)
+        let head = self.flat(ends::top(&self.shot.pose)) + Vec2::Y * (0.12 + (self.crown - 2.05).max(0.0));
+        let on = head + Vec2::Y * 0.30;
+        let since = match self.scene {
+            Scene::Play => self.rest.filter(|r| r.2).map_or(9.0, |r| self.t - r.1),
+            _ => self.t,
+        };
+        self.hud.head = head;
+        self.hud.top = if matches!(self.scene, Scene::End(_)) { TALL } else { ROOM.up } - 0.03;
+        self.hud.rest = match self.scene {
+            // (The rope passes between the two; but on its way up its head gives the count a push.)
+            Scene::Play if self.rules.st() == St::Run => Vec2::new(head.x, (HANGS + LARGE * self.hud.vigor).max(on.y + 0.04)),
+            Scene::End(End::Splat) if self.t > 0.20 => Vec2::new(-1.45, 1.80),
+            // (One of the chicks flies by between the two, and the other comes down here.)
+            Scene::End(End::Fly) if self.t < 0.44 => Vec2::new(head.x, 3.50),
+            Scene::End(End::Fly) => Vec2::new(-1.40, 2.05),
+            Scene::End(End::Toss) if self.t > 0.25 => Vec2::new(-1.62, 2.55),
+            // Somebody has tripped: up there it shakes, and only then it drops.
+            Scene::Play | Scene::End(_) if since < 0.20 => Vec2::new(head.x, (HANGS - 0.14).max(on.y)),
+            _ => on,
+        };
+    }
+
     /// What goes on by itself: notes, hearts, dust.
     fn after(&mut self, c: &mut Ctx) {
-        self.hud.keys = (c.means != Means::Touch).then_some(self.people.keys);
-        // (On a page it need not be pressed first.)
-        self.hud.about = [if c.means == Means::Desk { "点这里，就能用空格跳" } else { "也能跳" }, "按空格跳"];
-        (self.hud.hint, self.hud.calls) = (self.prompt(c), self.people.count.is_some());
+        self.hud.hint = self.prompt(c);
+        self.hud.fingers = c.means == Means::Touch;
+        // The key is there while it waits for them. (But of all that can be read there is only a little at a time: a count and a sign,
+        // or a count and what the duck says, are enough.)
+        let alone = self.rules.n == 0 || self.hud.hint.is_none() && c.bubble.words().is_none();
+        let waits = match self.scene {
+            Scene::Enter => true,
+            Scene::Play => self.rules.st() == St::Ready && self.people.idles() && alone,
+            _ => false,
+        };
+        self.hud.keys = (waits && !self.hud.fingers).then_some(self.people.keys);
+        self.hud.closed = matches!(self.scene, Scene::Leave | Scene::Gone);
+        self.hud.hand = c.hand.pointer.map(|p| (p - c.spot) / c.unit * Vec2::new(1.0, -1.0));
         self.hud.touch(c.letters, c.unit);
+        if self.scene == Scene::Play {
+            self.hud.nears(self.rules.n, self.best, 10);
+        }
+        glide(&mut self.hud.vigor, (self.streak as f32 / 12.0).min(1.0), 0.25, c.dt);
+        self.hang();
         self.hud.step(c.dt);
         self.stage.step(c.dt);
         self.stage.crown = self.crown;
@@ -1096,12 +1264,74 @@ impl Rope {
     }
 }
 
-/// The nearest place where the whole stage is on the screen, or as much of it as there can be.
+impl Rope {
+    /// Where something is in the picture (duck units from their feet, y up), as the camera sees it.
+    fn flat(&self, p: Vec3) -> Vec2 {
+        Vec2::new(p.x, p.y * self.tilt.cos() - p.z * self.tilt.sin())
+    }
+    /// How much of what flies about is still there: in the end it goes with the chicks.
+    fn there(&self) -> f32 {
+        match self.scene {
+            Scene::Leave => smooth(1.45, 1.05, self.t),
+            Scene::Gone => self.hud.shown,
+            _ => 1.0,
+        }
+    }
+    /// How clear a shadow the rope throws. In loops it throws none of its own: it would be a dark smudge.
+    fn shade(&self) -> f32 {
+        let shade = self.taken.map_or(1.0, |q| q.shade);
+        match self.way {
+            _ if self.scene == Scene::Gone => 0.0,
+            Way::None | Way::Beak(_) | Way::Own(_) => 0.0,
+            Way::Swung(_) => self.taken.map_or(1.0, |q| lerp(shade, 1.0, smooth(0.5 * q.len, q.len, self.t - q.since))),
+            Way::Loose => 1.0,
+            Way::Thrown(u) => smooth(0.45, 1.0, u),
+            Way::Reeled(u) | Way::Coil(u) => smooth(0.5, 0.0, u) * shade,
+        }
+    }
+    /// The board as it is held up now: its sticks end in the wings of the chicks that hold them. Put away it vanishes behind its
+    /// back, and that is in the air already when somebody presses to go on.
+    fn lifted(&self) -> Raised {
+        let k = &self.shot.kids;
+        let hands = self.raised.hands.map(|_| if self.last == Some(End::Hug) { [k[0].tip(1), k[1].tip(0)] } else { [k[0].tip(0), k[1].tip(1)] }.map(|p| self.flat(p)));
+        let up = if matches!(self.scene, Scene::End(_)) { 0.0 } else { self.shot.pose.at.y.max(0.0) };
+        Raised { at: self.raised.at + Vec2::Y * up, hands, ..self.raised }
+    }
+    /// Between them there is nothing to be seen; but from their first picture on, while the rope goes round and while a three, two,
+    /// one is called, a press there is a jump, and not one on what lies behind. As soon as they do not play it lets go: when the hand
+    /// has left, when the rope has been waiting for a while (for fingers at once: they want to move the page), when the round is
+    /// over (but for the one beat in which a hand is still in the swing of it).
+    fn keeps(&self) -> bool {
+        let p = &self.people;
+        match self.scene {
+            _ if p.with_keys() || !p.there() || p.air.is_some() => false,
+            Scene::Enter => true,
+            Scene::Play => self.rules.st() == St::Run || p.count.is_some() || !p.held && !self.hud.fingers && p.waited() < people::READY,
+            Scene::End(_) => self.now < p.mute,
+            _ => false,
+        }
+    }
+    /// And then there is the one spot on which a hand still rests that has just pressed: people press once more before they have seen
+    /// that it is over, or twice where once would do.
+    fn rests(&self) -> Option<Vec2> {
+        let p = &self.people;
+        let on = match self.scene {
+            Scene::Play | Scene::End(_) => p.there() && !p.with_keys(),
+            Scene::Leave => self.t < 1.0,
+            _ => false,
+        };
+        p.rests.filter(|_| on && !self.keeps()).map(|r| r.0)
+    }
+}
+
+/// The nearest place where all of them are on the screen, or as much of them as there can be, with all that comes up over their
+/// heads. Its feet stay on the line where they are: but for a chick that would be cut off nobody has to move, and down only if
+/// there is no room up there.
 fn place(c: &Ctx) -> Vec2 {
     let (a, u) = (c.area, c.full());
-    let fit = |x: f32, lo: f32, hi: f32| if lo < hi { x.clamp(lo, hi) } else { 0.5 * (lo + hi) };
-    let (side, up, down) = ((HALF.x + 0.05) * u, (MID.y + HALF.y + 0.05) * u, (HALF.y - MID.y + 0.03) * u);
-    Vec2::new(fit(c.spot.x, a.x + side, a.x + a.w - side), fit(c.spot.y, a.y + up, a.y + a.h - down))
+    let (side, x) = (REACH * u, c.spot.x - a.x);
+    let x = if 2.0 * side < a.w { x.clamp(side, a.w - side) } else { 0.5 * a.w };
+    Vec2::new(a.x + x, c.spot.y.max(a.y + TALL * u).min(a.y + a.h))
 }
 
 impl Act for Rope {
@@ -1147,38 +1377,41 @@ impl Act for Rope {
         }
         Flow::Stay
     }
-    /// Something from the menu begins in the middle of a game: the chicks run for it, and the stage goes with them.
+    /// Something from the menu begins in the middle of a game: the chicks run for it, behind the duck, and the rope with them.
     fn pack(&mut self, dt: f32) -> bool {
         const LONG: f32 = 0.30;
+        const HAS_IT: f32 = 0.16;
         if !self.game {
             return self.put_away(dt);
         }
         if self.scene != Scene::Gone {
-            if !self.staged() || self.hud.shown < 0.05 {
+            if !self.staged() || self.shot.kids.iter().all(chicks::hides) {
                 return false;
             }
             self.go(Scene::Gone, 0.0);
             self.gone = Some(self.shot);
-            self.hud.lift(true);
-            (self.blur, self.taken) = (0.0, None);
+            (self.hud.board, self.hud.hint, self.blur, self.taken) = (None, None, 0.0, None);
+            (self.hud.keys, self.hud.closed, self.carries, self.sums) = (None, true, None, false);
+            self.hud.note.clear();
+            self.hud.count(0);
         }
         self.comes_off(dt);
         let Some(from) = &self.gone else { return false };
         self.t += dt;
         let u = (self.t / LONG).min(1.0);
-        self.hud.spread(1.0 - u);
+        self.hud.shown = self.hud.shown.min(1.0 - smooth(0.4, 1.0, u));
         self.hud.step(dt);
         self.stage.step(dt);
         self.band.step(dt, false, &from.pose);
         for (who, k) in self.shot.kids.iter_mut().enumerate() {
-            let m = side(who);
             let was = from.kids[who];
-            *k = was.mix(&chicks::runs(who, lerp(was.at.x, m * FAR, u), m, self.t, 5.0), smooth(0.0, 0.3, u));
+            *k = was.mix(&chicks::hurries(who, was.at.x, u, self.t), smooth(0.0, 0.3, u));
         }
         if self.way != Way::None && self.slips.is_none() {
-            // (From where it was, or from the ground, if it had to come off the duck first.)
+            // (From where it was, or from the ground, if it had to come off the duck first. All of it is in the wing of 叽叽 before
+            // that runs round the duck: it would be drawn across its belly else.)
             let (line, since) = self.taken.map_or((from.line, 0.0), |q| (q.from, q.since));
-            let u = ((self.t - since) / (LONG - since)).min(1.0);
+            let u = ((self.t - since) / (HAS_IT - since)).min(1.0);
             (self.way, self.look.long) = (Way::Reeled(u), rope::long(&line));
             self.shot.line = stage::reeled(self.shot.kids[0].tip(0), &line, u);
         }
@@ -1191,12 +1424,24 @@ impl Act for Rope {
         self.staged() || self.scene == Scene::Walk
     }
     fn room(&self) -> Room {
-        if self.staged() { ROOM } else { Room { up: 2.95, ..Room::default() } }
+        match self.scene {
+            // Up it goes; and the board is held up there, until it has sunk again.
+            Scene::End(_) => Room { up: TALL, ..ROOM },
+            _ if self.staged() && self.hud.boards() => Room { up: TALL, ..ROOM },
+            _ if self.staged() => ROOM,
+            _ => Room { up: 2.95, ..Room::default() },
+        }
     }
     fn stage(&self) -> Option<Vec2> {
-        self.game.then_some(Vec2::new(2.0 * ROOM.left, 2.0 * HALF.y + 0.12))
+        self.game.then_some(Vec2::new(2.0 * REACH, TALL))
     }
-    /// The whole card is there, and a jump would do something.
+    fn cross(&self) -> Option<Vec2> {
+        self.space().then(|| self.hud.cross())
+    }
+    fn grips(&self) -> bool {
+        self.keeps()
+    }
+    /// A jump would do something.
     fn space(&self) -> bool {
         self.game && matches!(self.scene, Scene::Enter | Scene::Play | Scene::End(_))
     }
@@ -1204,11 +1449,12 @@ impl Act for Rope {
         self.hud.written()
     }
     fn news(&mut self, words: &str) -> bool {
-        // (Not when all is just being rolled up.)
-        self.space() && self.hud.tell(words)
+        // (At the end of a round nobody has a wing free for a sign.)
+        matches!(self.scene, Scene::Enter | Scene::Play) && self.hud.tell(words)
     }
-    fn wants(&self, at: Vec2, _on: Option<Region>) -> bool {
-        self.staged() && stage::holds(at)
+    /// All that can be hit here is part of the game: whoever is on it, what they hold, and what is between them.
+    fn wants(&self, _at: Vec2, _on: Option<Region>) -> bool {
+        self.staged()
     }
     fn movable(&self) -> bool {
         !self.staged()
@@ -1224,13 +1470,11 @@ impl Act for Rope {
     fn crown(&self, p: &Pose) -> f32 {
         if self.staged() { self.crown } else { 2.05 + p.at.y }
     }
-    fn casts(&self) -> bool {
-        !self.staged()
-    }
     fn props(&self, rig: &mut Rig, cam: &Cam) {
+        self.peak.set((cam.y - rig.peak()) / cam.unit);
         if self.staged() {
             for (who, k) in self.shot.kids.iter().enumerate() {
-                if k.at.x.abs() < FAR - 0.1 {
+                if !chicks::hides(k) {
                     self.seat(who, k, rig).draw(rig, cam);
                 }
             }
@@ -1246,45 +1490,59 @@ impl Act for Rope {
         if !self.staged() {
             return;
         }
-        let shown = self.hud.laid();
-        self.hud.behind(c, cam);
-        self.stage.clouds(c, cam, self.a, self.hud.shown);
-        self.hud.roll(c, cam);
-        if self.scene != Scene::Gone {
-            let p = &self.shot.pose;
-            stage::shadow(c, cam, self.tilt, p.at.x, 0.0, p.at.y, self.breadth());
-        }
-        for k in &self.shot.kids {
-            stage::shadow(c, cam, self.tilt, k.at.x, k.at.z, k.at.y, 0.42);
-        }
-        // In loops it throws no shadow of its own: it would be a dark smudge.
-        let shade = self.taken.map_or(1.0, |q| q.shade);
-        let open = match self.way {
-            _ if self.scene == Scene::Gone => 0.0,
-            Way::None | Way::Beak(_) | Way::Own(_) => 0.0,
-            Way::Swung(_) => self.taken.map_or(1.0, |q| lerp(shade, 1.0, smooth(0.5 * q.len, q.len, self.t - q.since))),
-            Way::Loose => 1.0,
-            Way::Thrown(u) => smooth(0.45, 1.0, u),
-            Way::Reeled(u) | Way::Coil(u) => smooth(0.5, 0.0, u) * shade,
-        };
-        if open > 0.0 {
-            rope::shadow(c, cam, &self.drawn.get(), 0.20 * open);
-        }
         rope::streak(c, cam, &self.trail, self.look.blurred(), 0.45 * self.blur, false);
-        self.stage.draw(c, cam, false, shown);
+        // Whatever is held up is behind all of them: it comes up from there, and hides nobody's face.
+        self.hud.board(c, cam, &self.lifted());
+        let k = &self.shot.kids[1];
+        if !chicks::hides(k) {
+            let [lean, size, _] = self.sign;
+            self.hud.sign(c, cam, cam.at(k.tip(0)), lean, size);
+        }
     }
     fn front(&self, c: &mut Canvas, cam: &Cam) {
         if !self.staged() {
             return;
         }
-        let shown = self.hud.laid();
         // Thinner in front: its face has to be seen.
         rope::streak(c, cam, &self.trail, self.look.blurred(), 0.28 * self.blur, true);
-        self.stage.draw(c, cam, true, shown);
+        if matches!(self.scene, Scene::End(_)) && self.hud.board.is_none() {
+            Hud::board_comes(cam, Vec2::new(0.0, 2.05 + UP));
+        }
         self.hud.front(c, cam);
-        stage::edge(c, cam);
+        let u = cam.unit;
+        if self.keeps() {
+            stage::keeps(c, cam);
+            // The count and what stands beside it are part of it, down to its head.
+            for (mid, half) in self.hud.spots(u, self.peak.get()).into_iter().flatten() {
+                catches(c, Hud::spot(cam, mid), half * u, |_| 1.0);
+            }
+        } else if let Some(at) = self.rests() {
+            catches(c, Hud::spot(cam, at), Vec2::splat(people::HAND * u), round);
+        }
+    }
+    fn ground(&self, c: &mut Canvas, body: &Canvas, cam: &Cam) {
+        if !self.staged() {
+            return;
+        }
+        let there = self.there();
+        self.stage.floor.lay(c, body, cam, &|c, cam| {
+            for k in &self.shot.kids {
+                // (Behind the duck there is the shade of the duck.)
+                let shows = there * smooth(-1.02, -0.70, k.at.z);
+                stage::shadow(c, cam, self.tilt, k.at, 0.42, shows);
+            }
+            let open = self.shade();
+            if open > 0.0 {
+                rope::shadow(c, cam, &self.drawn.get(), 0.20 * open);
+            }
+            self.stage.draw(c, cam, false, there);
+        });
+        self.hud.over(c, body, cam, self.peak.get());
     }
     fn air(&self, c: &mut Canvas, cam: &Cam) {
+        if self.staged() {
+            self.stage.draw(c, cam, true, self.there());
+        }
         if self.scene == Scene::Alone && self.solo.shade() > 0.0 {
             rope::shadow(c, cam, &self.solo.line.get(), 0.18 * self.solo.shade());
         }

@@ -1,19 +1,24 @@
 //! Wide scenes, games above all: cells of any shape, a camera that can stay with the duck, a pointer that only moves.
 //!
 //!   studio game NAME [with=X] [from=0] [secs=8] [every=0.25] [cols=3] [box=L,R,D,U] [follow] [zoom=1] [size=1]
-//!               [seed=7] [mood=70] [fed] [best=0] [record] [screen=W,H] [spot=X,Y] [bg=e2e8ee] [quiet]
-//!               [move=T:X,Y>T:X,Y...]... [hand] [tap=T:X,Y]... [menu=T] [cut=T:NAME] [out=shots/game-NAME.png]
+//!               [seed=7] [mood=70] [fed] [best=0] [record] [jumps=0] [means=desk] [screen=W,H] [spot=X,Y] [bg=e2e8ee] [quiet]
+//!               [move=T:X,Y>T:X,Y...]... [hand] [tap=T:X,Y]... [robot=FROM,TO] [menu=T] [shut=T] [cut=T:NAME] [out=shots/game-NAME.png]
 //!               [frames=DIR]    (bg: a colour, page, code, photo, or a picture; see Wall)
 //!
 //! Times count from the start of the act; places are duck units from where the duck stood then, y up; `box` is the
 //! piece of the desktop that is shown (with `follow`: from the duck). `move` hands go nowhere else and press nothing;
 //! `hand` marks where they are. `catch with=itself` plays by itself. `fed`: right after a meal. `record`: it has broken
-//! one today. `cut`: from then on something else is wanted of it.
+//! one today. `menu`, `shut`: its menu is opened, and closed again. `cut`: from then on something else is wanted of it.
+//! `jumps`: so often it has skipped with people before; `means`: page, touch or keys, whatever they play with; `letters`: the scale
+//! of the smallest letters there (`Pet::letters`, 0.85 on a page). `robot`: between
+//! those two moments somebody skips who listens to the chicks, and is good at it: one tap on the duck to begin with, and one for
+//! every peep.
 use super::{Sheet, Wall};
 use gaga_core::acts::by_name;
 use gaga_core::glam::Vec2;
 use gaga_core::mood::Care;
-use gaga_core::pet::{Area, Pet, Pointer};
+use gaga_core::pet::{Area, Means, Pet, Pointer};
+use gaga_core::synth::Sound;
 use gaga_core::util::{lerp, Now};
 
 pub fn run(args: &[String]) {
@@ -31,7 +36,7 @@ pub fn run(args: &[String]) {
     let ways: Vec<Vec<(f32, Vec2)>> = all("move").iter().map(|s| s.split('>').map(point).collect()).collect();
     let mut taps: Vec<(f32, Vec2)> = all("tap").iter().map(|s| point(s)).collect();
     taps.sort_by(|a, b| b.0.total_cmp(&a.0));
-    let mut menu = num("menu", -1.0);
+    let (mut menu, mut shut) = (num("menu", -1.0), num("shut", -1.0));
     let mut cut = get("cut", "").split_once(':').and_then(|(t, n)| Some((t.parse::<f32>().ok()?, by_name(n, "")?)));
 
     let now = Now { unix: 1.77e9, hour: 15, minute: 0, month: 3, day: 12, weekday: 4 };
@@ -43,6 +48,15 @@ pub fn run(args: &[String]) {
     pet.spot = Vec2::new(spot[0], spot[1]) * zoom;
     pet.memory.born = 1.7e9;
     pet.memory.catch_best = num("best", 0.0) as u32;
+    pet.memory.rope_best = pet.memory.catch_best;
+    pet.memory.jumps = num("jumps", 0.0) as u32;
+    pet.means = match &*get("means", "desk") {
+        "page" => Means::Page,
+        "touch" => Means::Touch,
+        "keys" => Means::Keys,
+        _ => Means::Desk,
+    };
+    pet.letters = num("letters", 0.0);
     pet.memory.record = if has("record") { now.date() } else { 0 };
     pet.settings.size = num("size", 1.0) as u8;
     pet.come_home();
@@ -53,10 +67,31 @@ pub fn run(args: &[String]) {
     }
     let mut t = -0.5f32;
     let mut clock = 0.0f64;
+    let robot = nums("robot", "");
+    let mut due: Vec<f32> = robot.first().copied().into_iter().collect();
     let mut tick = |pet: &mut Pet, t: f32, quiet: bool| {
         clock += 1.0 / 60.0;
+        if due.iter().any(|d| *d <= t) {
+            due.retain(|d| *d > t);
+            let at = pet.spot + Vec2::new(0.1, -0.6) * pet.unit();
+            pet.pointer(Pointer::Down(at));
+            pet.pointer(Pointer::Up(at));
+        }
         pet.tick(1.0 / 60.0, Now { unix: now.unix + clock, ..now });
         for c in pet.cues() {
+            // (The peep to jump to has a loudness of its own; see core/tests/rope.rs.)
+            let now = match c.sound {
+                Sound::Peep if [0.72, 0.36].iter().any(|g| (c.gain - g).abs() < 1e-3) => Some(0.0),
+                Sound::Ga if (c.pitch - 1.75).abs() < 1e-3 => Some(0.0),
+                Sound::Sneeze => Some(0.43 / c.pitch),
+                _ => None,
+            };
+            if let (Some(on), &[from, to]) = (now, &robot[..]) {
+                let at = t + c.delay + on + 0.02;
+                if at > from + 0.3 && at < to {
+                    due.push(at);
+                }
+            }
             if !quiet {
                 println!("  {t:6.2}s {:?} pitch {:.2} gain {:.2} pan {:+.2} delay {:.2}", c.sound, c.pitch, c.gain, c.pan, c.delay);
             }
@@ -87,6 +122,7 @@ pub fn run(args: &[String]) {
     let quiet = has("quiet");
     let (mut i, mut was, mut n, mut hand) = (0, pet.doing(), 0, None);
     let mut slow = (0.0f64, 0.0f64, 0u32);
+    let (mut large, mut last, mut all) = ((0, 0), (0, 0), [0; 4]);
     t = 0.0;
     while t < from + secs {
         for w in &ways {
@@ -106,6 +142,10 @@ pub fn run(args: &[String]) {
         if menu >= 0.0 && t >= menu {
             pet.menu();
             menu = -1.0;
+        }
+        if shut >= 0.0 && t >= shut {
+            pet.menu_closed();
+            shut = -1.0;
         }
         if let Some((_, next)) = cut.take_if(|c| c.0 <= t) {
             pet.play(next, 0.3);
@@ -134,6 +174,17 @@ pub fn run(args: &[String]) {
             let fr = pet.frame();
             let took = start.elapsed().as_secs_f64() * 1e3;
             slow = (slow.0 + took, slow.1.max(took), slow.2 + 1);
+            let size = (fr.body.w, fr.body.h);
+            if std::mem::replace(&mut last, size) != size {
+                println!("  {t:6.2}s a picture of {} x {} pixels", size.0, size.1);
+            }
+            large = large.max(size);
+            for c in [fr.body, fr.air] {
+                for (i, _) in c.px.iter().enumerate().filter(|(_, p)| p[3] > 0) {
+                    let (x, y) = (fr.x + (i % c.w) as i32 - home.x as i32, fr.y + (i / c.w) as i32 - home.y as i32);
+                    all = [all[0].min(x), all[1].max(x), all[2].min(y), all[3].max(y)];
+                }
+            }
             // Where the picture's corner is in the cell.
             let (ox, oy) = (fr.x - (at.x + b[0] * unit) as i32, fr.y - (at.y - b[3] * unit) as i32);
             // And where the desktop's is.
@@ -161,6 +212,7 @@ pub fn run(args: &[String]) {
         t += 1.0 / 60.0;
     }
     println!("{} pictures, {:.2} ms each, the slowest {:.2}; best {}, mood {:.1}", slow.2, slow.0 / slow.2.max(1) as f64, slow.1, pet.memory.catch_best, pet.mood.level);
+    println!("the largest picture {} x {} pixels; something is seen from {} to {}, and from {} to {} (pixels from where it stood, y down)", large.0, large.1, all[0], all[1], all[2], all[3]);
     sheet.save(&get("out", &format!("shots/game-{name}.png")));
 }
 

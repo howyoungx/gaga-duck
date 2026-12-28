@@ -6,7 +6,6 @@ use crate::look;
 use crate::pet::{Area, Pet, Pointer};
 use crate::props::rope::{spine, THICK};
 use crate::rig::{Hook, Part};
-use crate::text;
 use crate::util::Now;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -271,6 +270,27 @@ fn plays(mut off: impl FnMut(u32) -> Option<f64>) -> impl FnMut(&mut Show) {
 
 const ENDS: [&str; 8] = ["splat", "dumpling", "butt", "fly", "moustache", "thump", "toss", "hug"];
 
+/// Paper flies when the old best is beaten: in the very moment, while the rope goes on, and once, however many jumps come after it.
+#[test]
+fn a_record_is_a_party_once() {
+    for (best, first) in [(12, vec![(13, 16)]), (400, vec![])] {
+        let mut show = Show::new(3, Rope::new(true));
+        show.pet.memory.rope_best = best;
+        let (mut hand, mut had, mut thrown) = (plays(|_| Some(0.0)), 0, vec![]);
+        while show.t < 40.0 && show.rope.borrow().rules.n < 24 && show.goes_on() {
+            hand(&mut show);
+            let r = show.rope.borrow();
+            let now = r.stage.papers();
+            if now > had {
+                thrown.push((r.rules.n, now - had));
+            }
+            had = now;
+        }
+        assert_eq!(show.rope.borrow().rules.n, 24, "it tripped");
+        assert_eq!(thrown, first, "the best was {best}");
+    }
+}
+
 /// Caught by its ankles the rope stops there, goes slack and lies down on the ground before its feet. It is never seen across its
 /// chest, nor do both halves of it end in its belly: be it the first jump or the seventh, leaning to the left or to the right,
 /// too soon, too late or none at all.
@@ -334,7 +354,7 @@ fn it_bends_like_a_rope_however_a_round_ends() {
         while show.goes_on() && show.t < 8.0 {
             let Some(s) = show.look().filter(|s| matches!(s.scene, Scene::End(_))) else { continue };
             // On its way to the beak, and round the duck before it is drawn tight, it has loops, too.
-            let most = if !loops { 1.0 } else if s.t < 0.36 { 2.8 } else { 1.5 };
+            let most = if !loops { 1.2 } else if s.t < 0.36 { 2.8 } else { 1.5 };
             s.bends(name, most);
         }
     }
@@ -354,8 +374,9 @@ fn it_is_reeled_in_the_way_it_lay() {
                 lay = now;
                 continue;
             }
-            // (Next to the chick it is drawn straight.)
-            for p in now.iter().filter(|p| p.x > -0.5) {
+            // (Next to the chick it is drawn straight; and what that has in its wing goes along with it, behind the duck.)
+            let stands = show.rope.borrow().shot.kids[0].at.x < 0.8 - chicks::POST;
+            for p in now.iter().filter(|p| p.x > -0.2 && stands) {
                 let far = lay.windows(2).map(|w| {
                     let on = w[1] - w[0];
                     p.distance(w[0] + on * ((*p - w[0]).dot(on) / on.length_squared().max(1e-9)).clamp(0.0, 1.0))
@@ -422,7 +443,8 @@ fn it_goes_round_the_duck_at_every_pace() {
             let Some(s) = show.look() else { continue };
             breaks.note(what, &s);
             if !falls {
-                s.bends(what, if s.scene == Scene::Enter { 1.4 } else { 1.0 });
+                // (The chicks stand close to the duck. So where the rope makes way for its feet it has little room for that.)
+                s.bends(what, if s.scene == Scene::Enter { 1.4 } else { 1.2 });
             }
         }
         assert_eq!((show.rope.borrow().rules.n, fell), (75, 40), "{what}");
@@ -515,8 +537,8 @@ fn dust_lies_beside_the_duck_and_not_on_it() {
             let mut r = show.rope.borrow_mut();
             let paint = |r: &Rope| {
                 let [mut over, mut under] = [0, 1].map(|_| Canvas::new(duck.w, duck.h));
-                r.front(&mut over, &cam);
-                r.behind(&mut under, &cam);
+                r.air(&mut over, &cam);
+                r.ground(&mut under, duck, &cam);
                 [over, under]
             };
             let dusty = paint(&r);
@@ -642,8 +664,8 @@ fn a_flat_duck_has_its_feet_on() {
     }
 }
 
-/// What stands on the ground for people to read is not crossed out by it, however a round ends; nor on a telephone, where the
-/// letters are larger for their stage. And thrown out of the way it does not lie on the toes either.
+/// The board with the result is there to be read: the rope is not drawn across it, however a round ends. And thrown out of the way
+/// it does not lie on the toes either.
 #[test]
 fn it_does_not_lie_on_the_words() {
     for name in ENDS {
@@ -651,19 +673,20 @@ fn it_does_not_lie_on_the_words() {
         while show.goes_on() {
             let Some(s) = show.look().filter(|s| matches!(s.scene, Scene::End(_))) else { continue };
             let r = show.rope.borrow();
-            let words = r.hud.written()[0];
-            if words.is_empty() {
+            let (board, Scene::End(e)) = (r.lifted(), s.scene) else { continue };
+            // (Until then it is still on its way up from behind the duck.)
+            if s.t < e.board() + 0.6 {
                 continue;
-            }
-            for u in [99.0, 66.0, 60.0] {
-                let cam = Cam::new(0.0, 0.0, u, DOWN);
-                let (at, size) = r.hud.ground(&cam);
-                let half = Vec2::new(text::measure_rimmed(words, size).x * 0.5, 0.45 * size);
-                let far = spine(&s.line).iter().map(|p| ((cam.at(*p) - at).abs() - half).max_element()).fold(f32::MAX, f32::min) / u;
-                assert!(far > THICK, "{name}, {:.2} s after that: the rope is {far:.3} from {words}, at {u} pixels per unit", s.t);
             }
             let toes = s.spots.iter().filter(|p| p.1 == 1).count();
             assert!(name != "toss" || toes == 0, "{:.2} s after that it lies across the toes, for {toes} spots", s.t);
+            // (So wide and so high is the largest of them, from the middle of its lower edge.)
+            let beside = |p: &Vec3| {
+                let p = glam::Mat2::from_angle(board.lean) * (r.flat(*p) - board.at);
+                (p.x.abs() - 0.86).max(-p.y).max(p.y - 1.05)
+            };
+            let far = spine(&s.line).iter().map(beside).fold(f32::MAX, f32::min);
+            assert!(far > THICK, "{name}, {:.2} s after that: the rope is {far:.3} from the board", s.t);
             looked += 1;
         }
         assert!(looked > 200, "{name}: {looked} pictures");

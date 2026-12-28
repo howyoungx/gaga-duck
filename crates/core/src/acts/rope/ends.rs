@@ -8,6 +8,7 @@ use super::rules::REST;
 use super::stage::{arc, ring, smooth, G};
 use super::{Rope, Way};
 use crate::acts::Ctx;
+use crate::hud::Raised;
 use crate::face::{Eye, Face};
 use crate::fx::Bit;
 use crate::lines;
@@ -21,7 +22,7 @@ use crate::raster::hex;
 use crate::rig::{Cam, Hook, Paint, Rig};
 use crate::soft::Node;
 use crate::synth::Sound;
-use crate::util::{glide, lerp, part};
+use crate::util::{back_out, glide, lerp, part};
 use glam::{Affine3A, EulerRot, Quat, Vec2, Vec3};
 use std::f32::consts::{PI, TAU};
 
@@ -51,11 +52,15 @@ const OVER: f32 = PI - 0.25;
 const STILL: f32 = 0.08;
 /// In `Dumpling` the chicks are pulled onto the duck. Bump. And bump.
 const BUMP: [f32; 2] = [0.50, 0.60];
-/// In `Fly` a chick sits where the board comes down.
+/// In `Fly` a chick sits where the board comes up.
 const KNOCK: f32 = 2.15 + 0.08;
+/// So far above the duck's head the board begins: the tip of its curl is before the wood, and not before the words. And so far
+/// above that its middle is.
+const OVER_IT: f32 = 0.25;
+pub const UP: f32 = 0.62;
 
 impl End {
-    /// When the board with the count comes down. People laugh first, and read then; and its head must be out of the way.
+    /// When the board with the count is held up. People laugh first, and read then.
     pub fn board(self) -> f32 {
         match self {
             End::Splat => 1.32,
@@ -97,7 +102,7 @@ impl End {
 impl Rope {
     pub(super) fn end(&mut self, c: &mut Ctx, e: End, kids: &mut [Chick; 2]) {
         let t = self.t;
-        self.hud.spread(1.0);
+        self.hud.shown = 1.0;
         glide(&mut self.blur, 0.0, 0.03, c.dt);
         self.stage.dizzy = 0.0;
         glide(&mut self.body.puff, 0.25, 1.5, c.dt);
@@ -118,8 +123,12 @@ impl Rope {
             End::Toss => self.toss(c, t, kids),
             End::Hug => self.hug(c, t, kids),
         }
+        if t >= e.board() - 0.10 && self.hud.count > 0 {
+            // It is gone before the board comes: there it stands again.
+            self.hud.count(0);
+        }
         if t >= e.board() && self.hud.board.is_none() {
-            // What it has to say stands below the count: between the board and its head there is no room for a bubble.
+            // What it has to say stands on the board, too: over its head there is no room for a bubble as well.
             let words = lines::pick(self.verdict(), c.bags, c.rng).0;
             self.hud.board = Some((format!("{} 个！", self.rules.n), words.to_string()));
             self.hud.best = self.best.max(self.rules.n);
@@ -132,6 +141,60 @@ impl Rope {
                 c.sound(Sound::Pop, 1.0, 0.5);
             }
         }
+        if t >= e.board() {
+            self.raise(c, e, t - e.board());
+        }
+    }
+    /// How the board is held up, `s` seconds after it came. Who does that, and how, is one more joke in each of the ends.
+    fn raise(&mut self, c: &Ctx, e: End, s: f32) {
+        let t = self.t;
+        let pop = |secs: f32| back_out(s / secs);
+        let (p, head) = (&*c.pose, self.flat(top(c.pose)));
+        // From behind the duck, in one go. How high it is while it comes: at 0 it is hidden there.
+        let mut r = Raised { at: head, lean: 0.0, size: 0.55 + 0.45 * smooth(0.0, 0.10, s), hands: None };
+        let mut high = head.y + OVER_IT;
+        let mut up = pop(0.24);
+        match e {
+            // It holds it up all askew: it still sees stars. When it has shaken them off, the board is straight as well.
+            End::Splat => {
+                let dizzy = smooth(1.85, 1.65, t);
+                r.lean = 0.16 * (t * TAU * 1.25).sin() * dizzy + 0.20 * smooth(2.42, 2.16, t) + 0.10 * (t * TAU * 3.6).sin() * smooth(1.80, 1.95, t) * smooth(2.44, 2.30, t);
+            }
+            // It has no wing free. The board squeezes out behind it, and wobbles whenever it struggles.
+            End::Dumpling => {
+                up = smooth(0.0, 0.55, s) + 0.10 * ring(s - 0.42, 3.0, 5.0);
+                r.lean = p.roll + 0.9 * (p.yaw - (p.yaw / TAU).round() * TAU).clamp(-0.3, 0.3);
+            }
+            // It has sat on it. That is why it shoots up; and then it goes along with the whistling.
+            End::Butt => {
+                up = 1.0 + 0.34 * ring(s, 2.6, 5.5) - (1.0 - smooth(0.0, 0.09, s));
+                let w = smooth(2.2, 2.6, t);
+                r.lean = 0.10 * ring(s, 2.2, 3.5) + 0.05 * (t * TAU * 1.04).sin() * w;
+                high += 0.03 * (t * TAU * 2.08).sin() * w;
+            }
+            // Up it comes, right under the chick that sits on its head.
+            End::Fly => {
+                up = pop(0.20);
+                r.lean = 0.16 * ring(t - KNOCK, 3.2, 6.0);
+            }
+            // With pride, and with a flourish.
+            End::Moustache => r.lean = -0.07 + 0.05 * (t * TWIRLS).sin() * self.twirl,
+            // Slowly, trembling, like a white flag.
+            End::Thump => {
+                up = smooth(0.0, 0.85, s) * 0.55 + 0.45 * part(0.0, 0.85, s);
+                r.lean = 0.07 * (t * TAU * 3.1).sin() * smooth(1.6, 0.7, s) + 0.06 * (t * TAU * 0.35).sin();
+            }
+            // The chicks hold it up between them, over its head, each by a stick, and it dances with them.
+            End::Toss | End::Hug => {
+                let k = &self.shot.kids;
+                r.hands = Some([Vec2::ZERO; 2]);
+                r.lean = 0.35 * (k[1].at.y - k[0].at.y);
+                high = 2.16 + 0.35 * (k[0].at.y + k[1].at.y);
+                r.at.x = 0.0;
+            }
+        }
+        r.at.y = lerp(high - 1.45, high, up);
+        self.raised = r;
     }
     /// It stands there again as if nothing had happened.
     fn stands(&mut self, c: &mut Ctx) {
@@ -456,7 +519,9 @@ impl Rope {
             let q = own.transform_point3(tip);
             let a = q.x.atan2(q.z);
             let out = (girth.at(a, q.y) + THICK - q.x.hypot(q.z)).max(0.0);
-            let tail = short.lerp(tip + lean.transform_vector3(Vec3::new(a.sin(), 0.0, a.cos()) * out), taut);
+            // (Nor does it cut across the wing of the duck, against which that chick is pressed then: it stays in front of it.)
+            let tail = tip + lean.transform_vector3(Vec3::new(a.sin(), 0.0, a.cos()) * out + Vec3::Z * (0.8 * out).min(0.12));
+            let tail = short.lerp(tail, taut);
             // It turns back in a round bend; from there on all its points are as far from each other. (On the ground there is room
             // for a wider one, and they are so everywhere: see `lying`.)
             let rest = exit.distance(tail);
@@ -643,7 +708,7 @@ impl Rope {
         p.head.x = 0.30 * smooth(0.10, 0.25, t);
         p.face.look = [to, 1.0];
         if t > KNOCK {
-            // Was that the board?
+            // Was that my board?
             let s = t - KNOCK;
             let k = smooth(0.0, 0.10, s);
             startled(p, k * smooth(0.95, 0.65, s));
@@ -681,7 +746,7 @@ impl Rope {
             c.soft.kick(Node::Head, Vec3::new(0.0, -2.0, 0.0));
         }
         // Head over heels: one to the other side, one onto the duck.
-        let top = self.top(c);
+        let top = top(c.pose) - Vec3::Y * 0.05;
         for (who, k) in kids.iter_mut().enumerate() {
             let m = side(who);
             let u = part(STILL, DOWN[who], t);
@@ -715,7 +780,7 @@ impl Rope {
                     self.lids.peep[1] = 0.0;
                 }
             } else {
-                // The board sweeps it off, and it lands where it belongs.
+                // The board knocks it off, and it lands where it belongs.
                 let s = t - KNOCK;
                 let u = s / FALL;
                 let home = Vec3::new(POST, 0.0, 0.0);
@@ -727,14 +792,6 @@ impl Rope {
             }
         }
         self.crown = if t > DOWN[1] && t < KNOCK { 2.55 } else { 2.05 };
-    }
-    /// The top of its head, without the wobble.
-    fn top(&self, c: &Ctx) -> Vec3 {
-        let mut y = 2.4;
-        for _ in 0..30 {
-            y -= look::skin(Vec3::Y * y);
-        }
-        Rig::place(c.pose, Vec3::Y * (y - 0.05))
     }
     /// A chick that sits on the duck's head goes with it, wobble and all.
     pub(super) fn seat(&self, who: usize, k: &Chick, rig: &Rig) -> Chick {
@@ -1000,8 +1057,7 @@ impl Rope {
         read(c, t, HEARD);
         self.caught(c, kids);
         if at(STILL) {
-            // Away with it, out of their way. Its middle comes to lie where there is room for it: between the toes and the words that
-            // stand on the ground.
+            // Away with it, out of their way. Its middle comes to lie before the toes.
             let line = self.seen();
             self.drop([false; 2], &|i| {
                 let aside = smooth(0.35, 0.7, (i as f32 / (N - 1) as f32 * 2.0 - 1.0).abs());
@@ -1074,7 +1130,7 @@ impl Rope {
             *k = k.mix(&chicks::stands(who, m * 1.25).cheer(t - done), out);
         }
         if t > done + 0.3 {
-            // It dances with them; but not into the board.
+            // It dances with them.
             let k = smooth(done + 0.3, done + 0.5, t);
             let u = ((t - done - 0.3) / 0.42).fract();
             p.at.y += 0.10 * arc(u) * smooth(End::Toss.board() + 0.3, End::Toss.board() + 0.7, t);
@@ -1148,11 +1204,6 @@ impl Rope {
         self.crown = 2.05;
     }
 
-    /// How broad its shadow is.
-    pub(super) fn breadth(&self) -> f32 {
-        let s = self.shot.pose.squash.clamp(0.35, 1.8);
-        1.0 / s.sqrt()
-    }
     /// Small things that belong to an end.
     pub(super) fn trimmings(&self, rig: &mut Rig, cam: &Cam) {
         if self.scene == super::Scene::End(End::Splat) && self.t > 0.84 {
@@ -1214,6 +1265,12 @@ fn lying(a: f32, left: bool) -> [f32; 2] {
     let turn = WIDE * (1.0 - (1.0 - a / 0.3).max(0.0).powi(2)).sqrt();
     let bend = if left { turn - WIDE } else { (0.5 * BESIDE - WIDE - turn) * smooth(1.2, 0.2, a) };
     [0.59 + BESIDE * (over + a / TAU) + bend, THICK * (1.0 + up)]
+}
+
+/// The top of its head, without the wobble.
+pub(super) fn top(p: &Pose) -> Vec3 {
+    thread_local!(static HIGH: f32 = (0..30).fold(2.4, |y, _| y - look::skin(Vec3::Y * y)));
+    Rig::place(p, Vec3::Y * HIGH.with(|y| *y))
 }
 
 /// True in the one step in which `t` passes `at`.

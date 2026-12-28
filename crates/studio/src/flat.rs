@@ -4,7 +4,7 @@ use gaga_core::bubble::Bubble;
 use gaga_core::canvas::{ink, Canvas};
 use gaga_core::fx::{Bit, Fx};
 use gaga_core::glam::{Vec2, Vec3};
-use gaga_core::hud::Hud;
+use gaga_core::hud::{Hud, Raised};
 use gaga_core::paper::{Paper, Sign};
 use gaga_core::pose::Pose;
 use gaga_core::raster::Raster;
@@ -235,97 +235,83 @@ fn edges(s: f32) -> Canvas {
     c
 }
 
-/// The stage of a game, `t` seconds after something happened: a jump, a record, the end, the end of a round that was
-/// the best.
+/// What a game shows, `t` seconds after something happened: a jump, one just before the best, a record, the end, the end of a
+/// round that was the best; and what stands on the sign.
 #[derive(Clone, Copy, PartialEq)]
 enum Game {
     Jump,
+    Close,
     Record,
     End,
     Best,
+    Sign,
 }
 
-/// `checks`: on the picnic cloth.
-fn game(s: f32, what: Game, t: f32, checks: bool) -> Canvas {
+fn game(s: f32, what: Game, t: f32) -> Canvas {
     let u = 100.0 * s;
-    let (mid, half) = (Vec2::new(0.0, 1.43), Vec2::new(2.76, 1.90));
-    // The board hangs out of the cloth a little.
-    let over = 0.12;
-    let cam = Cam::new(half.x * u, (half.y + mid.y + over) * u, u, 0.21);
+    let (mid, half) = (Vec2::new(0.0, 1.13), Vec2::new(2.13, 1.30));
+    let (wide, up, low) = (2.42, 3.36, 0.42);
+    let cam = Cam::new(wide * u, up * u, u, 0.21);
     let mut g = Hud::new(mid, half, 41);
-    (g.shown, g.checks, g.keys) = (1.0, checks, Some(what == Game::Record));
-    let ends = matches!(what, Game::End | Game::Best);
+    (g.shown, g.keys, g.hand) = (1.0, Some(what == Game::Record), Some(Vec2::new(1.6, 2.2)));
     match what {
         Game::Jump => {
+            g.vigor = 0.5;
+            g.count(12);
+        }
+        Game::Close => {
+            (g.note, g.close) = ("还差 3".into(), 0.34);
             g.count(38);
-            g.note = "还差 3".into();
         }
         Game::Record => {
-            g.count(42);
             (g.note, g.gold) = ("新纪录！".into(), true);
+            g.count(42);
         }
-        Game::End => (g.count, g.board) = (23, Some(("23 个！".into(), "有点东西吧。".into()))),
+        Game::End => g.board = Some(("23 个！".into(), "有点东西吧。".into())),
         Game::Best => {
-            (g.count, g.best, g.gold) = (128, 128, true);
+            (g.best, g.gold) = (128, true);
             g.board = Some(("128 个！".into(), "这个数，我要讲给枕头听。".into()));
         }
+        Game::Sign => g.hint = Some("点一下，跳一下"),
     }
-    let (mut body, mut air) = (blank(2.0 * half.x * 100.0, (2.0 * half.y + over) * 100.0, s), Canvas::default());
-    let pose = Pose { at: Vec2::new(0.0, if ends { 0.0 } else { 0.3 }), ..Pose::default() };
-    // At the end it has something to say, and is happy: board, bubble and hearts all at once.
-    let (mut b, mut f) = (say(2, 0.0), Fx::default());
-    if ends {
-        f.hearts(5, Vec2::new(0.0, 1.95), &mut Rng::new(4));
-    }
+    let (mut body, mut air) = (blank(2.0 * wide * 100.0, (up + low) * 100.0, s), Canvas::default());
+    let pose = Pose { at: Vec2::new(0.0, if matches!(what, Game::Jump | Game::Close | Game::Record) { 0.3 } else { 0.0 }), ..Pose::default() };
     for _ in 0..(t * 60.0) as usize {
         g.step(1.0 / 60.0);
-        b.step(1.0 / 60.0);
-        f.step(if t > 1.0 { 0.9 / (t * 60.0) } else { 1.0 / 60.0 });
     }
     let mut rig = Rig::new();
     rig.bend(&pose, &Soft::default(), &cam);
     let mut raster = Raster::new(body.w, body.h);
-    for k in 0..2 {
+    // (Twice: the first time nobody knows yet what has to be kept clear.)
+    for _ in 0..2 {
         body.clear(body.w, body.h);
         air.clear(body.w, body.h);
-        g.behind(&mut body, &cam);
+        g.board(&mut body, &cam, &Raised { at: Vec2::new(0.0, 2.67), size: 1.0, ..Raised::default() });
         rig.draw(&mut raster, &mut body.px, &pose, true, u);
+        g.sign(&mut body, &cam, cam.at(Vec3::new(1.9, 0.9, 0.0)), 0.0, g.risen());
         g.front(&mut body, &cam);
-        if ends && t > 1.0 {
-            // This the games write themselves.
-            let at = cam.at(Vec3::new(0.0, mid.y - half.y + 0.17, 0.0));
-            text::write_rimmed(&mut body, at, (0.19 * u).max(13.0), ink(0x8A6236, 1.0), ink(0xFFFFFF, 1.0), "点一下再来");
-        }
-        // Hearts look where the bubble was a moment ago.
-        if k > 0 {
-            f.shadow(&mut air, &body, &pose, &cam);
-            f.draw(&mut air, &cam);
-        }
-        if ends && t > 1.0 {
-            b.draw(&mut air, &cam, 2.05, s);
-        }
+        g.over(&mut air, &body, &cam, 0.0);
     }
     body.over(&air);
     body
 }
 
-/// A jump, a record, the end; the count that jumps, the board that comes down, the end of the best round.
+/// The count that jumps out of its head, red just before the record and golden after it; the sign; the board.
 fn games(s: f32) -> Canvas {
-    let mut c = blank(566.0 * 3.0, 406.0 * 2.0 + 14.0, s);
-    let all = [(Game::Jump, 0.8, false), (Game::Record, 0.8, false), (Game::End, 2.5, false), (Game::Jump, 0.05, true), (Game::End, 0.12, false), (Game::Best, 2.5, true)];
-    for (i, (what, t, checks)) in all.into_iter().enumerate() {
-        c.lay(&game(s, what, t, checks), ((i % 3) as f32 * 566.0 * s) as i32 + 7, ((i / 3) as f32 * 406.0 * s) as i32 + 7, 1.0);
+    let mut c = blank(498.0 * 3.0, 392.0 * 2.0 + 14.0, s);
+    let all = [(Game::Jump, 0.8), (Game::Close, 0.8), (Game::Record, 0.8), (Game::Sign, 0.8), (Game::End, 2.5), (Game::Best, 2.5)];
+    for (i, (what, t)) in all.into_iter().enumerate() {
+        c.lay(&game(s, what, t), ((i % 3) as f32 * 498.0 * s) as i32 + 7, ((i / 3) as f32 * 392.0 * s) as i32 + 7, 1.0);
     }
     c
 }
 
 /// The key that says "the space bar will do, too": it comes, shows that it can be pressed, is pressed and works, goes.
-/// Without the stage, on bare ground: there it has to be seen, too.
 fn keys(s: f32) -> Canvas {
-    let cell = Vec2::new(118.0, 82.0) * s;
+    let cell = Vec2::new(158.0, 82.0) * s;
     let mut c = Canvas::new(8 * cell.x as usize, cell.y as usize);
     let mut g = Hud::new(Vec2::ZERO, Vec2::splat(1.0), 0);
-    (g.shown, g.tally, g.keys) = (1.0, 0.0, Some(false));
+    (g.shown, g.hand, g.keys) = (1.0, Some(Vec2::splat(0.8)), Some(false));
     let mut now = 0.0;
     for (i, t) in [0.10, 0.20, 0.45, 0.99, 1.60, 2.06, 2.60, 2.90].into_iter().enumerate() {
         while now < t {
@@ -373,8 +359,8 @@ fn all(s: f32) -> Canvas {
     let mut c = blank(1640.0, 1180.0, s);
     let up = |y: f32| Pose { at: Vec2::new(0.0, y), ..Pose::default() };
     let mut put = |o: &Canvas, x: f32, y: f32| c.lay(o, (x * s) as i32, (y * s) as i32, 1.0);
-    put(&game(s, Game::Jump, 0.8, false), 8.0, 8.0);
-    put(&game(s, Game::End, 2.5, true), 572.0, 8.0);
+    put(&game(s, Game::Jump, 0.8), 8.0, 8.0);
+    put(&game(s, Game::End, 2.5), 572.0, 8.0);
     put(&duck(s, 134.0, &up(0.0), 6, 1.2, FAR, |f, r| f.hearts(3, Vec2::new(0.0, 1.95), r)).0, 1150.0, 0.0);
     put(&duck(s, 74.0, &up(0.0), 7, 1.0, FAR, |_, _| {}).0, 0.0, 440.0);
     put(&duck(s, 100.0, &up(0.0), 4, 0.8, FAR, |f, r| f.hearts(5, Vec2::new(0.0, 1.95), r)).0, 230.0, 400.0);
@@ -431,16 +417,11 @@ fn time() {
     let mut stage = Canvas::new(552, 380);
     let cam = Cam::new(276.0, 333.0, 100.0, TILT);
     let mut g = Hud::new(Vec2::new(0.0, 1.43), Vec2::new(2.76, 1.90), 41);
-    (g.shown, g.count, g.note, g.keys) = (1.0, 38, "还差 3".into(), Some(false));
+    (g.shown, g.count, g.note, g.keys, g.hand) = (1.0, 38, "还差 3".into(), Some(false), Some(g.cross()));
     (0..60).for_each(|_| g.step(1.0 / 60.0));
-    let t = Instant::now();
-    g.behind(&mut stage, &cam);
-    println!("paint the cloth, once: {:.2} ms", t.elapsed().as_secs_f32() * 1e3);
-    clock("cloth of a game", &mut || {
-        stage.clear(552, 380);
-        g.behind(&mut stage, &cam);
-    });
-    clock("count, note and buttons of a game", &mut || g.front(&mut stage, &cam));
+    let sheet = Canvas::new(552, 380);
+    clock("count and note of a game", &mut || g.over(&mut stage, &sheet, &cam, 0.0));
+    clock("buttons of a game", &mut || g.front(&mut stage, &cam));
     let p = &letters()[0];
     clock("letter", &mut || p.draw(&mut stage, Vec2::new(200.0, 200.0), 1.0, 1.0));
 }

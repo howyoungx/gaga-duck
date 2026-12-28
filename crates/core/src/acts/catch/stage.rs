@@ -1,7 +1,5 @@
-//! What is painted flat on the stage: the clouds that good things fall out of, shade on the ground, crumbs, dust, fire,
-//! smoke and paper in the air.
+//! What is painted flat around them: shade on the ground, crumbs, dust, fire, smoke and paper in the air.
 use crate::canvas::{capsule, circle, ink, round_box, Canvas};
-use crate::hud::cloud;
 use crate::rig::Cam;
 use crate::util::{hold, lerp, smooth, Rng};
 use glam::{Vec2, Vec3};
@@ -82,17 +80,22 @@ impl Bits {
             self.add(kind, at, v + to, r);
         }
     }
-    /// Paper snips, thrown up on both sides of the duck.
-    pub fn confetti(&mut self, n: usize, r: &mut Rng) {
+    /// Paper snips, thrown up on both sides of the duck, which is at `x`.
+    pub fn confetti(&mut self, n: usize, x: f32, r: &mut Rng) {
         for i in 0..n {
             let m = if i % 2 == 0 { -1.0 } else { 1.0 };
-            let (at, v) = (Vec2::new(m * r.range(0.5, 1.0), r.range(1.6, 2.2)), Vec2::new(m * r.range(0.2, 2.0), r.range(2.0, 4.0)));
+            let (at, v) = (Vec2::new(x + m * r.range(0.5, 1.0), r.range(1.6, 2.2)), Vec2::new(m * r.range(0.2, 2.0), r.range(2.0, 4.0)));
             self.add(Kind::Paper(PAPER[i % PAPER.len()]), at, v, r);
         }
     }
-    /// What is further out than this is gone: the cloth has been rolled up, and all that lay on it.
-    pub fn sweep(&mut self, half: f32) {
-        self.0.retain(|b| b.at.x.abs() < half);
+    /// So many snips of paper are there.
+    #[cfg(test)]
+    pub fn papers(&self) -> usize {
+        self.0.iter().filter(|b| matches!(b.kind, Kind::Paper(_))).count()
+    }
+    /// All of it is gone.
+    pub fn sweep(&mut self) {
+        self.0.clear();
     }
     pub fn step(&mut self, dt: f32) {
         for b in &mut self.0 {
@@ -119,11 +122,11 @@ impl Bits {
         self.0.retain(|b| b.t < b.len);
     }
     /// What flies before the duck (`front`), or its dust: that is behind it, and does not hide its feet.
-    pub fn draw(&self, c: &mut Canvas, cam: &Cam, front: bool) {
+    pub fn draw(&self, c: &mut Canvas, cam: &Cam, front: bool, shown: f32) {
         let u = cam.unit;
         for b in self.0.iter().filter(|b| (b.kind != Kind::Dust) == front) {
             let (k, mid) = (b.t / b.len, cam.at(b.at.extend(0.75)));
-            let a = smooth(1.0, 0.65, k);
+            let a = smooth(1.0, 0.65, k) * shown;
             // Which way it flies, in the picture.
             let along = Vec2::new(b.v.x, -b.v.y) * u;
             match b.kind {
@@ -140,15 +143,21 @@ impl Bits {
                 }
                 Kind::Dust => {
                     let r = b.size * u * (0.7 + 0.9 * k);
-                    c.shape(mid, r + 2.0, ink(0xE8D9BD, 0.75 * (1.0 - k)), |p| circle(p, r));
+                    c.shape(mid, r + 2.0, ink(0xE8D9BD, 0.75 * (1.0 - k) * shown), |p| circle(p, r));
                 }
                 Kind::Spark => {
                     let (r, tail) = (b.size * u * (1.0 - 0.6 * k), along * -0.025);
                     c.wash(mid, r * 3.5, |p| (0xFFA030, 0.45 * a * smooth(1.0, 0.0, p.length() / (r * 3.5)).powi(2)));
                     c.shape(mid, r + tail.length() + 1.0, ink(mix(0xFFE46B, 0xF4511E, k * 1.3), a), |p| capsule(p, tail, Vec2::ZERO, r));
                 }
-                // Little clouds, like those above.
-                Kind::Smoke => cloud(c, mid, b.size * u * (0.5 + 1.3 * k.sqrt()), b.spin * 3.0, 0.95 * a),
+                Kind::Smoke => {
+                    // Three soft puffs that swell as they rise.
+                    let r = b.size * u * (0.4 + 0.8 * k.sqrt());
+                    for i in 0..3 {
+                        let off = Vec2::from_angle(b.spin + i as f32 * TAU / 3.0) * 0.55 * r;
+                        c.shape(mid + off, r + 1.0, ink(0xEDE6DD, 0.80 * a), |p| circle(p, 0.8 * r));
+                    }
+                }
                 Kind::Goo => {
                     let r = b.size * u;
                     c.shape(mid, r + 1.0, ink(0xFF7FB0, a), |p| circle(p, r));
@@ -161,27 +170,6 @@ impl Bits {
                     let rgb = if over > 0.0 { rgb } else { mix(rgb, 0x000000, 0.25) };
                     c.shape(mid, r * 1.4, ink(rgb, hold(b.t, b.len, 0.02, 0.4)), |p| round_box(turn.rotate(p), half, 1.0));
                 }
-            }
-        }
-    }
-}
-
-/// Whatever crosses the edge of the cloth comes out of nothing, and goes there again: the edge of the picture has to stay
-/// empty. The cloth: half its width, how far it goes up and down from the ground.
-pub fn edge(c: &mut Canvas, cam: &Cam, half: f32, top: f32, low: f32) {
-    let (lo, hi) = (Vec2::new(cam.x - half * cam.unit, cam.y - top * cam.unit), Vec2::new(cam.x + half * cam.unit, cam.y + low * cam.unit));
-    // How much is left at a place outside: all at the cloth, nothing on the last pixels.
-    let left = |x: usize, lo: f32, hi: f32, end: usize| {
-        let (x, end) = (x as f32 + 0.5, end as f32);
-        (smooth(1.0, lo.max(2.0), x) * smooth(end - 1.0, hi.min(end - 2.0), x) * 256.0) as u32
-    };
-    let across: Vec<u32> = (0..c.w).map(|x| left(x, lo.x, hi.x, c.w)).collect();
-    for y in 0..c.h {
-        let down = left(y, lo.y, hi.y, c.h);
-        for (p, a) in c.px[y * c.w..(y + 1) * c.w].iter_mut().zip(&across) {
-            let k = down * a >> 8;
-            if k < 256 && p[3] > 0 {
-                *p = p.map(|v| (v as u32 * k >> 8) as u8);
             }
         }
     }

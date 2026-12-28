@@ -1,15 +1,16 @@
 //! What the two chicks do. 叽叽 (0) stands on the left of the picture, 喳喳 (1) on the right. How they run, swing, bow,
 //! cheer and sneeze they know themselves (props/chick/moves.rs); here is where they stand, and what only this game asks
 //! of them. Nothing is kept here but their eyelids and beaks.
-use super::stage::{arc, H};
+use super::stage::{arc, smooth};
 use crate::props::chick::{Chick, Eyes};
 use crate::util::{bump, lerp, Rng};
 use glam::{Vec2, Vec3};
 use std::f32::consts::TAU;
 
-/// Where they stand while they turn the rope; where they come from.
-pub const POST: f32 = 1.13 * H;
-pub const FAR: f32 = 3.9;
+/// Where they stand while they turn the rope: as near as the wings of a jumping duck allow.
+pub const POST: f32 = 1.68;
+/// Where they come from, and where they go: behind the duck there is room for two, and nobody sees them.
+const NOOK: Vec3 = Vec3::new(0.22, 0.0, -1.05);
 
 /// Which side of the stage it is on: -1 left, 1 right.
 pub fn side(who: usize) -> f32 {
@@ -39,6 +40,10 @@ impl Lids {
             }
         }
     }
+    /// Wide awake: for a while it does not blink.
+    pub fn wakes(&mut self, who: usize) {
+        self.left[who] = self.left[who].max(1.2);
+    }
     pub fn wear(&self, k: &mut Chick) {
         let who = k.who;
         k.blink = k.blink.max(bump(-self.left[who] / 0.15));
@@ -51,6 +56,15 @@ impl Lids {
 pub fn stands(who: usize, x: f32) -> Chick {
     Chick { at: Vec3::new(x, 0.0, 0.0), yaw: -side(who) * 0.45, ..Chick::new(who) }
 }
+/// On its way out from behind the duck, `u` 0 to 1: to the side first, and only past its wing to the front.
+#[inline(never)]
+pub fn way(who: usize, u: f32) -> Vec3 {
+    Vec3::new(side(who) * lerp(NOOK.x, POST, u), 0.0, NOOK.z * smooth(0.95, 0.42, u))
+}
+/// Behind the duck: there it is not to be seen.
+pub fn hides(k: &Chick) -> bool {
+    k.at.z < NOOK.z + 0.01 && k.at.x.abs() < NOOK.x + 0.03
+}
 /// Turns the rope, which is at angle `a` now.
 #[inline(never)]
 pub fn turn(who: usize, a: f32) -> Chick {
@@ -60,6 +74,28 @@ pub fn turn(who: usize, a: f32) -> Chick {
 #[inline(never)]
 pub fn runs(who: usize, x: f32, way: f32, t: f32, speed: f32) -> Chick {
     Chick { yaw: way * 1.05, ..stands(who, x) }.run(t, speed)
+}
+/// Runs along that way (1 out, -1 back behind the duck).
+#[inline(never)]
+pub fn slips(who: usize, u: f32, out: f32, t: f32, speed: f32) -> Chick {
+    Chick { at: way(who, u), ..runs(who, 0.0, side(who) * out, t, speed) }
+}
+/// Away, whatever it was doing, from `x` round to the back of the duck: `u` 0 to 1, slowly at first.
+#[inline(never)]
+pub fn hurries(who: usize, x: f32, u: f32, t: f32) -> Chick {
+    let x = lerp(x, side(who) * NOOK.x, u * (0.35 + 0.65 * u));
+    let far = ((x.abs() - NOOK.x) / (POST - NOOK.x)).clamp(0.0, 1.0);
+    Chick { at: way(who, far).with_x(x), ..runs(who, 0.0, -x.signum(), t, 5.0) }
+}
+/// Puts its head out from behind the duck, `u` of that way: is the coast clear?
+#[inline(never)]
+pub fn peeps(who: usize, u: f32, k: f32) -> Chick {
+    let mut c = Chick { at: way(who, u), yaw: side(who) * 0.25, ..stands(who, 0.0) };
+    c.roll = -side(who) * 0.42 * k;
+    c.head.z = side(who) * 0.20 * k;
+    (c.wide, c.beak, c.look) = (0.6 * k, 0.5 * k, Vec2::new(-side(who) * 0.4, 0.2));
+    c.wing = [0.5 * k; 2];
+    c
 }
 
 /// Roars with laughter, one wing on its belly, the other pointing; `k` 0 to 1.

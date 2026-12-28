@@ -10,6 +10,10 @@ Windows 桌面宠物，用 Rust 从头写的：下载 2.4 MB，不用安装，�
   <img src="docs/img/feed.webp" width="26%" alt="喂它吃甜玉米">
   <img src="docs/img/night.webp" width="16%" alt="十点半自己上床睡觉">
 </p>
+<p align="center">
+  <img src="docs/img/rope.webp" width="40.5%" alt="跳绳：两只小鸡摇绳，你点一下它跳一下">
+  <img src="docs/img/catch.webp" width="53.5%" alt="接零食：天上掉吃的，手往哪边，它往哪边跑">
+</p>
 
 **先玩一下**：<https://nm-technology.com/gaga/>（网页版，电脑和手机都行）　·　**下载 Windows 版**：[Releases](../../releases/latest)　·　[English](#english)
 
@@ -24,7 +28,7 @@ Windows 桌面宠物，用 Rust 从头写的：下载 2.4 MB，不用安装，�
 
 ## 它不做什么
 
-不联网，不看你在按什么，不弹广告，没有等级和抽卡，不会偷偷跟着电脑启动。这不只是说说：[`tools/build.sh`](tools/build.sh) 编完会把程序翻一遍，里面只要有监听键盘、读别的程序或联网的系统接口，就不算编成。
+不联网，不看你在按什么，不弹广告，没有等级和抽卡，不会偷偷跟着电脑启动。这不只是说说：[`tools/build.sh`](tools/build.sh) 编完会把程序翻一遍，里面只要有监听键盘、读别的程序或联网的系统接口，就不算编成。不放心就[自己编一份](#自己编)：编出来的 `GAGA.exe` 和下载里的那一只逐字节相同。
 
 放着不管时约占一个核的 1% 到 3%（看电脑新旧），内存十来 MB，睡着时 20 MB。想自己量，在 `GAGA.exe` 旁边打开命令行，输入 `GAGA --measure 60`。没有用浏览器内核，也不用显卡：每一张画都是自己算出来的。
 
@@ -65,7 +69,6 @@ cargo run --profile quick -p studio -- looks        # 把所有表情画成一�
 
 ## 正在做
 
-- 跳绳、接零食不再铺一块大背景：小鸡和绳子就在你自己的桌面上。
 - 能一起做的事多六样：健身、读书、画肚皮、捉迷藏、上班、洗澡。`acts/together/` 里已经有它们的壳子，做完一样放进菜单一样。
 
 ## 想改它

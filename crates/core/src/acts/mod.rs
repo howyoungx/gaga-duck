@@ -324,6 +324,15 @@ pub trait Act {
     fn stage(&self) -> Option<Vec2> {
         None
     }
+    /// The small cross that ends this, a game or something they do together, if there is one now: where that is, in duck units from the
+    /// spot under its feet, y up.
+    fn cross(&self) -> Option<Vec2> {
+        None
+    }
+    /// A finger that comes down anywhere among all who play is meant for the game now, and does not scroll the page.
+    fn grips(&self) -> bool {
+        self.stage().is_some()
+    }
     /// The space bar would be of use now.
     fn space(&self) -> bool {
         false
@@ -357,10 +366,6 @@ pub trait Act {
     /// else there, or lies on it.
     fn bare(&self) -> bool {
         false
-    }
-    /// Where the small cross is that ends this, on the stage, if there is one.
-    fn cross(&self) -> Option<Vec2> {
-        None
     }
     /// Does this act take a press at this spot of the stage for itself? `on`: the part of the duck under it.
     /// If so it gets the press, all moves until it is let go, and the end, through `Ctx::touches`.

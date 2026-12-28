@@ -638,7 +638,7 @@ impl Speck {
                 let (r, a) = (u * 0.10 * self.size * (0.55 + 0.75 * (t / self.len).sqrt()), whole * smooth(0.0, self.len * 0.75, left));
                 let paint = |c: &mut Canvas, mid: Vec2| puff(c, mid, r, self.spin, a);
                 let (Some(d), Some(p)) = (duck, self.past.get()) else { return paint(c, mid) };
-                // (A stage that opens behind the duck does not hide it.)
+                // (What opens behind the duck, like its bed, does not hide it.)
                 let hidden = !p.front && [-r, 0.0, r].iter().all(|x| d.over((mid.x + x) as i32, mid.y as i32) > 250);
                 let front = p.front || hidden && { let [a, b] = d.reach(cam, mid.y, r); mid.x < a - r || mid.x > b + r };
                 self.past.set(Some(Past { front, ..p }));
@@ -933,8 +933,8 @@ mod tests {
 
     #[test]
     fn dust_of_other_things_stays_with_them() {
-        // Its bed folds up and vanishes; an egg beside it bursts. And a stage opens behind it when it has landed.
-        for (name, with, to, most) in [("sleep", "morning", 8.0, 0.7), ("brood", "3", 17.0, 0.2), ("catch", "itself", 1.0, 0.8)] {
+        // Its bed folds up and vanishes; an egg beside it bursts.
+        for (name, with, to, most) in [("sleep", "morning", 8.0, 0.7), ("brood", "3", 17.0, 0.2)] {
             let (mut p, now) = pet();
             p.play(by_name(name, with).unwrap(), 0.0);
             let (mut all, mut seen, mut far) = (0, 0, 0.0f32);
@@ -957,7 +957,7 @@ mod tests {
 
     #[test]
     fn dust_does_not_lie_on_it_when_it_runs_past() {
-        // It lands on a stage that stands behind it, and is off after the next snack at once; and an egg bursts beside it.
+        // It lands, and is off after the next snack at once; and an egg bursts beside it.
         for (name, with, seed, to) in [("catch", "itself", 1, 40.0), ("catch", "itself", 2, 40.0), ("brood", "3", 7, 17.0)] {
             let (mut p, now) = pet();
             p.rng = Rng::new(seed);

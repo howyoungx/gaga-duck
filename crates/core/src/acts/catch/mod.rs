@@ -1,13 +1,16 @@
 //! Good things fall from the sky, and it runs to and fro under the pointer to catch them in its beak.
 //!
 //! What falls, and what is caught, is decided in rules.rs; how the duck goes about it is in duck.rs. Here is what makes
-//! it a game: the stage and its place on the screen, the hand, waiting for somebody who has gone away, and what it was
-//! worth in the end.
+//! it a game: how far it runs, the hand, waiting for somebody who has gone away, and what it was worth in the end.
+//!
+//! There is no stage under it, only the desktop. (This is a first draft of that: see hud.rs, and the rope game, which has gone all
+//! the way.)
 use super::walk::Walk;
 use super::{Act, Ctx, Flow, Room, Touch, BREATH, LOST};
 use crate::canvas::Canvas;
 use crate::fx::Bit;
-use crate::hud::{cloud, shout, Hud};
+use crate::hud::{catches, round, Floor, Hud, Raised};
+use crate::lines;
 use crate::lines::Say;
 use crate::look;
 use crate::mood::Care;
@@ -17,8 +20,7 @@ use crate::props::headband::Headband;
 use crate::rig::{Cam, Hook, Region, Rig, TILT};
 use crate::soft::Node;
 use crate::synth::{Cue, Sound};
-use crate::util::{back_out, bump, glide, part, smooth};
-use board::Board;
+use crate::util::{bump, glide, part, smooth};
 use chicks::{Around, Yard};
 use duck::{Aim, Duck};
 use glam::{Quat, Vec2, Vec3};
@@ -36,18 +38,18 @@ pub(crate) mod treats;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Phase {
-    /// On its way to where there is room for the stage.
+    /// On its way to where there is room to run.
     Arrive,
-    /// The cloth is spread; it looks up at the sky, and swallows.
+    /// The chicks come out from behind it; it looks up at the sky, and swallows.
     Open,
     Play,
-    /// Full and happy: it sits down, and the board with the result comes.
+    /// Full and happy: it sits down, and holds up the board with the result.
     End,
-    /// The cloth is folded, everybody goes home.
+    /// Everybody goes home.
     Close,
 }
 
-/// The stage, from the spot under the duck's feet: half its width, and how high it is. (It goes `LOW` down.)
+/// How far the game goes, from the spot under the duck's feet: to each side, and up. (It goes `LOW` down.)
 #[derive(Clone, Copy, PartialEq, Debug)]
 struct Size {
     half: f32,
@@ -86,7 +88,7 @@ pub struct Catch {
     yard: Yard,
     bits: Bits,
     hud: Hud,
-    board: Option<Board>,
+    floor: Floor,
     treats: Treats,
     bites: Vec<Bite>,
     /// What sticks to the bubble: what, where from its middle (1: at its rim).
@@ -102,10 +104,9 @@ pub struct Catch {
     off: f32,
     waits: bool,
     menu: bool,
-    /// They were in the menu, or elsewhere: three, two, one, and it goes on. Below zero it still takes a breath. The word that
-    /// is to be seen, and since when; and for how long nobody has seen anything of the stage.
+    /// They were in the menu, or elsewhere: three, two, one, and it goes on. Below zero it still takes a breath. And for how long
+    /// nobody has seen anything of the game.
     count: Option<f32>,
-    word: (&'static str, f32),
     lost: f32,
     /// How far their hand has moved on this stage (duck units), and for how long it has not.
     moved: f32,
@@ -117,9 +118,8 @@ pub struct Catch {
     /// How near things fall, and how much larger they look for that.
     z: f32,
     near: f32,
-    /// Seconds since it began to pour, and since the game was over or stopped: the clouds go on without it.
+    /// Seconds since it began to pour.
     fire: f32,
-    dry: f32,
     /// Fire comes out of its beak: which way, how strong; to the right (1) or to the left (-1). And where the tips of its
     /// beak were in the last picture.
     torch: Option<(Vec2, f32)>,
@@ -129,7 +129,7 @@ pub struct Catch {
     sat: f32,
     /// How far it has hopped on its way.
     hop: f32,
-    /// How far the cloth is unrolled, 0 to 1; the same when it has to go in a hurry.
+    /// How much of what belongs to the game is there, 0 to 1; and the same when it has to go in a hurry.
     open: f32,
     packs: Option<f32>,
     /// Worn on the day of a record.
@@ -146,6 +146,8 @@ pub struct Catch {
 const HALF: f32 = 4.2;
 const TOP: f32 = 3.9;
 const LOW: f32 = 0.5;
+/// So high are the duck, its friends, and what they hold.
+const CREW: f32 = 2.43;
 /// Around the cloth nothing is drawn but a soft edge.
 const EDGE: f32 = 0.3;
 /// To the sides there is room for a wing that reaches out over the cloth; only behind that does the picture fade, within
@@ -159,6 +161,8 @@ const AWAY: [f32; 2] = [0.25, 1.5];
 const PATIENCE: [f32; 3] = [8.0, 18.0, 32.0];
 /// So much of the screen it asks for before it knows how much it gets: width and height.
 const LEAST: Vec2 = Vec2::new(6.5, 4.0);
+/// Whoever stands at its rim with a wing out reaches so far beyond it.
+const RIM: f32 = 0.13;
 /// Three, two, one: so long is each of them to be seen.
 const BEAT: f32 = 0.6;
 /// How it is played stands on the ground until a hand has moved so far and something has been falling for so long, the first
@@ -175,19 +179,16 @@ const GUARD: f32 = 0.6;
 const HEAD: f32 = look::CURL[0].0.y;
 const CURL: f32 = look::NODES[Node::Tuft as usize].0.y;
 
-/// After it has sat down: the board falls into view; it burps; it says what it thinks of it. (As in the rope game, with a
-/// burp in between.) So long after the board came everybody goes home.
+/// After it has sat down: up goes the board; it burps. So long after the board came everybody goes home.
 const BOARD: f32 = 0.90;
 const BURP: f32 = 1.30;
-const WORDS: f32 = 1.75;
 const STAYS: f32 = 6.0;
 
 impl Catch {
     pub fn new() -> Self {
         let (beak, z) = Duck::reach();
         let field = Field { reach: Self::reach(HALF), top: TOP, beak, crown: HEAD };
-        let mut hud = Hud::new(Vec2::ZERO, Vec2::ONE, 0);
-        hud.checks = true;
+        let hud = Hud::new(Vec2::ZERO, Vec2::ONE, 0);
         Catch {
             auto: false,
             begun: false,
@@ -204,7 +205,7 @@ impl Catch {
             yard: Yard::new(z),
             bits: Bits::default(),
             hud,
-            board: None,
+            floor: Floor::default(),
             treats: Treats::new(),
             bites: Vec::new(),
             stuck: Vec::new(),
@@ -217,7 +218,6 @@ impl Catch {
             waits: false,
             menu: false,
             count: None,
-            word: ("", BEAT),
             lost: 0.0,
             moved: 0.0,
             still: 0.0,
@@ -227,7 +227,6 @@ impl Catch {
             z,
             near: grown(beak, z),
             fire: 0.0,
-            dry: 0.0,
             torch: None,
             spits: 1.0,
             tip: Cell::new(Vec2::ZERO),
@@ -277,33 +276,35 @@ impl Catch {
     }
     fn fit(c: &Ctx) -> Size {
         let (w, h) = (c.area.w / c.full(), c.area.h / c.full());
-        Size { half: (w * 0.5 - 0.1).clamp(1.7, HALF), top: (h - LOW - 0.05).clamp(3.1, TOP) }
+        Size { half: (w * 0.5 - RIM).clamp(1.7, HALF), top: (h - LOW - 0.05).clamp(3.1, TOP) }
     }
     /// The nearest place where all of the stage is on the screen (desktop pixels).
     fn place(&self, c: &Ctx) -> Vec2 {
         let (a, u, s) = (c.area, c.full(), self.size);
-        Vec2::new(within(c.spot.x, a.x + s.half * u, a.x + a.w - s.half * u), within(c.spot.y, a.y + s.top * u, a.y + a.h - LOW * u))
+        let side = (s.half + RIM) * u;
+        Vec2::new(within(c.spot.x, a.x + side, a.x + a.w - side), within(c.spot.y, a.y + s.top * u, a.y + a.h - LOW * u))
     }
-    /// The cloth is unrolled from the middle to both sides, like a scroll: so far.
+    /// So much of what belongs to the game is there.
     fn spread(&mut self, k: f32) {
-        self.hud.spread(k);
-        self.open = self.hud.open;
+        (self.hud.shown, self.open) = (k.clamp(0.0, 1.0), k.clamp(0.0, 1.0));
     }
-    /// It lies there, with the count and the cross on it.
+    /// All of it is there, count and cross and all.
     fn laid(&self) -> bool {
         self.open > 0.97
     }
 
     fn deal(&mut self, c: &mut Ctx) {
         let s = self.size;
-        (self.hud.mid, self.hud.half) = (Vec2::new(0.0, (s.top - LOW) * 0.5), Vec2::new(s.half, (s.top + LOW) * 0.5));
+        // (The chip with the cross is beside whoever plays, and not up where the snacks come from.)
+        (self.hud.mid, self.hud.half) = (Vec2::new(0.0, (CREW - LOW) * 0.5), Vec2::new(s.half, (CREW + LOW) * 0.5));
+        self.hud.top = s.top + EDGE;
         // What it bumps its head against is as thick as a snack.
         let field = Field { reach: Self::reach(s.half), top: s.top - 0.52, beak: Duck::reach().0, crown: HEAD + 0.08 };
         self.game = Game::new(c.rng.next(), field, self.nose.x);
         self.best = c.memory.catch_best;
         (self.paid, self.got, self.row) = (0.0, 0.0, 0);
         self.hud.best = self.best;
-        (self.hud.note, self.hud.gold, self.hud.hangs) = (String::new(), false, false);
+        (self.hud.note, self.hud.gold, self.hud.board) = (String::new(), false, None);
         self.hud.count(0);
     }
 
@@ -390,7 +391,7 @@ impl Catch {
                 }
             }
             // Not by mistake, with a click that was meant for the game.
-            Phase::End if self.board.as_ref().is_some_and(|b| b.t > 0.25) => self.again(c),
+            Phase::End if self.sat > BOARD + 0.25 => self.again(c),
             _ => {}
         }
     }
@@ -416,7 +417,7 @@ impl Catch {
             t = if c.bubble.words().is_some() { t.min(-1e-3) } else { t };
         }
         if let Some(word) = c.count_in(was, t, BEAT) {
-            self.word = (word, 0.0);
+            self.hud.call(word, BEAT);
         }
         self.count = (t < 3.0 * BEAT).then_some(t);
         self.count.is_some()
@@ -426,9 +427,11 @@ impl Catch {
     fn prompt(&self, c: &Ctx) -> Option<&'static str> {
         // (It counts, but for the hand, which is not back yet.)
         let counts = self.count.is_some() && self.gone < AWAY[0];
-        // (Nor where the board has just said something else.)
-        let on = self.phase == Phase::Play && !counts || self.phase == Phase::Open && self.laid() && self.board.is_none();
+        let on = self.phase == Phase::Play && !counts || self.phase == Phase::Open && self.laid();
         let new = self.best == 0 && (self.moved < LEARNT[0] || self.game.t < LEARNT[1]);
+        if self.phase == Phase::End {
+            return (self.sat > BOARD + 2.6).then_some("点一下再来");
+        }
         let words = if c.means == Means::Touch { "手指到哪，我跑到哪" } else { "鼠标到哪，我跑到哪" };
         (on && !self.auto && (new || self.still > STILL)).then_some(words)
     }
@@ -467,10 +470,9 @@ impl Catch {
     fn again(&mut self, c: &mut Ctx) {
         self.deal(c);
         self.sat = -1.0;
-        self.lift(false);
-        self.yard.come(self.post());
+        self.yard.come(self.post(), self.duck.x);
         self.turn_to(Phase::Open);
-        // The cloth lies there already.
+        // All of it is here already.
         self.t = SPREAD[1];
         c.soft.bounce(1.8);
         c.sound(Sound::Ga, 1.08, 0.6);
@@ -501,7 +503,7 @@ impl Catch {
             self.turn_to(Phase::Open);
             self.deal(c);
             // The dust of its way here lies somewhere else.
-            self.bits.sweep(0.0);
+            self.bits.sweep();
         }
     }
 
@@ -517,10 +519,7 @@ impl Catch {
         }
         if passed(t, c.dt, SPREAD[0]) {
             c.sound(Sound::Rustle, 1.1, 0.5);
-            self.yard.come(self.post());
-        }
-        if self.open < 1.0 {
-            self.yard.push(self.open * self.size.half);
+            self.yard.come(self.post(), self.duck.x);
         }
         if passed(t, c.dt, 1.10) {
             self.tell(c, Say::CatchReady);
@@ -635,6 +634,9 @@ impl Catch {
             if record && !self.hud.gold {
                 c.sound(Sound::Fanfare, 1.0, 0.5);
                 self.yard.cheer(c);
+                // (Not so near to the rim that a snip would be cut off there.)
+                let far = (self.size.half - 2.0).max(0.0);
+                self.bits.confetti(24, self.duck.x.clamp(-far, far), c.rng);
             }
             self.hud.gold = record;
             self.hud.note = match self.best as i32 - n as i32 {
@@ -684,11 +686,6 @@ impl Catch {
         }
     }
 
-    /// So far to each side there is a stage now. (Those who roll it up walk before the rolls, or behind them.)
-    fn wide(&self) -> f32 {
-        if self.packs.is_some() { self.open * self.size.half } else { f32::MAX }
-    }
-
     /// Where the chicks stand while they look on.
     fn post(&self) -> f32 {
         (self.size.half - 0.5).max(1.2)
@@ -714,11 +711,17 @@ impl Catch {
         }
         let record = n > self.best && n >= 10;
         if now(BOARD) {
-            let below = if record { "新纪录！".into() } else { format!("最好 {}", n.max(self.best)) };
-            (self.board, self.hud.hangs) = (Some(Board::new(n, below, record)), true);
+            let says = match n {
+                _ if record => Say::CatchRecord,
+                0..=14 => Say::CatchFew,
+                15..=29 => Say::CatchSome,
+                _ => Say::CatchMany,
+            };
+            (self.hud.best, self.hud.gold) = (n.max(self.best), record);
+            self.hud.board = Some((format!("{n} 个！"), lines::pick(says, c.bags, c.rng).0.to_string()));
             if record {
                 c.sound(Sound::Fanfare, 1.0, 0.8);
-                self.bits.confetti(24, c.rng);
+                self.bits.confetti(24, self.duck.x, c.rng);
             } else {
                 c.sound(Sound::Pop, 1.0, 0.5);
             }
@@ -736,15 +739,6 @@ impl Catch {
                 c.fx.pop(Bit::Heart, Vec2::new(out * [1.0, -1.0][i as usize % 2], look::EYE[1] - 0.06 + 0.06 * i as f32), c.rng);
             }
         }
-        // On a low stage there is no room for words between its head and the board.
-        if now(WORDS) && Board::foot(self.size.top, record) > CURL + 50.0 * c.area.scale / c.unit {
-            self.tell(c, match n {
-                _ if record => Say::CatchRecord,
-                0..=14 => Say::CatchFew,
-                15..=29 => Say::CatchSome,
-                _ => Say::CatchMany,
-            });
-        }
         if self.sat > BOARD + STAYS {
             self.leave(c);
         }
@@ -760,23 +754,15 @@ impl Catch {
             // Soon there is no top of the stage any more where it could hang.
             c.bubble.hush();
         }
-        self.lift(false);
+        (self.hud.board, self.hud.closed) = (None, true);
+        self.hud.count(0);
         self.yard.go();
         self.bites.clear();
         self.stuck.clear();
     }
-    /// The board goes up again; nobody waits for that.
-    fn lift(&mut self, hurry: bool) {
-        if let Some(b) = &mut self.board {
-            b.lift(hurry);
-        }
-    }
     fn close(&mut self, c: &mut Ctx) -> Flow {
         self.nose.go(0.0, RUN * 0.75, 8.0, c.dt);
         self.spread(1.0 - part(FOLD[0], FOLD[1], self.t));
-        if self.t < FOLD[1] {
-            self.yard.push(self.open * self.size.half);
-        }
         let home = self.duck.x.abs() < 0.02 && self.nose.v.abs() < 0.1;
         if self.t < FOLD[1] + GUARD || !home && self.t < 3.0 {
             return Flow::Stay;
@@ -860,17 +846,29 @@ impl Catch {
         }
         self.flames(c);
         self.bits.step(dt * if self.phase == Phase::Play { self.rate.max(0.15) } else { 1.0 });
-        if self.phase == Phase::Close {
-            self.bits.sweep(self.open * self.size.half);
-        }
-        (self.hud.hint, self.hud.calls) = (self.prompt(c), self.count.is_some());
+        self.hud.hint = self.prompt(c);
+        self.yard.holds(self.hud.signs());
+        self.hud.hand = self.pointer(c);
+        self.hud.fingers = c.means == Means::Touch;
         self.hud.touch(c.letters, c.unit);
+        glide(&mut self.hud.vigor, (self.row as f32 / 12.0).min(1.0), 0.25, dt);
+        if self.phase == Phase::Play {
+            self.hud.nears(self.game.caught, self.best, 5);
+        }
+        // The count goes along behind it like a balloon, and leaves the side free where it runs to. While the game waits it hangs
+        // over its head, and so do three, two, one.
+        let head = Vec2::new(self.duck.x, HEAD + c.pose.at.y);
+        let runs = self.phase == Phase::Play && !self.waits;
+        (self.hud.head, self.hud.rest) = (head, head + Vec2::new(if runs { -0.62 * self.duck.way() } else { 0.0 }, if runs { 0.42 } else { 0.62 }));
         self.hud.step(dt);
-        self.word.1 += dt;
-        self.board.take_if(|b| !b.step(dt));
-        // On a narrow stage the board hangs where the count is.
-        let narrow = self.size.half < 2.6;
-        glide(&mut self.hud.tally, if narrow && self.board.is_some() { 0.0 } else { 1.0 }, 0.04, dt);
+    }
+    /// The board, as it is held up now.
+    fn raised(&self) -> Raised {
+        board::raised(self.duck.x, HEAD - 0.12, self.sat - BOARD, self.sat - BURP)
+    }
+    /// Something else is wanted of it, and everybody hurries home.
+    fn hurries(&self) -> f32 {
+        self.packs.map_or(0.0, |k| 1.0 - k.clamp(0.0, 1.0))
     }
 
     /// Fire out of its beak, and at last some smoke.
@@ -951,41 +949,39 @@ impl Act for Catch {
     }
     fn stage(&self) -> Option<Vec2> {
         let s = self.size;
-        Some(if self.phase == Phase::Arrive { LEAST } else { Vec2::new(2.0 * s.half + 0.2, s.top + LOW + 0.05) })
+        Some(if self.phase == Phase::Arrive { LEAST } else { Vec2::new(2.0 * (s.half + RIM), s.top + LOW + 0.05) })
+    }
+    fn cross(&self) -> Option<Vec2> {
+        matches!(self.phase, Phase::Open | Phase::Play | Phase::End).then(|| self.hud.cross())
     }
     fn written(&self) -> [&str; 3] {
         self.hud.written()
     }
     fn news(&mut self, words: &str) -> bool {
-        // (Not when all is just being rolled up, nor when its board tells what has come of it.)
         matches!(self.phase, Phase::Open | Phase::Play) && self.hud.tell(words)
     }
-    /// Something else is wanted of it: the cloth is rolled up in no time, with all that is on it.
+    /// Something else is wanted of it: the chicks are behind the duck in no time.
     fn pack(&mut self, dt: f32) -> bool {
         if self.packs.is_none() {
-            self.torch = None;
-            self.lift(true);
+            (self.hud.board, self.hud.hint, self.torch) = (None, None, None);
+            self.hud.count(0);
             self.turn_to(Phase::Close);
         }
-        self.board.take_if(|b| !b.step(dt));
         self.t += dt;
         let k = self.packs.unwrap_or(self.open) - dt / HURRY;
         self.packs = Some(k);
         self.spread(k);
         self.band.step(dt, false, &Pose::default());
-        self.bits.sweep(self.open * self.size.half);
+        self.hud.step(dt);
+        self.bits.step(dt);
         k > 0.0
     }
-    /// All of the stage is ours: nobody is to pinch it now by mistake, or click on what lies below.
-    fn wants(&self, at: Vec2, _on: Option<Region>) -> bool {
-        self.phase != Phase::Arrive && at.x.abs() <= self.size.half && at.y <= self.size.top && at.y >= -LOW
+    /// All that can be hit here is ours: nobody is to pinch it now by mistake.
+    fn wants(&self, _at: Vec2, _on: Option<Region>) -> bool {
+        self.phase != Phase::Arrive
     }
     fn movable(&self) -> bool {
         self.phase == Phase::Arrive
-    }
-    /// On the desktop it throws the usual shadow; on the cloth there is one that belongs to it.
-    fn casts(&self) -> bool {
-        self.open <= 0.0
     }
     fn crown(&self, p: &Pose) -> f32 {
         // (While it waits it hops now and then, and its head shoots up further than its feet.)
@@ -1001,7 +997,6 @@ impl Act for Catch {
         }
         self.t += c.dt;
         self.all += c.dt;
-        self.dry = if self.phase == Phase::Play { 0.0 } else { self.dry + c.dt };
         self.touched(c);
         let mut flow = Flow::Stay;
         match self.phase {
@@ -1054,7 +1049,7 @@ impl Act for Catch {
         let (t, sky) = (self.game.t, self.sky());
         if sky > 0.0 {
             for d in &self.game.drops {
-                // It grows out of its cloud.
+                // It grows out of nothing, high up.
                 let size = (0.3 + 0.7 * smooth(0.0, 0.22, t - d.born)) * sky;
                 chicks::draw(rig, cam, &self.treats, d.what, d.at.extend(self.z), chicks::turn(d, t), size, 0.0);
             }
@@ -1072,86 +1067,62 @@ impl Act for Catch {
             let at = b.from.extend(self.z).lerp(beak - Vec3::Z * 0.10, k * k) + Vec3::Y * if b.len > 0.1 { 0.35 * bump(k) } else { 0.0 };
             chicks::draw(rig, cam, &self.treats, b.what, at, b.turn, 1.0 - 0.45 * k * k, 0.0);
         }
-        self.yard.draw(rig, cam, &self.treats, self.wide());
+        self.yard.draw(rig, cam, &self.treats, self.duck.x, self.hurries());
         self.band.draw(rig, cam);
     }
 
     fn behind(&self, c: &mut Canvas, cam: &Cam) {
+        if self.phase != Phase::Arrive {
+            self.hud.board(c, cam, &self.raised());
+        }
+    }
+    fn ground(&self, c: &mut Canvas, body: &Canvas, cam: &Cam) {
         if self.phase == Phase::Arrive {
             return;
         }
-        // Not a hole anywhere on the stage, not even before the cloth lies there or after it has gone.
-        let s = self.size;
-        let (a, b) = (Vec2::new(cam.x - s.half * cam.unit, cam.y - s.top * cam.unit), Vec2::new(cam.x + s.half * cam.unit, cam.y + LOW * cam.unit));
-        let (x0, x1) = ((a.x.max(1.0) as usize).min(c.w), (b.x.max(0.0) as usize).min(c.w.saturating_sub(1)));
-        for y in (a.y.max(1.0) as usize)..(b.y.max(0.0) as usize).min(c.h.saturating_sub(1)) {
-            c.px[y * c.w + x0..y * c.w + x1.max(x0)].fill([0, 0, 0, 1]);
-        }
-        if self.hud.shown > 0.0 {
-            self.hud.behind(c, cam);
-            self.hud.roll(c, cam);
-        }
-        if !self.casts() && self.packs.is_none() {
-            stage::shade(c, cam, self.duck.x, 0.05, 0.72, self.duck.up, 0.34);
-        }
-        let k = self.hud.shown;
-        for (x, z, half, up) in self.yard.shades(self.wide()) {
-            stage::shade(c, cam, x, z, half, up, 0.30 * k);
-        }
-        if self.phase == Phase::Play {
-            // Where things will come down.
-            for d in &self.game.drops {
-                let near = part(d.born, d.due, self.game.t);
-                stage::shade(c, cam, d.x, self.z, 0.12 + 0.12 * near, 0.0, 0.06 + 0.22 * near * near);
+        let k = self.open;
+        self.floor.lay(c, body, cam, &|c, cam| {
+            for (x, z, half, up) in self.yard.shades(self.duck.x, self.hurries()) {
+                stage::shade(c, cam, x, z, half, up, 0.30 * k);
             }
-        }
-        self.bits.draw(c, cam, false);
+            if self.phase == Phase::Play {
+                // Where things will come down.
+                for d in &self.game.drops {
+                    let near = part(d.born, d.due, self.game.t);
+                    stage::shade(c, cam, d.x, self.z, 0.12 + 0.12 * near, 0.0, 0.06 + 0.22 * near * near);
+                }
+            }
+            self.bits.draw(c, cam, false, k);
+        });
+        self.hud.over(c, body, cam, 0.0);
     }
 
     fn front(&self, c: &mut Canvas, cam: &Cam) {
         if self.phase == Phase::Arrive {
             return;
         }
-        let (u, g, sky) = (cam.unit, &self.game, self.sky());
-        let y = g.field.top + 0.04;
-        // It pours out of a whole bank of clouds. Its last pieces are caught while that is still shrinking.
-        if g.rain() {
-            let left = smooth(rules::LEN + 0.5, rules::LEN - 0.4, g.t + self.dry) * if self.phase == Phase::Close { part(0.15, 0.0, self.t) } else { 1.0 };
-            let n = (g.field.reach * 2.0 / 0.58).ceil() as i32;
-            for i in 0..=n {
-                let k = i as f32 / n as f32 * 2.0 - 1.0;
-                let late = 0.05 * i as f32;
-                let grow = back_out((self.fire - late) / 0.3) * left;
-                let at = Vec3::new(k * (g.field.reach + 0.25), y - 0.08 + 0.04 * (i as f32 * 2.3 + self.all * 1.3).sin(), self.z);
-                cloud(c, cam.at(at), 0.56 * u * grow, i as f32, 0.97);
-            }
-        }
-        if sky > 0.0 {
-            for d in g.clouds(CLOUD[0]).chain(&g.drops) {
-                let t = g.t - d.born + CLOUD[0];
-                if t < CLOUD[1] {
-                    let grow = back_out(t / 0.16) * smooth(CLOUD[1], CLOUD[1] - 0.22, t) * sky;
-                    let big = 0.46 + 0.06 * bump((t - CLOUD[0]) / 0.2);
-                    cloud(c, cam.at(Vec3::new(d.x, y, self.z)), big * u * grow, d.id as f32, 0.97);
-                }
-            }
-        }
+        let u = cam.unit;
         if let Some((mid, r)) = self.game.bubble().filter(|_| self.phase == Phase::Play) {
             treats::bubble(c, cam.at(mid.extend(self.z)), r * u * self.near, self.all);
         }
-        if self.laid() {
-            self.hud.front(c, cam);
-        }
+        self.hud.sign(c, cam, cam.at(self.yard.holder()), 0.0, self.hud.risen());
+        self.hud.front(c, cam);
         if let Some((to, power)) = self.torch {
             // It comes from inside, not from the tips.
             stage::fire(c, cam, self.tip.get() - to * 0.08, to, Vec2::new(self.nose.v * -0.07, 0.0), power, self.all);
         }
-        self.bits.draw(c, cam, true);
-        if let Some(b) = &self.board {
-            b.draw(c, cam, [self.size.top, LOW, self.size.half * self.open], self.hud.shown);
+        if self.phase == Phase::Play && !self.waits {
+            // The duck itself, and a hand's breadth around it: a press there is for the game, not for what lies behind. A finger comes
+            // down wherever it wants the duck to go.
+            let (x, wide) = if self.hud.fingers { (0.0, self.size.half) } else { (self.duck.x, 0.95) };
+            let (mid, half) = (cam.at(Vec3::new(x, 1.0, 0.0)), Vec2::new(wide, 1.15) * u);
+            catches(c, mid, half, round);
         }
-        shout(c, cam.at(Vec3::new(0.0, self.size.top - 1.05, 0.0)), 0.8 * u, self.word.1, BEAT, self.hud.shown, self.word.0);
-        stage::edge(c, cam, self.size.half + WING, self.size.top, LOW);
+    }
+    fn air(&self, c: &mut Canvas, cam: &Cam) {
+        if self.phase != Phase::Arrive {
+            self.bits.draw(c, cam, true, self.open);
+        }
     }
 }
 
@@ -1160,9 +1131,6 @@ impl Act for Catch {
 fn grown(high: f32, z: f32) -> f32 {
     Cam::new(0.0, 0.0, 1.0, TILT).see(Vec3::new(1.0, high, z))[0]
 }
-
-/// A cloud shows so long before it lets go; and so long in all.
-const CLOUD: [f32; 2] = [0.28, 0.72];
 
 #[cfg(test)]
 mod tests {
@@ -1233,7 +1201,7 @@ mod tests {
     }
 
     const DESK: Area = Area { x: 0.0, y: 0.0, w: 1600.0, h: 860.0, scale: 1.0 };
-    const CROSS: Vec2 = Vec2::new(HALF - 0.40, TOP - 0.40);
+    const CROSS: Vec2 = Vec2::new(HALF - 0.19, CREW - 0.19);
 
     #[test]
     fn a_game_is_played_paid_for_saved_and_over() {
@@ -1358,39 +1326,6 @@ mod tests {
                 assert!(step.cmplt(Vec3::new(0.16, 0.11, 0.20)).all(), "seed {seed}, {:.2} s: {step} at once", e.t);
                 last = now(&e);
             }
-        }
-    }
-
-    /// With the last bite the game is over, and it has stopped raining: the clouds go on getting smaller until they are gone, none
-    /// vanishes from one picture to the next.
-    #[test]
-    fn the_clouds_shrink_away_after_the_last_bite() {
-        let mut full = 0;
-        for seed in [1, 7] {
-            let mut e = Evening::of(seed, Catch::by_itself(), DESK);
-            // White pixels in the middle of the sky, where they float.
-            let clouds = |e: &mut Evening| {
-                let (u, at) = (e.pet.unit(), e.pet.spot);
-                let f = e.pet.frame();
-                let rows = ((at.y - (TOP - 0.17) * u) as i32 - f.y) as usize..((at.y - (TOP - 0.85) * u) as i32 - f.y) as usize;
-                let from = ((at.x - 1.9 * u) as i32 - f.x) as usize;
-                let white = |p: &&[u8; 4]| p[0] > 214 && p[2] > 247;
-                rows.map(|y| f.body.px[y * f.body.w + from..][..(3.8 * u) as usize].iter().filter(white).count()).sum::<usize>()
-            };
-            let mut last = 0;
-            while e.saved == 0 {
-                last = if e.t > 40.0 { clouds(&mut e) } else { 0 };
-                full = full.max(last);
-                assert!(!e.go(0.01, |_| None), "it never ends");
-            }
-            assert!(last > full / 3, "seed {seed}: with the last bite they are gone anyway, {last} of {full} pixels");
-            for _ in 0..60 {
-                let now = clouds(&mut e);
-                assert!(last < now + full / 10, "seed {seed}: {last} pixels of the clouds, and in the next picture {now}; at most there were {full}");
-                last = now;
-                assert!(!e.go(0.01, |_| None));
-            }
-            assert!(last < full / 100, "seed {seed}: a second later there are still clouds, {last} pixels");
         }
     }
 
@@ -1567,7 +1502,40 @@ mod tests {
         seen.take()
     }
 
-    /// Dust that it kicks up when it runs and brakes is painted behind it, for it must not lie on its feet.
+    /// Paper flies when the old best is beaten, in the very moment; and once more with the board that tells of it. However much it
+    /// catches after that, it is no party again.
+    #[test]
+    fn a_record_is_a_party_once() {
+        struct Party(Catch, usize, Rc<RefCell<Vec<(bool, u32, usize)>>>);
+        impl Act for Party {
+            fn name(&self) -> &'static str {
+                "catch"
+            }
+            fn step(&mut self, c: &mut Ctx) -> Flow {
+                let flow = self.0.step(c);
+                let now = self.0.bits.papers();
+                if now > self.1 {
+                    self.2.borrow_mut().push((self.0.phase == Phase::Play, self.0.game.caught, now - self.1));
+                }
+                self.1 = now;
+                flow
+            }
+        }
+        for (best, first) in [(12, Some(13)), (900, None)] {
+            let seen = Rc::new(RefCell::new(vec![]));
+            let mut e = Evening::new(Catch::by_itself(), DESK);
+            e.pet.memory.catch_best = best;
+            e.pet.play(Box::new(Party(Catch::by_itself(), 0, seen.clone())), 0.0);
+            assert!(e.go(70.0, |_| None));
+            let (all, caught) = (seen.take(), e.pet.memory.catch_best);
+            match first {
+                Some(n) => assert!(all == [(true, n, 24), (false, caught, 24)] && caught > n + 10, "the best was {best}, it caught {caught}: {all:?}"),
+                None => assert!(all.is_empty(), "the best was {best}: {all:?}"),
+            }
+        }
+    }
+
+    /// Dust that it kicks up when it runs and brakes lies on the ground, below everything: it must not lie on its feet.
     #[test]
     fn its_dust_does_not_lie_on_its_feet() {
         struct Dusty(Catch, Rc<Cell<bool>>);
@@ -1583,7 +1551,7 @@ mod tests {
                         self.0.bits = bits;
                         let [mut over, mut under] = [0, 1].map(|_| Canvas::new(300, 200));
                         self.0.front(&mut over, &cam);
-                        self.0.behind(&mut under, &cam);
+                        self.0.ground(&mut under, &Canvas::new(300, 200), &cam);
                         [over, under]
                     };
                     let (mut dust, bare) = (Bits::default(), paint(Bits::default()));
@@ -1718,33 +1686,35 @@ mod tests {
         }
     }
 
-    /// The hand is at the rim, or far beyond it: whoever stands there is on the cloth and seen whole. Only a wing reaches out
-    /// over it, and even that does not fade away.
+    /// The hand is at the rim of the game, or far beyond it: whoever stands there is seen whole. The picture has no soft edge any
+    /// more behind which somebody could fade; and nobody is cut off by it, not even a wing, nor the paper that flies when the old
+    /// best is beaten over there.
     #[test]
-    fn nobody_fades_away_at_the_rim() {
+    fn nobody_is_cut_off_at_the_rim() {
+        let mut records = 0;
         for (w, seed) in [(1600.0, 1), (1600.0, 2), (420.0, 3)] {
             for side in [-1.0, 1.0] {
                 let mut e = Evening::of(seed, Catch::new(), Area { w, ..DESK });
+                e.pet.memory.catch_best = 5;
                 e.go(1.0, |_| None);
-                let half = (w / e.pet.unit() * 0.5 - 0.1).clamp(1.7, HALF);
+                let half = (w / e.pet.unit() * 0.5 - RIM).clamp(1.7, HALF);
                 let to = e.at(side * 0.95 * half, 1.5);
                 while !e.go(0.13, |_| Some(to)) && e.t < 34.0 {
-                    let (u, spot) = (e.pet.unit(), e.pet.spot);
                     let f = e.pet.frame();
-                    // Where the picture begins to fade: from the height of its cheeks down to the ground nobody is there.
-                    let rim = f.body.w as f32 * 0.5 + side * (f.body.w as f32 * 0.5 - SOFT * u);
-                    let rows = (spot.y - f.y as f32 - 1.3 * u) as usize..(spot.y - f.y as f32) as usize;
-                    let there = rows.filter(|y| f.body.px[y * f.body.w + rim as usize][3] > 200).count();
-                    assert!(there < 4, "{w} wide, game {seed}, side {side}, {:.1} s: {there} pixels of somebody are fading", e.t);
+                    let rim = if side > 0.0 { f.body.w - 1 } else { 0 };
+                    let there = [f.body, f.air].map(|c| (0..c.h).filter(|y| c.px[y * c.w + rim][3] > 0).count());
+                    assert!(there == [0; 2], "{w} wide, game {seed}, side {side}, {:.1} s: {there:?} pixels of somebody are cut off", e.t);
                 }
+                records += e.heard.iter().any(|q| q.sound == Sound::Fanfare) as u32;
             }
         }
+        assert!(records >= 3, "the old best was beaten in {records} of 6 games");
     }
 
     /// Cut short at any moment it does not vanish at once, nor leave anything behind.
     #[test]
     fn it_packs_up_in_a_hurry() {
-        for secs in [0.6, 1.5, 9.0, 16.4, 29.5, 37.0, 46.0] {
+        for secs in [0.6, 1.5, 9.0, 16.4, 29.5, 37.0, 43.0, 44.0, 46.0] {
             let mut e = Evening::new(Catch::by_itself(), DESK);
             assert!(!e.go(secs, |_| None));
             let wide = e.pet.frame().body.w;
@@ -1752,6 +1722,10 @@ mod tests {
             for i in 0..30 {
                 e.t += 1.0 / 60.0;
                 e.pet.tick(1.0 / 60.0, now(e.t));
+                if e.pet.doing() != "idle" {
+                    // (By itself it has begun something large.)
+                    break;
+                }
                 let f = e.pet.frame();
                 assert!(f.body.w < wide || i < 20, "{secs}: after {i} steps the stage is still there");
                 assert!(f.body.w == wide || i > 14 || secs < 1.2, "{secs}: after {i} steps it is gone already");

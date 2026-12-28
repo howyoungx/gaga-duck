@@ -66,13 +66,13 @@ window.addEventListener('resize', () => { if (about?.getBoundingClientRect().bot
 const stage = $('.stage'), bar = $('.bar'), chips = $('.chips'), main = $('main'), hello = $('.hello'), egg = $('.egg')
 /// What it stands on: on a phone the row of buttons, otherwise the whole bar.
 const ledge = () => getComputedStyle(bar).display === 'contents' ? chips : bar
-/// A game is on: so far had people scrolled when it began. All of its stage is to be in the window then, wherever they scroll
-/// to: it does not move with the page (see the style sheet), and the buttons may be out of sight.
+/// A game is on: so far had people scrolled when it began. All who play are to be in the window then, wherever people scroll
+/// to: they do not move with the page (see the style sheet), and the buttons may be out of sight.
 let playing = null
 const ground = () => {
   const top = ledge().getBoundingClientRect().top + 3
   if (playing === null || along.matches) return top - stage.getBoundingClientRect().top
-  return clamp(top + window.scrollY - playing, Math.min(460, window.innerWidth * 0.72, window.innerHeight + 3 - ledge().offsetHeight), window.innerHeight)
+  return clamp(top + window.scrollY - playing, Math.min(490, window.innerWidth * 0.8, window.innerHeight + 3 - ledge().offsetHeight), window.innerHeight)
 }
 /// Where people choose how it feels (see pick.js) nothing is to lie over the card, on a phone: there its desktop begins below
 /// that, and one that has been set to be big (1.34 times, `UNITS` in pet.rs) is no bigger than the room there.
@@ -95,9 +95,11 @@ const usual = a => {
 }
 const zoom = () => {
   if (playing === null) return usual(apart)
-  // In a game: 1, or less where that keeps the stage, 4.4 units high, just below the words. (Any smaller than that nobody could
-  // read what is written on it.)
-  return under() ? clamp((ground() - hello.offsetTop - hello.offsetHeight + playing) / 440, 0.27) : 1
+  // In a game it stays as large as it is; or gets smaller where that keeps all of them just below the words: the rope goes up to 2.45
+  // units (the count and the board over it may lie on the words: anybody can read them there), and snacks come from 4.4. (Any
+  // smaller than that nobody could read what is written there.)
+  const high = duck?.act === 'catch' ? 440 : 245
+  return under() ? clamp((ground() - hello.offsetTop - hello.offsetHeight + playing) / high, 0.27, usual(apart)) : usual(apart)
 }
 const HERE = 0.74, HERE_SLIM = 0.66
 /// In the margin it stands in the middle, or as far from the edge of the window as it needs to, also in a game: pushed back by

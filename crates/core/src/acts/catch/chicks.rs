@@ -67,8 +67,6 @@ struct Helper {
     /// How long it takes for one bite of what it eats now; seconds since something fell on its head.
     bite: f32,
     hit: f32,
-    /// The roll it has its wings on is so far from the middle.
-    push: Option<f32>,
 }
 
 /// What they need to know of the stage: where there is something to see; where the duck is, for they keep out of its way;
@@ -89,6 +87,8 @@ pub struct Yard {
     reach: f32,
     /// The game is over: nobody looks for more to eat.
     over: bool,
+    /// How far the sign is held up.
+    sign: f32,
 }
 
 /// How big things to eat are drawn.
@@ -116,7 +116,9 @@ const OUT: f32 = 0.65;
 const TALL: f32 = 0.82;
 const HEAD: f32 = 0.33;
 const STARS: f32 = 9.0;
-/// Half as wide as a chick is, wings and all: so far from the rim of the cloth it stays.
+/// Where they hide, behind the duck.
+const HOME: f32 = -0.85;
+/// Half as wide as a chick is, wings and all: so far from the end of the ground it stays.
 const WIDE: f32 = 0.45;
 /// Nearer to each other than this neither snacks lie nor chicks work.
 const HEAP: f32 = 0.42;
@@ -164,7 +166,6 @@ impl Helper {
             t: 0.0,
             bite: BITE[0],
             hit: STARS,
-            push: None,
         }
     }
     fn does(&mut self, d: Doing) {
@@ -182,22 +183,33 @@ impl Helper {
             _ => false,
         }
     }
-    /// Not behind the duck, and not where the cloth is rolled up.
-    fn seen(&self, half: f32) -> bool {
-        (self.doing != Doing::Hides || self.at.x.abs() > 0.5) && self.at.x.abs() < half
+    /// How it is seen; None: it is behind the duck, which is at `duck`. `hurry`: so far on its way there, 0 to 1, whatever it was
+    /// doing.
+    fn seen(&self, duck: f32, hurry: f32) -> Option<Chick> {
+        let mut k = self.show;
+        if hurry > 0.0 {
+            let u = smooth(0.0, 1.0, hurry);
+            k.at = Vec3::new(lerp(k.at.x, duck, u), k.at.y * (1.0 - u), lerp(k.at.z, HOME, smooth(0.0, 0.6, hurry)));
+            k.yaw = lerp(k.yaw, 1.05 * (duck - self.show.at.x).signum(), smooth(0.0, 0.3, hurry));
+            k = k.run(hurry * 0.3, 5.0);
+        }
+        (self.doing != Doing::Hides && hurry < 1.0 || (k.at.x - duck).abs() > 0.30).then_some(k)
     }
 }
 
 impl Yard {
     pub fn new(z: f32) -> Self {
         let down = Chick::new(0).peck(PECK).mouth();
-        Yard { helpers: [Helper::new(0), Helper::new(1)], food: Vec::new(), t: 0.0, z, reach: down.z, over: false }
+        Yard { helpers: [Helper::new(0), Helper::new(1)], food: Vec::new(), t: 0.0, z, reach: down.z, over: false, sign: 0.0 }
     }
-    /// They come out, and take their places so far from the middle.
-    pub fn come(&mut self, x: f32) {
+    /// They come out from behind the duck, which is at `duck`, and take their places so far from the middle.
+    pub fn come(&mut self, x: f32, duck: f32) {
         self.food.clear();
         self.over = false;
         for h in &mut self.helpers {
+            if h.doing == Doing::Hides {
+                h.at = Vec3::new(duck, 0.0, HOME);
+            }
             h.side = side(h.who);
             h.post = h.side * x;
             h.does(Doing::Looks);
@@ -218,11 +230,13 @@ impl Yard {
         let [a, b] = &mut self.helpers;
         (a.side, b.side) = if a.at.x < b.at.x { (-1.0, 1.0) } else { (1.0, -1.0) };
     }
-    /// They push the two rolls of the cloth before them, that far from the middle.
-    pub fn push(&mut self, x: f32) {
-        for h in &mut self.helpers {
-            h.push = Some(x);
-        }
+    /// Where 喳喳 has the sign with what to do in its wing.
+    pub fn holder(&self) -> Vec3 {
+        self.helpers[1].show.tip(0)
+    }
+    /// It holds it up, so far.
+    pub fn holds(&mut self, much: f32) {
+        self.sign = much;
     }
     pub fn cheer(&mut self, c: &mut Ctx) {
         for h in &mut self.helpers {
@@ -351,7 +365,10 @@ impl Yard {
         };
         // As far to the side as it stands on the cloth, all of it. (Nearer to us everything is further out, in the picture.)
         let rim = |z: f32| (n.half - WIDE) / grown(0.5 * TALL, z);
-        let mut goal = Vec3::new(h.post, 0.0, if h.doing == Doing::Hides { -0.75 } else { BACK });
+        let mut goal = Vec3::new(h.post, 0.0, if h.doing == Doing::Hides { HOME } else { BACK });
+        if h.doing == Doing::Hides {
+            goal.x = duck;
+        }
         // They step aside for a duck in full flight.
         if h.doing != Doing::Hides && (h.post - duck) * m < CLEAR {
             goal.x = duck + m * CLEAR;
@@ -434,21 +451,18 @@ impl Yard {
             (Doing::Dances, _) => (goal, face) = (Vec3::new(duck + m * BESIDE.x, 0.0, BESIDE.z), -0.22 * m),
             (Doing::Hides | Doing::Looks, _) => {}
         }
-        let mut quick = 9.0;
-        let push = h.push.take();
-        if let Some(x) = push {
-            goal = Vec3::new(m * (x - 0.36).max(0.0), 0.0, BACK * 0.5);
-            quick = 30.0;
-        }
-        // They run round the duck, on our side: not through it.
-        if !matches!(h.doing, Doing::Hides | Doing::Joins | Doing::Dances) && push.is_none() {
+        let quick = 9.0;
+        if h.at.z < 0.8 * HOME && (h.at.x - duck).abs() < CLEAR - 0.05 {
+            // Behind its back, until it has come out from there.
+            goal.z = HOME;
+        } else if !matches!(h.doing, Doing::Hides | Doing::Joins | Doing::Dances) {
+            // They run round the duck, on our side: not through it.
             goal.z = lerp(goal.z, goal.z.max(front - 0.2), smooth(WINGS, WINGS - 0.3, (h.at.x - duck).abs()));
         }
         if matches!(h.doing, Doing::Looks | Doing::Cheers) {
             goal.x = goal.x.clamp(-rim(h.at.z), rim(h.at.z));
         }
-        let most = if quick > 9.0 { 3.0 * RUN } else { RUN };
-        let want = ((goal.x - h.at.x) * quick).clamp(-most, most);
+        let want = ((goal.x - h.at.x) * quick).clamp(-RUN, RUN);
         h.v += (want - h.v) * (1.0 - (-dt * 1.8 * quick).exp());
         h.at.x += h.v * dt;
         h.at.z += (goal.z - h.at.z) * (1.0 - (-dt * 7.0).exp());
@@ -483,8 +497,9 @@ impl Yard {
                 Chick { roll: base.roll + 0.05 * (self.t * 2.6 + 1.9 * i as f32).sin() * idle, ..base }
             }
         };
-        if push.is_some() {
-            (now.reach, now.wing) = ([0.9; 2], [0.75; 2]);
+        if i == 1 {
+            now.wing[0] = lerp(now.wing[0], 2.2, self.sign);
+            now.reach[0] = lerp(now.reach[0], 0.7, self.sign);
         }
         if h.hit < 0.30 {
             // Ouch.
@@ -500,19 +515,19 @@ impl Yard {
     pub fn places(&self) -> [(Vec3, bool); 2] {
         [0, 1].map(|i| (self.helpers[i].at, matches!(self.helpers[i].doing, Doing::Joins | Doing::Dances)))
     }
-    /// Where shade falls: place, half its width, how high its thing is. (`half`: so far the cloth is unrolled.)
-    pub fn shades(&self, half: f32) -> impl Iterator<Item = (f32, f32, f32, f32)> + '_ {
-        let chicks = self.helpers.iter().filter(move |h| h.seen(half)).map(|h| (h.show.at.x, h.show.at.z, 0.30, h.show.at.y));
+    /// Where shade falls: place, half its width, how high its thing is.
+    pub fn shades(&self, duck: f32, hurry: f32) -> impl Iterator<Item = (f32, f32, f32, f32)> + '_ {
+        let chicks = self.helpers.iter().filter_map(move |h| h.seen(duck, hurry)).map(|k| (k.at.x, k.at.z, 0.30, k.at.y));
         chicks.chain(self.food.iter().map(|f| (f.at.x, f.at.z, lerp(0.17, 0.27, f.lies) * f.size, f.at.y - FLOOR)))
     }
-    pub fn draw(&self, rig: &mut Rig, cam: &Cam, treats: &Treats, half: f32) {
-        for h in self.helpers.iter().filter(|h| h.seen(half)) {
-            h.show.draw(rig, cam);
+    pub fn draw(&self, rig: &mut Rig, cam: &Cam, treats: &Treats, duck: f32, hurry: f32) {
+        for k in self.helpers.iter().filter_map(|h| h.seen(duck, hurry)) {
+            k.draw(rig, cam);
         }
         for f in &self.food {
             let (k, on) = (smooth(0.0, 1.0, f.lies), lying(f.what));
             let turn = tumbling(f.turn).slerp(Quat::from_rotation_y(f.yaw) * Quat::from_affine3(&on), k);
-            draw(rig, cam, treats, f.what, f.at + Vec3::Y * (on.translation.y * SIZE - FLOOR) * k, turn, f.size, f.eaten);
+            draw(rig, cam, treats, f.what, f.at + Vec3::Y * (on.translation.y * SIZE - FLOOR) * k, turn, f.size * (1.0 - hurry), f.eaten);
         }
     }
 }

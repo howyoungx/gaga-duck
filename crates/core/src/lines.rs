@@ -575,10 +575,10 @@ pub fn lines(s: Say) -> &'static [Line] {
 
         // The more jumps, the better it and the rope know each other.
         Say::RopeReady => &[
-            ("点一下，我就跳一下。", ""),
+            ("我没说要跳，是脚说的。", ""),
             ("看我的，不许笑。", ""),
             ("脚准备好了，肚子还没。", ""),
-            ("你说跳，我就跳，小鸡管转。", ""),
+            ("你说跳我就跳，才怪。", ""),
             ("先说好，绳子有脾气。", ""),
             ("热身做过了，在心里。", ""),
         ],
@@ -649,7 +649,7 @@ pub fn lines(s: Say) -> &'static [Line] {
         // The catching game says these too: not a word of ropes.
         Say::RopeWait => &[
             ("我等你，不急。", ""),
-            ("我保持这个姿势，没问题。", ""),
+            ("这姿势我保持，没问题。", ""),
             ("数羽毛呢，才数到九。", ""),
             ("中场休息，水果自备。", ""),
             ("暂停。连我的肚子都停了。", ""),

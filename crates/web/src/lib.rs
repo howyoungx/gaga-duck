@@ -44,7 +44,7 @@ struct Shell {
     text: String,
     /// Address and length of the text, for the page to read.
     span: [u32; 2],
-    state: [f64; 16],
+    state: [f64; 17],
     aimed: [f32; 3],
     /// Where its face is (`face`).
     face: [f32; 4],
@@ -73,22 +73,22 @@ impl Shell {
             sheet: Sheet::default(),
             text: String::new(),
             span: [0; 2],
-            state: [0.0; 16],
+            state: [0.0; 17],
             aimed: [0.0; 3],
             face: [0.0; 4],
         }
     }
-    /// The games need a wide stage. While they are on, everything is no bigger than on a real desktop, and so small that all
-    /// of the stage is to be seen, on a phone or in a window that gets narrower meanwhile: the duck itself swells and shrinks
-    /// over there (see `Pet::unit`). Its bed has to fit, too, and so have the way to the reeds with its nest at the other end,
-    /// itself when it lies flat, what it is given to eat, the ducks it makes of snow, and the rope with which it skips by itself:
-    /// for that it stays where it stands.
+    /// In a game it stays as large as it is, and its friends and what they play with come to it. Only where there is no room for all
+    /// of them, on a phone or in a window that gets narrower meanwhile, everything is so small that they are all to be seen: the
+    /// duck itself swells and shrinks for that (see `Pet::unit`). Its bed has to fit, too, and so have the way to the reeds with
+    /// its nest at the other end, itself when it lies flat, what it is given to eat, the ducks it makes of snow, and the rope with
+    /// which it skips by itself: for that it stays where it stands.
     fn fit(&mut self) {
         let p = &mut self.pet;
         // Everything is as wide (or as high) as the screen that has room for just so many duck units.
         let holds = |units: f32, long: f32| long / (units * UNITS[p.settings.size.min(2) as usize]);
         let zoom = match (p.stage(), p.doing()) {
-            (Some(s), _) => self.zoom.min(1.0).min(holds(s.x, self.room.x)).min(holds(s.y, self.room.y)),
+            (Some(s), _) => self.zoom.min(holds(s.x, self.room.x)).min(holds(s.y, self.room.y)),
             (_, "sleep" | "wilt" | "leave" | "away" | "back") => self.zoom.min(holds(BED, self.room.x)),
             (_, "gloom" | "feed") => self.zoom.min(holds(LIES, self.room.x)),
             (_, "snow") => self.zoom.min(holds(SNOW, self.room.x)),
@@ -164,25 +164,10 @@ impl Shell {
         self.hides = if self.pet.doing() == "edge" { self.hides + dt } else { 0.0 };
         self.pet.asked &= self.hides < 4.0;
     }
-    /// The middle of the cross that ends a game, in the upper right corner of its cloth (`Hud::cross`). Each of the two games has
-    /// its own way to say how large its stage is.
-    fn cross(&self) -> Option<Vec2> {
-        if let Some(at) = self.pet.cross() {
-            return Some(at);
-        }
-        let size = self.pet.stage()?;
-        let at = if self.pet.doing() == "rope" {
-            let h = 0.5 * size.y - 0.14;
-            Vec2::new(1.45 * h - 0.32, 1.75 * h - 0.32)
-        } else {
-            Vec2::new(0.5 * size.x - 0.5, size.y - 0.95)
-        };
-        Some(self.pet.spot + self.pet.unit() * Vec2::new(at.x, -at.y))
-    }
-    /// Presses that cross, if a game is still to be stopped.
+    /// Presses the cross that ends a game, if one is still to be stopped.
     fn stop(&mut self, dt: f32) {
         self.stops = (self.stops - dt).max(0.0);
-        let Some(at) = self.cross().filter(|_| self.stops > 0.0) else { return };
+        let Some(at) = self.pet.cross().filter(|_| self.stops > 0.0) else { return };
         // (There is no hand there: it does not look that way afterwards.)
         for e in [Pointer::Down(at), Pointer::Up(at), Pointer::Move(Vec2::splat(-1e5))] {
             self.pet.pointer(e);
@@ -489,7 +474,8 @@ pub extern "C" fn pace() -> f32 {
 /// The address of: hour, minute (on its own clock), seconds that clock is ahead, is it bedtime, is it asleep, seconds
 /// until it is back (-1: it is here), mood, volume (0: mute), is it hidden, how it feels (0 worst, 4 best), pixels per
 /// duck unit, where it stands (x, y), do fingers hold it, does it play a game that needs a stage (not when it skips by itself),
-/// do they do something together.
+/// do they do something together, and are fingers that come down anywhere among all who play meant for the game now (else they may
+/// move the page).
 #[no_mangle]
 pub extern "C" fn state() -> *const f64 {
     with(|s| {
@@ -512,6 +498,7 @@ pub extern "C" fn state() -> *const f64 {
             is(s.held()),
             is(p.stage().is_some()),
             is(p.together().is_some()),
+            is(p.grips()),
         ];
         s.state.as_ptr()
     })
@@ -1080,10 +1067,10 @@ mod tests {
                         }
                         seen
                     });
-                    // (It may take a step more or less on its way from there.)
+                    // (It may take a step more or less on its way from there; and to the snacks it runs, ten pixels from one picture to the next.)
                     let off = plain.iter().zip(&finer).skip(when).take(4).map(|(a, b)| a.1.distance(b.1)).fold(0.0, f32::max);
                     let (then, now) = (plain[when + 149], finer[when + 149]);
-                    if off > 3.0 || then.0 != now.0 || then.1.distance(now.1) > 60.0 { bad.push(format!("{name} {with}, {wide} wide, after {when}: {off:.0} pixels off at once; then {now:?} and not {then:?}")) }
+                    if off > if name == "catch" { 10.0 } else { 3.0 } || then.0 != now.0 || then.1.distance(now.1) > 60.0 { bad.push(format!("{name} {with}, {wide} wide, after {when}: {off:.0} pixels off at once; then {now:?} and not {then:?}")) }
                 }
             }
         }
@@ -1632,37 +1619,43 @@ mod tests {
         }
     }
 
-    /// Everything is smaller in the games, and it is still on its way there when they begin: they measure the page with the
-    /// size it is going to have, or on a telephone the snacks would fall on half of it only.
+    /// Where there is not enough room for all of them everything is smaller in the games, and it is still on its way there when they
+    /// begin: they measure the page with the size it is going to have, or on a telephone the snacks would fall on half of it only.
+    /// Where there is room, it is as large as ever.
     #[test]
-    fn the_games_have_the_whole_page() {
+    fn the_games_take_up_the_room_they_need() {
         clock(1.8e9, 15, 0, 1, 15, 5);
         for (wide, high, zoom) in [(390.0, 772.0, 1.3), (768.0, 900.0, 1.3), (1280.0, 650.0, 1.3)] {
-            for (game, name, least) in [(id::CATCH, "catch", 0.93f32), (id::ROPE, "rope", 0.93)] {
+            for (game, name) in [(id::CATCH, "catch"), (id::ROPE, "rope")] {
                 start(3);
                 desktop(wide, high, 1.0, zoom);
                 begin(wide * 0.66, high);
                 let run = |ticks: u32| (0..ticks).for_each(|_| { tick(1.0 / 60.0); });
                 run(2 * 60);
+                let first = with(|s| s.pet.unit());
                 with(|s| s.pet.command(game));
                 run(8 * 60);
                 with(|s| {
                     assert_eq!(s.pet.doing(), name);
+                    let u = s.pet.unit();
                     let f = s.pet.frame();
                     let w = f.body.w;
                     let xs = f.body.px.iter().enumerate().filter(|(_, p)| p[3] > 200).map(|(i, _)| f.x + (i % w) as i32);
                     let (l, r) = xs.fold((i32::MAX, i32::MIN), |(l, r), x| (l.min(x), r.max(x + 1)));
                     assert!(l >= 0 && r <= wide as i32, "{name} from {l} to {r} on a page {wide} wide");
-                    // (On a wide one it is as big as it is on a desktop.)
-                    let full = wide.min(if game == id::CATCH { 6.3 * s.pet.unit() } else { 5.6 * s.pet.unit() });
-                    assert!((r - l) as f32 > least * full, "{name} from {l} to {r} on a page {wide} wide");
+                    // (From one chick to the other. They stand there with their wings out.)
+                    let full = (wide / u - 0.4).min(if game == id::CATCH { 6.3 } else { 3.9 });
+                    assert!((r - l) as f32 > 0.93 * full * u, "{name} from {l} to {r} on a page {wide} wide, {u} pixels for a unit");
+                    if game == id::ROPE && wide > 500.0 {
+                        assert_eq!(u, first, "on a page {wide} wide it changes its size to skip");
+                    }
                 });
             }
         }
     }
 
-    /// People scroll, make the window narrower or lower, or turn their telephone round while it plays: all of the stage stays
-    /// on the page, and does not run about there. When the game is over it goes to where it should be standing by now.
+    /// People scroll, make the window narrower or lower, or turn their telephone round while it plays: all of them stay
+    /// on the page, and do not run about there. When the game is over it goes to where it should be standing by now.
     #[test]
     fn a_stage_stays_on_the_page() {
         let run = |p: &mut Page, ticks: u32| (0..ticks).for_each(|_| p.tick());
@@ -1735,9 +1728,12 @@ mod tests {
             }));
             p
         }
-        /// In a game the ground is in the window, and nothing is bigger than on a real desktop.
+        /// In a game the ground is in the window. On a telephone that is held upright everything gets smaller for it, where there is
+        /// not much room below the words.
         fn tell(&self) {
-            let (h, zoom) = if self.plays { (self.deep.min(self.high), 1.0) } else { (self.deep, self.zoom) };
+            let h = if self.plays { self.deep.min(self.high) } else { self.deep };
+            let tall = if with(|s| s.pet.doing() == "catch") { 440.0 } else { 245.0 };
+            let zoom = if self.plays && self.wide < 900.0 && self.high > 540.0 { self.zoom.min((h - 200.0) / tall).max(0.27) } else { self.zoom };
             desktop(self.wide, h, 1.0, zoom);
         }
         /// The next picture. When a game has begun or is over the page makes room; and says so again as soon as the browser has
@@ -1755,17 +1751,25 @@ mod tests {
             (self.wide, self.high, self.deep, self.zoom) = (wide, high, deep, zoom);
             self.tell();
         }
-        /// They have had enough of the game, and press the cross in the corner of its cloth.
+        /// They have had enough of the game, and press the chip of wood with the cross. (It shows when a hand comes near.)
         fn close(&mut self) {
-            let (at, name) = with(|s| {
-                let name = s.pet.doing();
+            let at = with(|s| s.pet.cross()).expect("no game is on");
+            pointer(0, at.x, at.y);
+            (0..20).for_each(|_| self.tick());
+            let (at, name, dark) = with(|s| {
+                let (at, u, name) = (s.pet.cross().unwrap(), s.pet.unit(), s.pet.doing());
                 let f = s.pet.frame();
-                let w = f.body.w;
-                let seen = f.body.px.iter().enumerate().filter(|(_, p)| p[3] > 200).map(|(i, _)| (f.x + (i % w) as i32, f.y + (i / w) as i32));
-                let (r, t) = seen.fold((i32::MIN, i32::MAX), |(r, t), (x, y)| (r.max(x + 1), t.min(y)));
-                (Vec2::new(r as f32, t as f32), name)
+                // Its cross is burnt into the wood, dark brown.
+                let r = (0.07 * u) as i32;
+                let dark = (-r..=r).flat_map(|y| (-r..=r).map(move |x| (x, y))).filter(|(x, y)| {
+                    let (x, y) = (at.x as i32 + x - f.x, at.y as i32 + y - f.y);
+                    let p = f.body.px[y as usize * f.body.w + x as usize];
+                    p[3] > 240 && p[0] < 0x90 && p[2] < 0x50
+                });
+                let (dark, all) = (dark.count() as i32, (2 * r + 1) * (2 * r + 1));
+                (at, name, dark * 5 > all)
             });
-            let at = at + with(|s| s.pet.unit()) * if name == "catch" { Vec2::new(-0.42, 0.39) } else { Vec2::new(-0.40, 0.32) };
+            assert!(dark, "{name}: at {at} no cross is to be seen");
             assert_eq!((pointer(1, at.x, at.y), self.plays), (1, true), "{name}: there is no cross at {at}");
             pointer(2, at.x, at.y);
         }
@@ -1807,7 +1811,8 @@ mod tests {
         }
     }
 
-    /// In the games it has another size. It gets there like a balloon, picture by picture, and back again.
+    /// Where there is little room it has another size in the games. It gets there like a balloon, picture by picture, and back again.
+    /// Where there is enough it keeps the size it has: the desktop is its own, and its friends come to it.
     #[test]
     fn it_never_changes_its_size_at_once() {
         for (wide, high, deep, zoom) in [(1280.0, 860.0, 804.0, 1.44), (390.0, 844.0, 772.0, 1.3), (844.0, 390.0, 484.0, 0.8)] {
@@ -1823,26 +1828,26 @@ mod tests {
                 };
                 with(|s| s.pet.command(game));
                 run(&mut p, 5 * 60);
-                // (On a telephone on its side it is bigger there.)
                 let there = unit();
-                assert!(p.plays && (there - first).abs() > 0.04 * first, "{game} on {wide}: {first} and {there}");
+                let same = (there - first).abs() < 0.01 * first;
+                assert!(p.plays && if wide < 500.0 { there < 0.96 * first } else { same || game == id::CATCH && wide < 1000.0 }, "{game} on {wide}: {first} and {there}");
                 p.close();
                 run(&mut p, 12 * 60);
                 assert!(!p.plays && (unit() - first).abs() < 1.0, "{game} on {wide}: it was {first}, and is {}", unit());
-                assert!(most < 0.25 * (there - first).abs(), "{game} on {wide}: between {first} and {there} it jumps by {most}");
+                assert!(same || most < 0.25 * (there - first).abs(), "{game} on {wide}: between {first} and {there} it jumps by {most}");
             }
         }
     }
 
-    /// A meal ends a game at once, and what stood there is still on its way out when it swells again: the cloth does not swell
-    /// with it, or on a telephone it would lie over the buttons for a moment.
+    /// A meal ends a game at once, and what stood there is still on its way out when it swells again: nobody of them swells
+    /// with it, or on a telephone they would stand over the buttons for a moment.
     #[test]
     fn a_stage_does_not_swell_on_its_way_out() {
-        for (wide, high, deep, zoom) in [(390.0, 844.0, 772.0, 1.3), (1280.0, 860.0, 804.0, 1.44)] {
+        for (wide, high, deep, zoom) in [(390.0, 844.0, 772.0, 1.3), (360.0, 740.0, 668.0, 1.2)] {
             for game in [id::ROPE, id::CATCH] {
                 let mut p = Page::open(wide, high, deep, zoom);
                 with(|s| s.pet.command(game));
-                (0..5 * 60).for_each(|_| p.tick());
+                (0..4 * 60).for_each(|_| p.tick());
                 let size = || with(|s| {
                     let f = s.pet.frame();
                     let w = f.body.w;
@@ -1850,15 +1855,20 @@ mod tests {
                     let (l, r, t, b) = seen.fold((9999, -9999, 9999, -9999), |(l, r, t, b), (x, y)| (l.min(x), r.max(x + 1), t.min(y), b.max(y + 1)));
                     (r - l, b - t, s.pet.unit())
                 });
-                let was = size();
+                // (They hop, and look about: as large as they get within a second.)
+                let was = (0..60).fold((0, 0, 0.0), |(w, h, _), _| {
+                    p.tick();
+                    let now = size();
+                    (now.0.max(w), now.1.max(h), now.2)
+                });
                 with(|s| s.pet.command(id::EAT));
                 for i in 0..60 {
                     p.tick();
                     let (w, h, unit) = size();
                     // (Wider or higher than that is no duck with a cob of corn in the air.)
                     let stage = w as f32 > 3.2 * unit || h as f32 > 4.6 * unit;
-                    // (Chicks run off to both sides.)
-                    assert!(!stage || (w as f32) < 1.25 * was.0 as f32 && (h as f32) < 1.06 * was.1 as f32, "{game} on {wide}, picture {i}: {w} by {h}, and it was {was:?}");
+                    // (Chicks run off, and what it is to eat comes from the side.)
+                    assert!(!stage || (w as f32) < 1.25 * was.0 as f32 && (h as f32) < 1.25 * was.1 as f32, "{game} on {wide}, picture {i}: {w} by {h}, and it was {was:?}");
                 }
                 with(|s| assert!(s.pet.unit() > 1.2 * was.2, "{game} on {wide}: it does not grow again"));
             }
@@ -1907,7 +1917,7 @@ mod tests {
                 while secs < 1.0 || with(|s| s.pet.doing()) == "rope" {
                     (0..3).for_each(|_| p.tick());
                     secs += 0.05;
-                    let (unit, [.., plays, _]) = (with(|s| s.pet.unit()), unsafe { *state().cast::<[f64; 16]>() });
+                    let (unit, [.., plays, _, _]) = (with(|s| s.pet.unit()), unsafe { *state().cast::<[f64; 17]>() });
                     assert!(plays == 0.0 && unit <= first && secs < 20.0, "{what} on {wide}, after {secs} s: a game: {plays}, {unit} instead of {first}");
                     // (While it still shrinks nothing of the rope is to be seen.)
                     let off = missing(wide, high);

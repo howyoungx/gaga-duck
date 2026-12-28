@@ -2916,12 +2916,16 @@ def back(f, box, secs, every):
     return Film(box, secs, (), every, there)
 
 
+# Its picture is wider than this, in duck units, only as long as others play with it (standing 3.5, skipping 4.7).
+WIDE = 4.2
+
+
 def home(f, words):
-    """After a game: its cloth, and its window with it, is gone, and it stands where it stood before."""
+    """After a game: the chicks, and the wide picture with them, are gone, and it stands where it stood before."""
     aside()
-    small_ = until(lambda: duck.at().w < 6 * f.u, 16, 0.1)
+    small_ = until(lambda: duck.at().w < WIDE * f.u, 16, 0.1)
     g = duck.look(8)
-    book.check(bool(small_) and near(f, g, 0.3), f"{words}，它回到原处站好" if small_ else "16 秒了，台子还没有收走")
+    book.check(bool(small_) and near(f, g, 0.3), f"{words}，它回到原处站好" if small_ else "16 秒了，这一局还没有收场")
 
 
 @step("rope", "跳绳：跟着绳子按八下", 40, when="play")
@@ -2960,7 +2964,7 @@ def sass():
         choose("一起玩", "跳绳")
         t = now()
         move(*f.spot(0, 0.6))
-        there = when(lambda: duck.at().w > 4.2 * f.u, 9)
+        there = when(lambda: duck.at().w > WIDE * f.u, 9)
         Film(around(f, 3.3, 3.3, 3.8, 0.8), 5.0, [(0.7, down), (0.76, up)] if impatient else (), every=0.1).strip(name, words, 18, scale=0.4)
         return (there() or t + 9) - t
 
@@ -2975,13 +2979,13 @@ def sass():
     home(duck.look(8), "玩到一半关掉再开")
 
 
-@step("catch", "接零食：举着碗来回跑，再点叉收场", 50, when="play")
+@step("catch", "接零食：来回跑着接，再点叉收场", 50, when="play")
 def snacks():
     call()
     f, meter = duck.look(), Meter()
     open_menu()
     choose("一起玩", "接零食")
-    # Its cloth is as large as it always is. Told by how the duck stands just now, the cross would be missed at times.
+    # The game is as large as it always is. Told by how the duck stands just now, the cross would be missed at times.
     unit = zoom()
 
     def on(dx, dy):
@@ -2992,14 +2996,15 @@ def snacks():
     for i in range(11):
         acts += way(t, 1.7, ends[i % 2], ends[1 - i % 2])
         t += 1.75
-    cross = on(3.8, 3.5)
+    # (Over the head of the chick on the right.)
+    cross = on(4.0, 2.24)
     acts += [*way(t, 0.3, ends[1], cross), (t + 0.45, down), (t + 0.52, up)]
     move(*ends[0])
     film = Film(around(f, 4.4, 4.4, 4.2, 0.8), t + 3, acts, 0.3)
-    film.strip("catch", f"接零食：左右各跑几趟，{t + 0.45:.0f} 秒时点右上角的叉", 24, scale=0.3)
+    film.strip("catch", f"接零食：左右各跑几趟，{t + 0.45:.0f} 秒时点右边小鸡头顶上的叉", 24, scale=0.3)
     best = until(lambda: float(saved().get("catch", 0)), 10, 0.2) or 0
     book.check(best >= 1, f"来回接了 {t - 2:.0f} 秒，点叉收场，存档里的成绩是接到 {best:.0f} 个（要至少 1 个）")
-    home(f, "台子收走了")
+    home(f, "收了场")
     meter.say("接零食的时候", 30)
 
 
@@ -3011,14 +3016,14 @@ def leaves():
     choose("一起玩", "接零食")
     move(*f.spot(0, 1.4))
     time.sleep(4)
-    if duck.at().w < 6 * f.u:
-        raise RuntimeError("四秒了，台子还没有搭好")
+    if duck.at().w < WIDE * f.u:
+        raise RuntimeError("四秒了，还没有开场")
     aside()
     left_ = now()
-    film = Film(around(f, 4.4, 4.4, 4.2, 0.8), 22, (), 0.25, lambda px, box: duck.at().w < 6 * f.u)
+    film = Film(around(f, 4.4, 4.4, 4.2, 0.8), 22, (), 0.25, lambda px, box: duck.at().w < WIDE * f.u)
     took = now() - left_
-    film.strip("leaves", "接零食玩到一半，鼠标移到台子外面不动：它停下来等，过一会儿自己收摊", 24, scale=0.3)
-    book.check(7 < took < 16, f"鼠标移开以后，过了 {took:.0f} 秒台子收走（该在十一秒上下）")
+    film.strip("leaves", "接零食玩到一半，鼠标移到远处不动：它停下来等，过一会儿自己收摊", 24, scale=0.3)
+    book.check(7 < took < 16, f"鼠标移开以后，过了 {took:.0f} 秒收了场（该在十一秒上下）")
     home(f, "没人玩了")
 
 

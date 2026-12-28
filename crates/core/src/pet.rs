@@ -119,7 +119,7 @@ impl Default for Settings {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Means {
     /// A mouse, and a keyboard that belongs to whatever they work with: a game gets the space bar only when they have pressed
-    /// the key that is drawn on its stage.
+    /// the key that is drawn below it.
     #[default]
     Desk,
     /// The same on a web page: there a game may have the space bar whenever it is of use (see `Pet::space`).
@@ -654,7 +654,11 @@ impl Pet {
     pub fn stage(&self) -> Option<Vec2> {
         self.act.stage()
     }
-    /// What is written on its stage: on the ground, below the key for the space bar, beside the count. For tests and
+    /// Fingers that come down among all who play are meant for the game now (see `Act::grips`).
+    pub fn grips(&self) -> bool {
+        self.act.grips()
+    }
+    /// What a game writes on the desktop: on the ground, below the key for the space bar, beside the count. For tests and
     /// demonstrations.
     pub fn written(&self) -> [&str; 3] {
         self.act.written()
@@ -1177,7 +1181,8 @@ impl Pet {
         let shadow = if kept { [0; 4] } else { self.air.drawn().part };
         self.air.forget();
         self.sky.floor(&mut self.air, &self.body, &cam);
-        self.act.ground(&mut self.air, &self.body, &cam);
+        // (What was cut short has things on the ground until they are put away.)
+        acts().for_each(|a| a.ground(&mut self.air, &self.body, &cam));
         acts().for_each(|a| a.air(&mut self.air, &cam));
         self.sky.air(&mut self.air, &self.body, &cam);
         self.fx.beside(&mut self.air, &self.body, &self.rig, &self.pose, &self.soft, &cam);

@@ -689,6 +689,14 @@ def shot(page, name):
         page.screenshot(path=f'{SHOTS}/{name}.png')
 
 
+# Which of these boxes something of its picture lies in. Those who play have no card behind them any more: beside a line of words
+# there may well be a chick or the cross, as long as nothing is on the words.
+OVER = '''boxes => {
+  const c = document.querySelector('canvas.duck'), at = c.getBoundingClientRect(), k = c.width / at.width, draw = c.getContext('2d')
+  return boxes.filter(([l, t, r, b]) => draw.getImageData((l - at.left) * k, (t - at.top) * k, (r - l) * k, (b - t) * k).data.some((v, i) => i % 4 === 3 && v > 60))
+}'''
+
+
 def games(b, url):
     """On a telephone a game stands on the buttons, whichever way it was begun, and on nothing that is to be read or pressed."""
     for w, h in ((390, 844), (360, 740), (393, 659), (375, 667), (375, 629), (360, 640), (320, 568)):
@@ -705,8 +713,7 @@ def games(b, url):
                 s = page.evaluate(BOXES)
                 shot(page, f'games-{w}x{h}-{game}-{way}')
                 low[way] = [s['ledge'], page.evaluate('Math.round(scrollY)')]
-                l, t, r, foot = s['duck']
-                over = [o for o in s['words'][-3:] if o[0] < r and o[2] > l and o[1] < foot and o[3] > t]
+                over = page.evaluate(OVER, s['words'][-3:])
                 check(f'{w} by {h}, {game} from the {way}: it leaves the download and the words under it alone', not over, f'{s["duck"]} {over}')
                 check(f'{w} by {h}, {game} from the {way}: no complaints', not page.complaints, ' '.join(page.complaints[:3]))
                 page.context.close()
@@ -740,11 +747,13 @@ def small(b, url):
         page.click('.chips [data-do="9"]')
         page.wait_for_function('gaga.state.plays', timeout=20000)
         page.wait_for_timeout(2500)
-        s = page.evaluate(BOXES)
+        fine = 'getComputedStyle(document.querySelector(".hello .fine")).visibility'
+        during = page.evaluate(fine)
         shot(page, f'small-{w}x{h}-catch')
-        (l, t, r, foot), line = s['duck'], s['words'][-1]
-        bar = page.evaluate('document.querySelector(".bar").getBoundingClientRect().top')
-        check(f'{w} by {h}, the snacks: their stage leaves the line about the download alone', (line[2] <= l or line[3] <= t) and line[3] <= bar, f'{line} {s["duck"]}')
+        page.keyboard.press('Escape')
+        page.wait_for_function('!gaga.state.plays', timeout=20000)
+        page.wait_for_timeout(500)
+        check(f'{w} by {h}, the snacks: the line about the download makes room, and is back afterwards', (during, page.evaluate(fine)) == ('hidden', 'visible'), during)
         page.context.close()
     for w, h in ((1280, 625), (1280, 720), (1366, 600), (1366, 650), (1440, 650), (1535, 640)):
         page = ready(b, url, 1, dict(viewport=dict(width=w, height=h)))[0]

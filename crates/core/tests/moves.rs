@@ -133,6 +133,13 @@ fn its_feet_stay_under_it_when_it_goes_up_or_down() {
         }
         for (game, name) in [(id::ROPE, "rope"), (id::CATCH, "catch")] {
             low(&mut l, at(0, 15, 0), [1200.0, 1900.0, 20.0][size as usize], size);
+            if game == id::ROPE {
+                // (For this one it goes down from the top of the screen: at the bottom it has all the room it needs.)
+                l.p.spot.y = 0.0;
+                l.p.come_home();
+                l.p.home = l.p.spot;
+                l.go(1.0);
+            }
             l.p.command(game);
             look(&mut l, 2.5, &format!("{name}, size {size}"));
         }
@@ -341,7 +348,8 @@ fn it_makes_room_for_a_scene_and_goes_home_again() {
     }
 }
 
-/// The cloth of a game needs more room below than the duck does, and at the top of a screen more above it: there it goes up or
+/// Skipping goes on right where it stands: its friends stand on the same line as it does, and there is nothing around them. The
+/// other game needs more room below than the duck does, and at the top of a screen both of them more above it: there it goes up or
 /// down for that. If something cuts in then, it comes home again by itself; on a page, too, which shows it larger than its games.
 #[test]
 fn it_comes_home_from_a_game_that_was_cut_short() {
@@ -368,7 +376,8 @@ fn it_comes_home_from_a_game_that_was_cut_short() {
                 l.p.command(game);
                 live(&mut l, 4, larger);
                 let off = (l.p.spot - home) / l.p.unit();
-                assert!(off.y.abs() > 0.3, "size {size}, {larger}: game {game} is played {off} from its home");
+                let stays = game == id::ROPE && y > 0.0;
+                assert!(if stays { off == Vec2::ZERO } else { off.y.abs() > 0.3 }, "size {size}, {larger}: game {game} is played {off} from its home");
                 for id in cut {
                     l.forget();
                     l.p.command(*id);

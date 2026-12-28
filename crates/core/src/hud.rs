@@ -1,858 +1,1345 @@
-//! What the games show flat on their stage: a card to play on, the count, the best so far, a small cross to stop, a key
-//! for people who would rather press the space bar, and at the end a board with the result.
+//! What the games show besides the duck and its friends. There is no stage behind it, only people's own desktop: so every
+//! word brings its own ground along, a thick pale rim or a piece of wood or paper, and is small enough to be somebody's
+//! prop. The count jumps out of its head. What to do is on a small sign that somebody holds, the result on a board that is
+//! held up when all is over. A round chip of wood ends the game, and a wooden key is for people who would rather press the
+//! space bar: both keep out of sight until a hand comes near, and then they are there, solid, not a pale shadow of
+//! themselves.
 //!
-//! None of this ever makes way for anything: the bubble keeps clear of it, and hearts of the bubble (see bubble.rs).
+//! None of this ever makes way for anything: the bubble keeps clear of it, and hearts of the bubble (see bubble.rs). And of
+//! all that can be read there is only a little at a time: the old count is gone before the next one comes, the count before
+//! the board, and at the board the key.
 use crate::bubble::{keep_clear, reserve, Rect};
-use crate::canvas::{capsule, circle, heart, ink, round_box, tone, Canvas, Coat, SHADE};
-use crate::fx::{Bit, Fx};
-use crate::paper::{carve, nail, plank};
+use crate::canvas::{capsule, circle, ink, put, round_box, Canvas, Coat};
+use crate::paper::{carve, kept, nail, plank};
 use crate::rig::Cam;
 use crate::text;
-use crate::util::{back_out, lerp, smooth, Rng};
+use crate::util::{back_out, smooth};
 use glam::{Mat2, Vec2, Vec4};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 /// Places are on the stage: duck units from the spot under the duck's feet, y up.
 #[derive(Clone, Debug)]
 pub struct Hud {
-    /// Middle and half size of the card, with the shade around it.
+    /// Middle and half size of the place that all of them take up. The chip is in its upper right corner.
     pub mid: Vec2,
     pub half: Vec2,
-    /// 0 to 1: how much of it is there, and how far it is unrolled (see `spread`).
+    /// Up to here the picture reaches: the count jumps no higher.
+    pub top: f32,
+    /// 0 to 1: how much of all this is there.
     pub shown: f32,
-    pub open: f32,
-    /// A picnic cloth, with checks and stitches. Else the sky is clear.
-    pub checks: bool,
     pub count: u32,
-    /// How clearly the count is seen: 0 when something else is in its place.
-    pub tally: f32,
-    /// Shown under the count; 0: no best yet.
+    /// The best so far, for the board. 0: none yet.
     pub best: u32,
-    /// A word beside the count, like "还差 3".
+    /// A word on a slip of paper beside the count, like "还差 3".
     pub note: String,
-    /// What has nothing to do with the game takes its place for a while (see `tell`): that, and for so many seconds more.
-    news: (String, f32),
-    /// The game is about to call three, two, one, or does so already (see `shout`): large, and right where a long word beside the
-    /// count would end. Then the news stands on the ground, where nothing else is meanwhile; and there it stays.
-    pub calls: bool,
-    low: bool,
-    /// The count is golden: a record. Paper snips fly when this becomes true.
+    /// The count is golden: a record.
     pub gold: bool,
-    /// A key beside the cross, for those who want to play with the space bar; true: it has been pressed, and the keyboard is
-    /// ours. None: no key. It fades in and out by itself.
+    /// How near the record is (see `nears`): the count is red then, and the nearer, the less can it keep still.
+    pub close: f32,
+    /// So many good ones in a row, 0 to 1: the count gets larger, warmer, and jumps higher.
+    pub vigor: f32,
+    /// The top of its head, out of which the count jumps, and where it hangs then: over it, or beside it when something else
+    /// is about to land there.
+    pub head: Vec2,
+    pub rest: Vec2,
+    /// How high the top of its head was in the step before.
+    was: f32,
+    /// A key beside the chip, for those who want to play with the space bar; true: it has been pressed, and the keyboard is
+    /// ours. None: nobody needs it now.
     pub keys: Option<bool>,
-    /// A finger may miss the cross by so much (duck units; see `touch`).
-    finger: f32,
-    /// What stands below it for a while: at first, and when it has been pressed.
-    pub about: [&'static str; 2],
-    /// A line on the ground, in the middle of the lower edge: what to do next. It fades in and out by itself, too.
+    /// What to do next: on the sign, or, as soon as that is there, on the board. It comes and goes by itself, too.
     pub hint: Option<&'static str>,
-    /// The result on a board that comes down from above: "23 个！", and what it says to that. The count in the corner makes
-    /// way for it, and the best so far moves up there. When it has been read, `lift` it.
+    /// Something that has nothing to do with the game: it is on the sign for so long, and what to do next has to wait.
+    news: (String, f32),
+    /// The result on a board: "23 个！", and what it says to that. The count makes way for it.
     pub board: Option<(String, String)>,
-    /// That board on its way up again: what stands on it, is that golden, and how far it is.
-    lifts: Option<(String, String, bool, Lift)>,
-    /// A game has hung a board of its own there. The count stays in the corner; but the word beside it goes if its end would be
-    /// behind that board.
-    pub hangs: bool,
-    /// Seconds since the count changed, since the note did, and since the board came; how much of the board is there, and how far
-    /// the word has gone for that of a game.
-    pop: f32,
+    /// Where the hand of whoever plays is, if there is one that hovers. `fingers`: there is none, but fingers; then the chip is
+    /// always there. `closed`: nothing is left to be pressed.
+    pub hand: Option<Vec2>,
+    pub fingers: bool,
+    pub closed: bool,
+    /// A finger may miss the chip by so much (duck units), letters are no smaller than this (pixels; see `touch`), and so large
+    /// is the key then (half of it, duck units).
+    finger: f32,
+    least: f32,
+    cap: Vec2,
+    ball: Ball,
+    /// Where the count was seen last.
+    seen: Cell<Vec2>,
+    /// What stood there before, on its way out: it is pressed flat, and gone when the next one comes.
+    out: Option<(String, Dress, Ball)>,
+    /// A word that stands where the count is, and for how long: three, two, one.
+    call: Option<(&'static str, f32)>,
+    /// Seconds since a count with a nought at its end has come, and since somebody has tripped.
+    tens: f32,
+    shock: f32,
+    chip: Pop,
     said: (String, f32),
-    hung: f32,
-    told: f32,
-    gone: f32,
     key: Key,
     line: Line,
-    party: Fx,
-    was_gold: bool,
-    /// The card, painted once for its size, and the board.
-    card: RefCell<Option<(Look, Canvas)>>,
-    sign: Sign,
+    held: Held,
 }
 
-/// What the picture of the card depends on: its size in pixels, pixels per duck unit, whether its rim is golden, and
-/// whether it has checks.
-type Look = (usize, usize, f32, bool, bool);
+/// Something that pops up: how much of it there is, and how fast that changes. It goes a little too far, and comes back.
+#[derive(Clone, Copy, Debug, Default)]
+struct Pop {
+    x: f32,
+    v: f32,
+}
 
-/// How the key is doing. What it was stays for a moment, while it fades out.
+/// The board as it is, and while it goes: what is written on it (how many, the best so far, what it says to that), how much of it
+/// is there; what to do next, on the strip that is stuck to its lower edge, and since when it is there; and the ceiling over it,
+/// which stays the same until it is gone.
+#[derive(Clone, Debug, Default)]
+struct Held {
+    says: (String, String),
+    best: String,
+    gold: bool,
+    there: f32,
+    again: &'static str,
+    since: f32,
+    top: f32,
+}
+
+/// The count hangs on a spring: where it is, how fast it goes there; how far it leans, and how fast that changes; and since when
+/// it is there (below zero: it is still to come).
+#[derive(Clone, Copy, Debug, Default)]
+struct Ball {
+    at: Vec2,
+    v: Vec2,
+    lean: f32,
+    spin: f32,
+    t: f32,
+}
+
+/// The count as it is drawn: the words, their middle and half size (duck units), and how they are stretched and turned.
+struct Stand {
+    words: String,
+    at: Vec2,
+    half: Vec2,
+    by: Mat2,
+}
+
+/// How the count looks.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Dress {
+    Plain,
+    Warm,
+    Close,
+    Gold,
+    /// Three, two, one.
+    Call,
+}
+
+/// How the key is doing.
 #[derive(Clone, Copy, Debug)]
 struct Key {
-    /// 0 to 1: how much of it is there, and of the words below it.
-    there: f32,
-    told: f32,
-    words: &'static str,
+    pop: Pop,
     /// It is golden: it works.
     on: bool,
-    /// Seconds since it came, since it went down, and since it began to work or stopped.
-    t: f32,
+    /// Seconds since it went down.
     hit: f32,
-    turned: f32,
 }
 
-/// How the line on the ground is doing: what it says, how much of it is there, and seconds since it came and since it was to
-/// hop.
+/// How the sign is doing: what it says, how much of it is there, and seconds since it was to hop.
 #[derive(Clone, Debug, Default)]
 struct Line {
     words: String,
     there: f32,
-    t: f32,
     hop: f32,
-    /// It is the news, and does not wink.
-    still: bool,
+}
+
+/// How the board is held up: where the middle of its lower edge is, how far it leans, how large it is (0: put away), and the hands
+/// that have its two sticks. None: it is on one stick, and that ends behind the duck.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Raised {
+    pub at: Vec2,
+    pub lean: f32,
+    pub size: f32,
+    pub hands: Option<[Vec2; 2]>,
 }
 
 const BROWN: u32 = 0x5B3A1E;
+const RED: u32 = 0xB33A22;
 const GOLD: u32 = 0xFFC83D;
-/// The rim of golden and of white letters.
+/// The rim of golden letters.
 const BARK: u32 = 0x6B3A10;
-const CORAL: u32 = 0xF0643C;
-/// The card is a sticker that lies on the desktop: round corners, a cream rim, and a faint shade around it, so that one
-/// sees on a white desktop, too, where it ends. Nothing shows through it, or it would look grey in the dark.
-const ROUND: f32 = 0.62;
-const RIM: f32 = 0.075;
-const HEM: f32 = 0.08;
-/// The checks of the picnic cloth: where no stripe runs, where one does, where two cross; on the ground, and under the
-/// sky. All of them are deeper than the white of the duck, or it would get lost on them.
-const GROUND: [u32; 3] = [0xFFEBD2, 0xFEE2C3, 0xFBD7B1];
-const SKY: [u32; 3] = [0xCDE9F8, 0xBCE1F6, 0xA6D6F2];
-/// How wide a stripe is.
-const STRIPE: f32 = 0.30;
-/// How far inside of its edge the seam runs. Below in the middle, where games write what to do next, it stops on both
-/// sides so far from the middle, with a small heart: times the size of those letters, which nine of them leave free.
-const SEAM: f32 = 0.135;
-const GAP: f32 = 5.6;
-/// What the key says; from when to when it is told at first what it is for, and for how long what it does (seconds).
-const SPACE: &str = "空格";
-const TOLD: [f32; 2] = [0.45, 7.0];
-const WORKS: f32 = 5.0;
-/// So long stands what has nothing to do with the game.
-const NEWS: f32 = 2.6;
-/// So far to each side of the middle of the upper edge a board may go; and so far above that edge its strings may begin.
-const BOARD: f32 = 1.12;
-const STRINGS: f32 = 0.20;
-/// Half the size of the key, and of the cross.
-const KEY: Vec2 = Vec2::new(0.285, 0.155);
-const CROSS: f32 = 0.145;
-/// So near the cross is as good as on it. And by so much a finger may miss it, times the scale of the smallest letters on a
+/// The pale rim of the count, and the thin warm line around that: on a white desktop one sees by it that this is a thing.
+const CREAM: u32 = 0xFFF9EC;
+const SEAM: u32 = 0xB98550;
+/// The sign reaches no further out than this beyond its stick: if it has to be wider, then towards the duck.
+const OUTER: f32 = 0.16;
+/// How large the count is, how much larger after many good ones, and with a nought at its end, for one beat.
+const SIZE: f32 = 0.60;
+const MORE: f32 = 0.30;
+const TENS: f32 = 0.30;
+/// How large small letters are: on the sign, the key, the slip beside the count; on the board. (Duck units.) And never smaller
+/// than this, times the scale of the smallest letters on a page: 13 of its pixels.
+const SMALL: f32 = 0.185;
+const LEAST: f32 = 15.0;
+/// What the key says.
+const SPACE: &str = "用空格跳";
+/// So long an answer to something else stays on the sign.
+const NEWS: f32 = 3.0;
+/// Half the size of the chip. A finger needs more: then it is as wide as that may miss it.
+const CROSS: f32 = 0.165;
+/// So near the chip is as good as on it. And by so much a finger may miss it, times the scale of the smallest letters on a
 /// page: 20 of its pixels.
 const NEAR: f32 = 0.27;
 const FINGER: f32 = 24.0;
-/// So high above the lower edge stands the line on the ground, and so high it hops.
-const LOW: f32 = 0.25;
-const HOP: f32 = 0.10;
+/// Where a finger is as large as that, it is a small telephone.
+const TINY: f32 = 0.30;
+/// A hand anywhere around the game brings chip and key out; one so near makes the chip as large as it gets.
+const BESIDE: f32 = 0.75;
+const AROUND: f32 = 0.80;
+/// So long the board needs to come down again.
+const DOWN: f32 = 0.16;
+/// So much of the board, below all that is written there, is for the strip with what to do next (of its small letters); and so
+/// far that sticks out at its side (duck units).
+const STRIP: f32 = 0.97;
+const OUT: f32 = 0.42;
 
 impl Hud {
     pub fn new(mid: Vec2, half: Vec2, best: u32) -> Self {
         Hud {
-            mid, half, shown: 0.0, open: 1.0, checks: false, count: 0, tally: 1.0, best, note: String::new(), news: (String::new(), 0.0), calls: false, low: false, gold: false,
-            keys: None, finger: 0.0, about: [""; 2], hint: None, board: None, lifts: None, hangs: false, pop: 9.0, said: (String::new(), 9.0), hung: 0.0, told: 0.0, gone: 0.0,
-            key: Key { there: 0.0, told: 0.0, words: "", on: false, t: 0.0, hit: 9.0, turned: 9.0 },
-            line: Line::default(), party: Fx::default(), was_gold: false,
-            card: RefCell::new(None), sign: Sign::default(),
+            mid, half, top: mid.y + half.y + 1.10, shown: 0.0, count: 0, best, note: String::new(), gold: false, close: 0.0, vigor: 0.0, head: Vec2::new(0.0, 2.0), rest: Vec2::new(0.0, 2.7), was: 2.0,
+            keys: None, hint: None, news: (String::new(), 0.0), board: None, hand: None, fingers: false, closed: false, finger: 0.0, least: 0.0, cap: cap(100.0, 0.0), ball: Ball::default(),
+            seen: Cell::new(Vec2::new(0.0, 2.7)), out: None, call: None, tens: 9.0, shock: 9.0, chip: Pop::default(), said: (String::new(), 9.0), key: Key { pop: Pop::default(), on: false, hit: 9.0 },
+            line: Line::default(), held: Held::default(),
         }
     }
-    /// The count changes, and jumps up for joy.
+    /// The next one: the last one goes flat, and this one jumps out of its head. 0: the last one only goes.
     pub fn count(&mut self, n: u32) {
+        self.leaves();
         self.count = n;
-        self.pop = 0.0;
+        self.tens = if n > 0 && n % 10 == 0 { 0.0 } else { 9.0 };
+        let side = if n % 2 == 0 { 1.0 } else { -1.0 };
+        self.jumps(5.0 + 3.0 * self.vigor, 0.16 * side);
     }
-    /// Writes a few words beside the count that have nothing to do with the game. False: there is no count that they could stand
-    /// beside.
-    pub fn tell(&mut self, words: &str) -> bool {
-        let seen = self.laid() >= 1.0 && self.tally > 0.5 && self.board.is_none();
-        if seen {
-            self.news = (words.to_string(), NEWS);
+    /// How far from the record it is: `n` now, and `best` before this round (fewer than `least` were none). As many as that is as
+    /// near as it gets: with the next one the record is broken, and the count is golden.
+    pub fn nears(&mut self, n: u32, best: u32, least: u32) {
+        self.gold = best >= least && n > best;
+        self.close = if best >= least && (1..=best).contains(&n) && best - n <= 3 { 1.0 - 0.22 * (best - n) as f32 } else { 0.0 };
+    }
+    /// The duck has come down, so hard (0 to 1): the count comes down with it, and bounces.
+    pub fn land(&mut self, hard: f32) {
+        self.ball.v.y -= (2.2 + 1.8 * self.vigor) * hard;
+        self.ball.spin += 1.6 * (0.4 + self.vigor) * if self.count % 2 == 0 { 1.0 } else { -1.0 };
+    }
+    /// Somebody has tripped: that goes right through the count.
+    pub fn trip(&mut self) {
+        self.shock = 0.0;
+        self.ball.spin += if self.count % 2 == 0 { 6.0 } else { -6.0 };
+    }
+    /// Three, two, one: each of them jumps out of its head like the count, for so many seconds.
+    pub fn call(&mut self, word: &'static str, secs: f32) {
+        self.leaves();
+        self.call = Some((word, secs));
+        self.jumps(6.0, 0.0);
+    }
+    /// What stands there now makes room for what comes.
+    fn leaves(&mut self) {
+        let words = match self.call {
+            _ if self.ball.t <= 0.0 => return,
+            Some((word, _)) => word.to_string(),
+            None if self.count > 0 => self.count.to_string(),
+            None => return,
+        };
+        self.out = Some((words, self.dress(), Ball { at: self.seen.get(), t: 0.0, ..self.ball }));
+    }
+    /// It comes out of its head, so fast, as soon as nothing stands there any more.
+    fn jumps(&mut self, fast: f32, lean: f32) {
+        self.ball = Ball { at: self.head - Vec2::Y * DEEP, v: Vec2::Y * fast, lean, spin: 0.0, t: if self.out.is_some() { -AWAY } else { 0.0 } };
+    }
+    fn dress(&self) -> Dress {
+        match () {
+            _ if self.call.is_some() => Dress::Call,
+            _ if self.gold => Dress::Gold,
+            _ if self.close > 0.0 || self.tens < 0.36 => Dress::Close,
+            _ if self.vigor >= 0.4 => Dress::Warm,
+            _ => Dress::Plain,
         }
-        seen
-    }
-    /// The news stands beside the count, where the note is else.
-    fn beside(&self) -> bool {
-        self.news.1 > 0.0 && !self.low
-    }
-    /// The word beside the count.
-    fn word(&self) -> &str {
-        if self.beside() { &self.news.0 } else { &self.note }
     }
     /// The space bar went down: so does the key.
     pub fn tap(&mut self) {
         self.key.hit = 0.0;
     }
-    /// The board has been read: up it goes. `hurry`: the card is just being rolled up, too.
-    pub fn lift(&mut self, hurry: bool) {
-        if let Some((big, line)) = self.board.take() {
-            self.lifts = Some((big, line, self.gold, Lift::new(hurry)));
-        }
-    }
-    /// The line on the ground hops once, gently: somebody may not have seen it.
+    /// The sign hops once, gently: somebody may not have seen it.
     pub fn nudge(&mut self) {
         self.line.hop = 0.0;
     }
-    /// What stands on the card just now: on the ground, below the key, beside the count.
-    pub fn written(&self) -> [&str; 3] {
-        fn seen(words: &str, there: f32) -> &str {
-            if there > 0.0 { words } else { "" }
+    /// Writes a few words on the sign that have nothing to do with the game. False: nobody is there to hold it up.
+    pub fn tell(&mut self, words: &str) -> bool {
+        let free = self.shown >= 1.0 && !self.closed && self.board.is_none() && self.held.there <= 0.0;
+        if free {
+            self.news = (words.to_string(), NEWS);
         }
-        [seen(&self.line.words, self.line.there), seen(self.key.words, self.key.told), self.word()]
+        free
+    }
+    /// Is there a board, or what is left of it on its way down?
+    pub fn boards(&self) -> bool {
+        self.held.there > 0.0
+    }
+    /// How much of the sign there is: somebody has to hold it up.
+    pub fn signs(&self) -> f32 {
+        self.line.there
+    }
+    /// What is written there just now: what to do; what is on the key, as long as that is to be seen; and beside the count, or on
+    /// the sign, but not of the game.
+    pub fn written(&self) -> [&str; 3] {
+        let (sign, news) = (if self.line.there > 0.0 { self.line.words.as_str() } else { "" }, &self.news.0);
+        let other = !sign.is_empty() && sign == news;
+        let note = if sign.is_empty() { self.note.as_str() } else { "" };
+        [if self.held.there > 0.0 { self.held.again } else if other { "" } else { sign }, if self.key.pop.x > 0.0 { SPACE } else { "" }, if other { news } else { note }]
     }
     pub fn step(&mut self, dt: f32) {
-        self.pop += dt;
         self.said.1 += dt;
-        self.news.1 -= dt;
-        self.low = self.news.1 > 0.0 && (self.low || self.calls);
-        if self.said.0 != self.word() {
-            self.said = (self.word().to_string(), 0.0);
+        if self.said.0 != self.note {
+            self.said = (self.note.clone(), 0.0);
         }
-        self.lifts.take_if(|l| !l.3.step(dt));
-        self.hung = if self.board.is_some() || self.lifts.is_some() { self.hung + dt } else { 0.0 };
-        let news = self.beside();
+        (self.tens, self.shock) = (self.tens + dt, self.shock + dt);
+        // As soon as it is out it does not get into its head again: when the duck jumps, that gives the count a push. (Unless it
+        // hangs beside it.)
+        let up = (self.head.y - self.was) / dt.max(1e-3);
+        self.was = self.head.y;
+        let b = &mut self.ball;
+        if b.t < 0.0 {
+            (b.t, b.at) = (b.t + dt, self.head - Vec2::Y * DEEP);
+        } else {
+            b.step(self.rest, dt);
+            let least = self.head.y - DEEP + (DEEP + CLEAR) * (b.t / 0.10).min(1.0);
+            if b.at.y < least && b.over(self.head.x) > 0.5 && self.rest.y > self.head.y {
+                (b.at.y, b.v.y) = (least, b.v.y.max(up.min(6.0)));
+            }
+        }
+        if let Some((_, _, b)) = &mut self.out {
+            b.t += dt;
+        }
+        self.out.take_if(|o| o.2.t >= AWAY);
+        if let Some((_, left)) = &mut self.call {
+            *left -= dt;
+        }
+        if self.call.as_ref().is_some_and(|c| c.1 <= 0.0) {
+            self.leaves();
+            self.call = None;
+            self.jumps(6.0, 0.0);
+        }
+        let hand = self.hand;
+        let near = |mid: Vec2, half: Vec2| hand.is_some_and(|h| ((h - mid).abs() - half).max(Vec2::ZERO).length() < BESIDE);
+        let goal = match hand {
+            _ if self.closed => 0.0,
+            _ if self.fingers => 1.0,
+            _ if near(self.cross(), Vec2::ZERO) || self.keys.is_some() && near(self.key(), self.cap) => 1.0,
+            Some(h) if self.around(h) => AROUND,
+            _ => 0.0,
+        };
+        self.chip.to(goal, dt);
         let k = &mut self.key;
-        k.t = if k.there > 0.0 { k.t + dt } else { 0.0 };
-        (k.hit, k.turned) = (k.hit + dt, k.turned + dt);
+        k.hit += dt;
         if let Some(on) = self.keys.filter(|on| *on != k.on) {
-            (k.on, k.hit, k.turned) = (on, 0.0, 0.0);
+            (k.on, k.hit) = (on, 0.0);
         }
-        let fade = |v: &mut f32, to: bool| *v = (*v + if to { dt / 0.30 } else { -dt / 0.22 }).clamp(0.0, 1.0);
-        // Other words come when the last ones are gone.
-        let turn = |v: &mut f32, words: &mut &'static str, to: &'static str| {
-            if *v <= 0.0 {
-                *words = to;
-            }
-            fade(v, !to.is_empty() && *words == to);
+        let goal = match self.keys {
+            // Whoever plays with the space bar has to see what gives it back.
+            Some(true) if !self.closed => 1.0,
+            Some(false) if !self.fingers && goal > 0.0 => 1.0,
+            _ => 0.0,
         };
-        fade(&mut k.there, self.keys.is_some());
-        let about = match self.keys {
-            // (They would stand in each other's way.)
-            _ if news => "",
-            Some(false) if k.t > TOLD[0] && k.t < TOLD[1] => self.about[0],
-            Some(true) if k.turned < WORKS => self.about[1],
-            _ => "",
-        };
-        turn(&mut k.told, &mut k.words, about);
-        let l = &mut self.line;
-        l.t = if l.there > 0.0 { l.t + dt } else { 0.0 };
+        k.pop.to(goal, dt);
+        let fade = |v: &mut f32, to: bool, secs: [f32; 2]| *v = (*v + if to { dt / secs[0] } else { -dt / secs[1] }).clamp(0.0, 1.0);
+        let (hint, l) = (self.hint.unwrap_or_default(), &mut self.line);
         l.hop += dt;
-        let to = if self.low { &self.news.0 } else { self.hint.unwrap_or_default() };
-        if l.there <= 0.0 && l.words != to {
-            (l.words, l.still) = (to.to_string(), self.low);
+        self.news.1 -= dt;
+        // As soon as there is a board, nobody needs a sign.
+        let says = if self.board.is_some() || self.held.there > 0.0 { "" } else if self.news.1 > 0.0 { &self.news.0 } else { hint };
+        if l.there <= 0.0 && l.words != says {
+            l.words = says.to_string();
         }
-        fade(&mut l.there, !to.is_empty() && l.words == to);
-        fade(&mut self.told, self.board.is_some());
-        fade(&mut self.gone, self.hangs);
-        self.party.step(dt);
-        if self.gold && !self.was_gold {
-            self.pop = 0.0;
-            let mut rng = Rng::new(self.count as u64);
-            for i in 0..24 {
-                let x = ((i as f32 + 0.5) / 12.0 - 1.0) * self.half.x * 0.7;
-                let snip = [0xFF7F9E, GOLD, 0x5CC4F0, 0x7ED08A, 0xB59AF0, 0xFF9F38][i % 6];
-                self.party.pop(Bit::Confetti(snip), Vec2::new(self.mid.x + x, self.mid.y + rng.range(-0.1, 0.5) * self.half.y), &mut rng);
+        fade(&mut l.there, !says.is_empty() && l.words == says, [0.26, 0.18]);
+        if self.board.is_some() && self.count > 0 {
+            self.count(0);
+        }
+        let h = &mut self.held;
+        h.since += dt;
+        if let Some(b) = &self.board {
+            if h.says != *b {
+                let best = if self.gold { "新纪录！".into() } else if self.best > 0 { format!("最好 {}", self.best) } else { String::new() };
+                *h = Held { says: b.clone(), best, gold: self.gold, ..Held::default() };
+            }
+            h.top = self.top;
+            if h.again != hint {
+                (h.again, h.since) = (hint, 0.0);
             }
         }
-        self.was_gold = self.gold;
+        // (The count is gone first.)
+        fade(&mut h.there, self.board.is_some() && self.out.is_none(), [0.12, DOWN]);
+        if h.there <= 0.0 && self.board.is_none() {
+            *h = Held::default();
+        }
     }
-    /// On a page (see `Pet::letters`) the stage may be small, but a finger is not: how much of the stage that is.
+    /// Is this hand near what goes on here?
+    fn around(&self, at: Vec2) -> bool {
+        ((at - self.mid).abs() - self.half).max_element() < 0.45
+    }
+    /// On a page (see `Pet::letters`) all this may be small, but a finger is not, nor are eyes any better: how many duck units a
+    /// finger is, and how many pixels a letter needs.
     pub fn touch(&mut self, letters: f32, unit: f32) {
-        self.finger = FINGER * letters / unit;
+        (self.finger, self.least) = (FINGER * letters / unit, LEAST * letters);
+        self.cap = cap(unit, self.least);
     }
-    /// Is this press on the cross? It may miss by a little; by more on a small stage, but not where the key is.
+    /// Is this press on the chip? It may miss by a little; by more where all is small, but not where the key is.
     pub fn closes(&self, at: Vec2) -> bool {
-        let by = at - self.cross();
-        // Right of it is only the edge: nothing else could be meant. And a finger that comes down beside the stage has been moved
-        // onto it by the page, a little downwards, too.
-        let far = if by.x > 0.0 { 1.3 } else { 1.0 } * self.finger;
-        by.length() < NEAR || by.length() < far && !self.keyed(at)
+        let by = at.distance(self.cross());
+        by < NEAR.max(self.rim() + 0.05) || by < 1.3 * self.finger && !self.keyed(at)
     }
     /// Is it on the key?
     pub fn keyed(&self, at: Vec2) -> bool {
-        self.keys.is_some() && ((at - self.key()).abs() - KEY - 0.07).max_element() < 0.0 && at.distance(self.cross()) >= NEAR
+        self.key.pop.x > 0.5 && self.keys.is_some() && ((at - self.key()).abs() - self.cap - 0.05).max_element() < 0.0 && at.distance(self.cross()) >= NEAR
     }
-    /// All this lies flat on the picture, however far the camera looks down: people press it where they see it (the other
+    /// All this is flat on the picture, however far the camera looks down: people press it where they see it (the other
     /// way round it is `Cam::stage`).
-    fn spot(cam: &Cam, p: Vec2) -> Vec2 {
+    pub(crate) fn spot(cam: &Cam, p: Vec2) -> Vec2 {
         Vec2::new(cam.x + p.x * cam.unit, cam.y - p.y * cam.unit)
     }
-    fn cross(&self) -> Vec2 {
-        self.mid + self.half - Vec2::splat(0.40)
+    pub fn cross(&self) -> Vec2 {
+        self.mid + self.half - Vec2::splat(IN)
     }
     fn key(&self) -> Vec2 {
-        self.cross() - Vec2::new(0.56, 0.0)
+        self.cross() - Vec2::new(self.rim() + APART + self.cap.x, 0.0)
     }
-    /// How big the line on the ground is written, in pixels.
-    fn letters(u: f32) -> f32 {
-        (0.19 * u).max(13.0)
+    /// Half the size of the chip.
+    fn rim(&self) -> f32 {
+        CROSS.max(0.5 * self.finger)
     }
-    /// Where the line on the ground stands, in pixels: its middle, and the size of its letters. Nothing else is there.
-    pub(crate) fn ground(&self, cam: &Cam) -> (Vec2, f32) {
+    /// How large the letters are that are `part` duck units high.
+    fn small(&self, u: f32, part: f32) -> f32 {
+        letters(u, part, self.least)
+    }
+
+    /// For `Act::ground`: the count, and the word beside it. They hang behind whatever is on `body`: so it comes out of the
+    /// duck's head, and the rope goes by in front of it. Clicks go through. `peak`: how high its curl reaches in this very picture
+    /// (duck units): as soon as the count is out it stands on that, at least.
+    pub fn over(&self, c: &mut Canvas, body: &Canvas, cam: &Cam, peak: f32) {
+        let (u, size) = (cam.unit, self.size() * cam.unit);
+        if self.finger > TINY {
+            // The words of the page are right above all this, and what it says is large here: it stays below the ceiling, too.
+            reserve(Rect { lo: Vec2::new(0.0, -99.0 * u), hi: Vec2::new(c.w as f32, cam.y - self.top * u) }, 0.0);
+        }
+        if let Some((words, dress, b)) = &self.out {
+            // It goes flat where it is.
+            let k = 1.0 - b.t / AWAY;
+            numeral(c, body, Self::spot(cam, b.at), words, *dress, size, Mat2::from_angle(b.lean) * Mat2::from_diagonal(Vec2::new(0.7 + 0.3 * k, k)), self.shown.min(1.0));
+        }
+        let Some(s) = self.stands(u, peak) else { return };
+        self.seen.set(s.at);
+        let (mid, half) = (Self::spot(cam, s.at), s.half * u);
+        keep_clear(Rect::around(mid, half));
+        // It trembles: the nearer the record, the more; and all of it when somebody trips.
+        let much = if self.call.is_some() { 0.0 } else { 0.020 * self.close + 0.045 * smooth(0.42, 0.0, self.shock) };
+        let shiver = Vec2::new((self.ball.t * 61.0).sin(), (self.ball.t * 47.0).cos()) * much * u;
+        numeral(c, body, mid + shiver, &s.words, self.dress(), size, s.by, self.shown.min(1.0));
+        if let Some((at, wide)) = self.beside(&s, u) {
+            // It pops up beside it, and goes along with it.
+            let (small, at) = (self.small(u, 0.21), Self::spot(cam, at));
+            keep_clear(Rect::around(at, wide * u));
+            slip(c, at.round(), small, &self.note, if self.gold { 0xA8501A } else { RED }, back_out(self.said.1 / 0.16) * smooth(0.0, 0.05, self.ball.t) * smooth(0.6, 0.0, self.line.there));
+        }
+    }
+    /// What stands over its head, and half the size of that.
+    fn stood(&self, u: f32) -> Option<(String, Vec2)> {
+        let words = match self.call {
+            Some((word, _)) => word.to_string(),
+            None if self.count > 0 => self.count.to_string(),
+            None => return None,
+        };
+        let size = self.size();
+        let half = Vec2::new(text::measure_rimmed(&words, size * u).x * 0.5 / u + 0.08 * size, 0.47 * size);
+        Some((words, half))
+    }
+    /// Where the count is, if there is one, and how it looks there.
+    fn stands(&self, u: f32, peak: f32) -> Option<Stand> {
+        let (words, half) = self.stood(u)?;
+        let b = &self.ball;
+        let there = back_out(self.shown) * smooth(-0.02, 0.05, b.t);
+        if b.t < 0.0 || there < 0.05 {
+            return None;
+        }
+        let size = self.size();
+        // It is drawn long as it flies, and pressed flat as it turns round; and with a nought at its end it is larger, for one beat.
+        let long = (1.0 + 0.045 * b.v.y.abs().min(7.0) - 0.05 * (b.at.y - self.rest.y).min(0.0).abs().min(1.0)).clamp(0.8, 1.35);
+        let large = there * (1.0 + TENS * smooth(0.0, 0.08, self.tens) * smooth(0.46, 0.28, self.tens));
+        // (However high it jumps, there is a ceiling; and walls on both sides.)
+        let most = self.top - (half.y * long * large + half.x * large * b.lean.abs().min(1.0) + 0.20 * size);
+        let wall = (self.half.x - 0.02 - (half.x + half.y * b.lean.abs().min(1.0)) * large).max(0.0);
+        let out = (b.t / 0.10).min(1.0);
+        let least = peak + 0.50 * size * large.max(1.0) * (2.0 * out - 1.0) - DEEP * (1.0 - out);
+        let least = if self.rest.y > self.head.y { least - 3.0 * (1.0 - b.over(self.head.x)) } else { f32::MIN };
+        let at = Vec2::new(b.at.x.clamp(self.mid.x - wall, self.mid.x + wall), b.at.y.max(least).min(most));
+        Some(Stand { words, at, half: half * Vec2::new(1.0, long.max(1.0)) * large.max(1.0), by: Mat2::from_angle(b.lean) * Mat2::from_diagonal(Vec2::new(1.0 / long.sqrt(), long) * large) })
+    }
+    /// Where the slip of paper beside the count is, its middle and half its size (duck units). It makes way for a sign: there would be
+    /// too much to read.
+    fn beside(&self, s: &Stand, u: f32) -> Option<(Vec2, Vec2)> {
+        let wide = paper(&self.note, self.small(u, 0.21)) / u;
+        (!self.note.is_empty() && self.call.is_none() && self.line.there < 0.6).then(|| (s.at + Vec2::new(-s.half.x - wide.x - 0.05, 0.05), wide))
+    }
+    /// The count and the word beside it are there to be pressed as well, like all that goes on here, but they are drawn where clicks
+    /// go through. So for whoever catches those: where they are, down to its head (the middle and half the size of each, duck units).
+    /// The place where they hang belongs to them also while they are on their way there, and in the moment in which there is nothing
+    /// until the next one comes: a hand cannot wait for that.
+    pub fn spots(&self, u: f32, peak: f32) -> [Option<(Vec2, Vec2)>; 2] {
+        let Some((words, half)) = self.stood(u) else { return [None; 2] };
+        let calm = Stand { words, at: self.rest, half, by: Mat2::IDENTITY };
+        let now = self.stands(u, peak);
+        let mut all = [self.beside(&calm, u), Some((calm.at, calm.half))].map(|b| b.map(|(mid, half)| [mid - half, mid + half]));
+        if let Some(s) = &now {
+            for (b, (mid, half)) in all.iter_mut().zip([self.beside(s, u), Some((s.at, s.half))]).filter_map(|(b, is)| Some((b.as_mut()?, is?))) {
+                *b = [b[0].min(mid - half), b[1].max(mid + half)];
+            }
+        }
+        if let Some([lo, _]) = &mut all[1] {
+            // (Between it and the head nothing is seen.)
+            lo.y = lo.y.min(peak.max(lo.y - 0.40 * self.ball.over(self.head.x)));
+        }
+        all.map(|b| b.map(|[lo, hi]| ((lo + hi) * 0.5, (hi - lo) * 0.5)))
+    }
+    fn size(&self) -> f32 {
+        SIZE * (1.0 + MORE * smooth(0.0, 1.0, self.vigor))
+    }
+
+    /// The sign with what to do next, on a stick that somebody has in his hand at `hand` (pixels): how far it leans (to the right),
+    /// and how large it is, for whoever only just takes it out from behind his back.
+    pub fn sign(&self, c: &mut Canvas, cam: &Cam, hand: Vec2, lean: f32, size: f32) {
+        let l = &self.line;
+        let k = size * smooth(0.0, 0.5, self.shown);
+        if k < 0.05 || l.there <= 0.0 {
+            return;
+        }
+        let u = cam.unit;
         // It hops once, and a little once more.
         let up = |t: f32| (4.0 * t * (1.0 - t)).max(0.0);
-        let hop = self.line.hop;
-        let at = self.mid + Vec2::Y * (LOW - self.half.y + HOP * (up(hop / 0.34) + 0.35 * up((hop - 0.34) / 0.22)));
-        // The news may be a little longer than the seam leaves room for.
-        let size = Self::letters(cam.unit);
-        let fits = if self.line.still { (9.5 * size / text::measure_rimmed(&self.line.words, size).x.max(1.0)).min(1.0) } else { 1.0 };
-        (Self::spot(cam, at), size * fits)
-    }
-    /// What stands below the key, in pixels: its middle, half how wide it is, and the size of its letters. Where it is longer
-    /// than the key it ends below the cross: it has to stay on the card.
-    fn below(&self, cross: Vec2, key: Vec2, u: f32) -> (Vec2, f32, f32) {
-        let size = (0.185 * u).round().max(12.0);
-        let half = text::measure(self.key.words, size).x * 0.5;
-        (Vec2::new(key.x.min(cross.x + CROSS * u - half), key.y + (KEY.y + 0.150) * u), half, size)
-    }
-
-    /// It is unrolled from the middle to both sides, like a scroll: so far, 0 to 1.
-    pub fn spread(&mut self, k: f32) {
-        self.open = smooth(0.0, 1.0, k);
-        self.shown = smooth(0.0, 0.12, k);
-    }
-    /// How clearly one sees what is on it: nothing of that is rolled up.
-    pub fn laid(&self) -> f32 {
-        self.shown * smooth(0.88, 1.0, self.open)
-    }
-
-    /// For `Act::behind`: the card. No pixel of the stage is wholly transparent, so that all clicks land on it (but the
-    /// outermost ones of the picture stay empty, as everywhere).
-    pub fn behind(&self, c: &mut Canvas, cam: &Cam) {
-        let size = (self.half * 2.0 * cam.unit).ceil();
-        let look: Look = (size.x as usize, size.y as usize, cam.unit, self.keys == Some(true), self.checks);
-        let mut kept = self.card.borrow_mut();
-        if kept.as_ref().is_none_or(|k| k.0 != look) {
-            *kept = Some((look, self.paint(look)));
-        }
-        let Some((_, card)) = kept.as_ref() else { return };
-        let at = (Self::spot(cam, self.mid) - size * 0.5).round();
-        if self.shown < 1.0 {
-            c.lay(card, at.x as i32, at.y as i32, self.shown);
-        }
-        let (w, h) = (c.w, c.h);
-        let (x0, x1) = (at.x.max(0.0) as usize, ((at.x + size.x).max(0.0) as usize).min(w));
-        for y in at.y.max(0.0) as usize..((at.y + size.y).max(0.0) as usize).min(h) {
-            let row = &mut c.px[y * w..][x0..x1.max(x0)];
-            if self.shown < 1.0 {
-                row.iter_mut().for_each(|p| p[3] = p[3].max(1));
-            } else {
-                // Nothing else is there yet, so it need not be blended.
-                let from = (y as f32 - at.y) as usize * card.w + (x0 as f32 - at.x) as usize;
-                row.copy_from_slice(&card.px[from..][..row.len()]);
+        let hop = 0.10 * (up(l.hop / 0.34) + 0.35 * up((l.hop - 0.34) / 0.22));
+        let (words, small) = (&l.words, self.small(u, SMALL));
+        kept(format!("sign {words} {u} {small}"), || plate(words, u, small), |px| {
+            let size = Vec2::new(px.w as f32, px.h as f32);
+            let (by, foot) = (Mat2::from_angle(lean) * k, Vec2::new((size.x * 0.5).max(size.x - OUTER * u), size.y));
+            let hand = hand - Vec2::Y * hop * u;
+            let mid = hand + by * (size * 0.5 - foot);
+            if k > 0.9 {
+                keep_clear(Rect::around(mid, size * 0.5 - 0.05 * u));
             }
-        }
-        for x in 0..w {
-            (c.px[x], c.px[(h - 1) * w + x]) = ([0; 4], [0; 4]);
-        }
-        for y in 0..h {
-            (c.px[y * w], c.px[(y + 1) * w - 1]) = ([0; 4], [0; 4]);
-        }
+            if lean == 0.0 && k == 1.0 {
+                let at = (hand - foot).round();
+                c.lay(px, at.x as i32, at.y as i32, 1.0);
+            } else {
+                c.place(px, foot, hand, by, 1.0);
+            }
+        });
     }
-    /// After that, and after whatever else is painted on the card: what is still rolled up is not to be seen, and at both
-    /// ends of the rest is a roll that gets thinner.
-    pub fn roll(&self, c: &mut Canvas, cam: &Cam) {
-        if self.open >= 1.0 || self.shown <= 0.0 {
+    /// How large the sign is while it pops up in somebody's hand. (Only a little beyond its size: the edge of the picture is near.)
+    pub fn risen(&self) -> f32 {
+        let pop = back_out(self.line.there);
+        pop - 0.6 * (pop - 1.0).max(0.0)
+    }
+
+    /// The board with the result. For `Act::behind` if it is held up from behind the duck, else for `Act::front`.
+    pub fn board(&self, c: &mut Canvas, cam: &Cam, r: &Raised) {
+        let Held { says: (big, line), best, gold, there, again, since, top } = &self.held;
+        // It sinks as it goes: behind the duck, where it came from, with all that belongs to it.
+        let gone = 1.0 - smooth(0.0, 1.0, *there);
+        let stays = self.board.is_some();
+        let size = r.size * if stays { self.shown } else { 1.0 - 0.55 * gone };
+        if big.is_empty() || size < 0.05 || *there <= 0.0 {
             return;
         }
         let u = cam.unit;
-        let (mid, half) = (Self::spot(cam, self.mid), (self.half - HEM) * u);
-        let to = half.x * self.open;
-        for row in c.px.chunks_exact_mut(c.w.max(1)) {
-            let (left, right) = ((mid.x - to).max(0.0) as usize, (mid.x + to).max(0.0) as usize);
-            for (x, p) in row.iter_mut().enumerate() {
-                if x < left || x >= right {
-                    *p = [0, 0, 0, p[3].min(1)];
-                }
+        let mut foot = Self::spot(cam, r.at - Vec2::Y * if stays { 0.0 } else { 1.5 * gone * gone });
+        let turn = Mat2::from_angle(r.lean * if stays { 1.0 } else { 1.0 - gone });
+        let (small, mut half) = (self.small(u, SMALL), 0.0);
+        kept(format!("board {big} {best} {line} {gold} {u} {small}"), || result(big, best, line, *gold, u, small), |px| {
+            let whole = Vec2::new(px.w as f32, px.h as f32);
+            half = 0.5 * whole.x - pad(u);
+            // (Around it there is room for its shade.)
+            let up = turn * Vec2::Y * (0.5 * whole.y - pad(u)) * size;
+            // However high it shoots up, there is a ceiling.
+            let high = 0.5 * (whole.x * turn.x_axis.y.abs() + whole.y * turn.y_axis.y) * size;
+            foot.y = foot.y.max(cam.y - top * u + high + up.y);
+            let mid = foot - up;
+            if stays {
+                keep_clear(Rect::around(mid, whole * 0.5 - 0.06 * u));
             }
-        }
-        // As long as the card is high there: its corners are round.
-        let inside = (ROUND * u - (half.x - to)).max(0.0);
-        let tall = half.y - ROUND * u + ((ROUND * u).powi(2) - inside * inside).max(0.0).sqrt();
-        // It shoots up out of the ground before it opens.
-        let up = back_out(self.open / 0.02).max(0.0);
-        let r = (0.13 - 0.07 * self.open) * u;
-        let long = (tall * up).max(r * 0.4);
-        let y = mid.y + tall * (1.0 - up);
-        let (cream, brown) = (tone(0xFFF9EC), tone(0xE2C79A));
-        for x in [mid.x - to, mid.x + to] {
-            for py in (y - long - 1.0).max(1.0) as usize..((y + long + 2.0).max(0.0) as usize).min(c.h.saturating_sub(1)) {
-                for px in (x - r - 1.0).max(1.0) as usize..((x + r + 2.0).max(0.0) as usize).min(c.w.saturating_sub(1)) {
-                    let p = Vec2::new(px as f32 + 0.5 - x, py as f32 + 0.5 - y);
-                    let k = p.x / r;
-                    let a = (0.5 - round_box(p, Vec2::new(r, long), r * 0.4)).clamp(0.0, 1.0) * smooth(1.0, 0.94, self.open);
-                    c.put(px, py, cream.lerp(brown, smooth(-0.2, 1.0, k.abs()).max(smooth(0.1, 0.9, k) * 0.6)) * a);
-                }
-            }
-        }
-    }
-    fn paint(&self, (w, h, u, golden, checks): Look) -> Canvas {
-        let mut c = Canvas::new(w, h);
-        let half = Vec2::new(w as f32, h as f32) * 0.5;
-        // The spot under the duck's feet, seen from the middle of the card.
-        let feet = Vec2::new(-self.mid.x, self.mid.y) * u;
-        let (ground, sky) = (GROUND.map(tone), SKY.map(tone));
-        let (cream, haze, high) = (tone(0xFFF9EC), tone(0xD8EEF7), tone(0x9FD3F3));
-        let [grass, light] = if checks { [0xBFE0A6, 0xDCF0C4] } else { [0xCFE8BE, 0xDFF2D0] }.map(tone);
-        let (edge, thread, gold, warm) = (tone(0xFFFDF6), tone(0xEBB07A), tone(GOLD), tone(SHADE));
-        let lawn = Vec2::new((self.half.x - HEM) * 0.90, 0.27) * u;
-        let (hem, rim, round) = (HEM * u, RIM * u, ROUND * u);
-        // Half the size of the card without its round edge; and how far a spot is outside of the card.
-        let flat = half - hem - round;
-        let gap = GAP * Self::letters(u);
-        let out = |p: Vec2| {
-            let q = p.abs() - flat;
-            (if q.min_element() < 0.0 { q.max_element() } else { q.length() }) - round
-        };
-        // 1 on a stripe, 0 beside it; one runs through the middle, under the duck.
-        let woven = |v: f32| ((((v / (STRIPE * u)).rem_euclid(2.0) - 1.0).abs() - 0.5) * STRIPE * u + 0.5).clamp(0.0, 1.0);
-        let across: Vec<f32> = (0..w).map(|x| woven(x as f32 + 0.5 - half.x - feet.x)).collect();
-        for (y, row) in c.px.chunks_exact_mut(w.max(1)).enumerate() {
-            let py = y as f32 + 0.5 - half.y;
-            // In this row: beside a stripe that runs down, and on it.
-            let (beside, on) = if checks {
-                // The sky begins behind the lawn, in a light haze: blue and apricot alone would make a dull grey there.
-                let blue = smooth(0.10 * u, 1.30 * u, feet.y - py);
-                let [plain, stripe, cross] = [0, 1, 2].map(|i| ground[i].lerp(sky[i].lerp(tone(0xFDF3E0), (1.0 - blue) * 0.9), smooth(0.0, 0.4, blue)));
-                let down = woven(py - feet.y);
-                (plain.lerp(stripe, down), stripe.lerp(cross, down))
-            } else {
-                // From the ground up: cream, haze, blue.
-                let up = (feet.y - py) / (feet.y + half.y - hem);
-                let air = cream.lerp(haze.lerp(high, smooth(0.25, 1.0, up)), smooth(-0.02, 0.22, up));
-                (air, air)
+            let sticks = match r.hands {
+                // From the lower edge of the board into their hands.
+                Some(h) if stays => [-0.50, 0.50].iter().zip(h).map(|(x, h)| (foot + turn * Vec2::new(*x * u, -0.12 * u) * size, Self::spot(cam, h))).collect(),
+                _ => vec![(foot - turn * Vec2::new(0.0, 0.12 * u) * size, foot + turn * Vec2::new(0.0, 0.60 * u) * size)],
             };
-            let near = (py - feet.y) / lawn.y;
-            for (x, (px, &a)) in row.iter_mut().zip(&across).enumerate() {
-                let p = Vec2::new(x as f32 + 0.5 - half.x, py);
-                // A little grain, or so soft a change of colour would show in stripes.
-                let grain = (52.982_92 * (0.067_110_56 * x as f32 + 0.005_837_15 * y as f32).fract()).fract() - 0.5;
-                let mut colour = beside.lerp(on, a) + Vec4::new(grain, grain, grain, 0.0);
-                if near.abs() < 1.0 {
-                    let q = Vec2::new((p.x - feet.x) / lawn.x, near);
-                    colour = colour.lerp(grass.lerp(light, smooth(0.5, -0.7, q.y + q.x.abs() * 0.3)), smooth(1.0, 0.86, q.length()));
+            for (a, mut b) in sticks {
+                // It ends behind the duck: not below its feet. And who has let go of it has no stick any more.
+                b.y = b.y.min(cam.y - 0.45 * u);
+                if b.y > a.y {
+                    stick(c, a, b, 0.045 * u);
                 }
-                let d = out(p);
-                if d > -0.2 * u {
-                    if checks {
-                        let sewn = Self::stitch(p, d + SEAM * u, flat, round - SEAM * u, u);
-                        let there = if p.y > 0.0 { smooth(-0.03, 0.03, (p.x.abs() - gap) / u) } else { 1.0 };
-                        colour = colour.lerp(thread, (0.5 - sewn).clamp(0.0, 1.0) * there);
-                    }
-                    colour = colour.lerp(edge, smooth(-rim - 1.0, 1.0 - rim, d));
-                    let mut body = smooth(1.0, -1.0, d);
-                    if golden {
-                        // A golden line along the rim, with a glow.
-                        let e = (d + rim * 0.5).abs() / (0.020 * u).max(1.0);
-                        let g = (1.6 - e).clamp(0.0, 1.0).max(0.45 * (1.0 - e / 5.0).max(0.0).powi(2));
-                        (colour, body) = (colour.lerp(gold, g), body.max(g * 0.95));
-                    }
-                    // The shade is a little longer below.
-                    let shade = (1.0 - out(p - Vec2::Y * 0.2 * hem).max(0.0) / hem).clamp(0.0, 1.0);
-                    colour = colour * body + warm * (0.17 * shade * shade * (1.0 - body));
-                }
-                *px = (colour + 0.5).to_array().map(|v| v as u8);
             }
-        }
-        self.meadow(&mut c, half + feet, lawn, u);
-        if checks {
-            for side in [-1.0, 1.0] {
-                let at = half + Vec2::new(side * (gap - 0.075 * u), half.y - (HEM + SEAM) * u);
-                let r = (0.042 * u).max(2.5);
-                c.shape(at, r * 2.0, ink(0xE59A5E, 1.0), |p| heart(p, r));
+            if size == 1.0 && r.lean == 0.0 {
+                let at = (mid - whole * 0.5).round();
+                c.lay(px, at.x as i32, at.y as i32, 1.0);
+            } else {
+                c.place(px, whole * 0.5, mid, turn * size, 1.0);
             }
+        });
+        if !again.is_empty() {
+            // It is slapped onto the lower corner, a little askew, once there has been time to read what is above it. (In the middle
+            // the curl of the duck would be before it.)
+            let k = (*since / 0.12).min(1.0);
+            let slap = 1.0 + 0.8 * (1.0 - k) * (1.0 - k) + 0.05 * (k * std::f32::consts::PI).sin();
+            kept(format!("strip {again} {small}"), || strip(again, small), |px| {
+                let mid = Vec2::new(px.w as f32, px.h as f32) * 0.5;
+                let at = foot + turn * Vec2::new(half + OUT * u - mid.x, -0.01 * u) * size;
+                c.place(px, mid, at, turn * Mat2::from_angle(-0.06) * (size * slap), smooth(0.0, 0.35, k));
+            });
         }
-        for p in &mut c.px {
-            p[3] = p[3].max(1);
-        }
-        c
     }
-    /// How far a spot is from the stitches along the hem. `out`: how far it is outside of the line they are on, which runs
-    /// around `flat` (half the size of the part of the card without its round edge) at a distance of `r`.
-    fn stitch(p: Vec2, out: f32, flat: Vec2, r: f32, u: f32) -> f32 {
-        let q = p.abs() - flat;
-        // How far along the line, from the middle of its upper edge to that of its side.
-        let way = if q.x > 0.0 && q.y > 0.0 { flat.x + r * q.x.atan2(q.y) } else if q.y > q.x { p.x.abs() } else { flat.x + 1.571 * r - q.y };
-        let step = 0.150 * u;
-        let along = ((way / step).fract() - 0.5).abs() * step - 0.026 * u;
-        Vec2::new(along.max(0.0), out).length() - (0.014 * u).max(0.55)
-    }
-    /// Some blades of grass and daisies around the lawn, always the same ones.
-    fn meadow(&self, c: &mut Canvas, mid: Vec2, lawn: Vec2, u: f32) {
-        for (i, a) in [0.28f32, 0.92, 1.9, 2.42, 3.72, 4.25, 5.10, 5.62].into_iter().enumerate() {
-            let at = mid + Vec2::new(a.cos() * 0.93, -a.sin() * 0.80) * lawn;
-            for k in [-1.0f32, 0.0, 1.0] {
-                let tip = Vec2::new(k * 0.045, -0.085 + 0.02 * k.abs()) * u;
-                let foot = Vec2::new(k * 0.020, 0.0) * u;
-                c.shape(at, 0.13 * u, ink(0xA5CF8C, 0.95), |p| capsule(p, foot, tip, 0.012 * u));
-            }
-            if i % 2 == 1 {
-                let at = at + Vec2::new(0.10, 0.015) * u;
-                for k in 0..5 {
-                    let leaf = Vec2::from_angle(k as f32 * 1.257 - 1.57) * 0.026 * u;
-                    c.shape(at, 0.07 * u, ink(0xFFFFFF, 1.0), |p| circle(p - leaf, 0.020 * u));
-                }
-                c.shape(at, 0.04 * u, ink(GOLD, 1.0), |p| circle(p, 0.016 * u));
-            }
-        }
+    /// The board will soon be here: the bubble does not settle there.
+    pub fn board_comes(cam: &Cam, at: Vec2) {
+        reserve(Rect::around(Self::spot(cam, at), Vec2::new(0.8, 0.5) * cam.unit), 0.5);
     }
 
-    /// For `Act::front`.
+    /// For `Act::front`: the chip that ends the game, and the key.
     pub fn front(&self, c: &mut Canvas, cam: &Cam) {
-        let shown = self.laid();
-        if shown <= 0.0 {
-            return self.lifted(c, cam);
+        let (u, shown) = (cam.unit, smooth(0.0, 1.0, self.shown));
+        let (cross, key) = (Self::spot(cam, self.cross()), Self::spot(cam, self.key()));
+        let (chip, there) = (self.chip.x * shown, self.key.pop.x * shown);
+        if chip > 0.2 {
+            let r = self.rim() * chip * u;
+            keep_clear(Rect::around(cross, Vec2::splat((self.rim() + 0.05) * u)));
+            if self.fingers {
+                // A finger that comes down beside it has hit it all the same, and nothing behind it.
+                catches(c, cross, Vec2::splat(self.finger * u), round);
+            }
+            // A slice of a branch: bark around it, two rings, and the cross burnt in.
+            let coat = Coat { top: 0xF8DDB0, low: 0xE6B87C, rim: ink(0x9A6231, 1.0), wide: (0.024 * u).max(1.2), soft: 0.05 * u, shade: 0.30 };
+            c.thing(cross, Vec2::splat(r), &coat, 1.0, |p| (circle(p, r), 0.0));
+            c.shape(cross, r, ink(0xC98F57, 0.55), |p| (circle(p, 0.76 * r)).abs() - 0.35);
+            let arm = Vec2::splat(r * 0.36);
+            c.shape(cross, r, ink(0x5B3110, 1.0), |p| capsule(p, -arm, arm, r * 0.15).min(capsule(p, arm.perp(), -arm.perp(), r * 0.15)));
         }
-        let u = cam.unit;
-        let spot = |p: Vec2| Self::spot(cam, p);
-        let corner = self.mid + Vec2::new(-self.half.x, self.half.y);
-        // The count begins at the same place whatever it is, and jumps around its own middle.
-        let (count, size, small) = (self.count.to_string(), 0.68 * u, 0.205 * u);
-        let wide = text::measure_rimmed(&count, size).x;
-        let left = spot(corner + Vec2::new(0.48, -0.60));
-        // The bubble keeps clear of all this (see bubble.rs), but not while it is being rolled up: in a moment nothing of it is
-        // there. The board comes down in the middle of the upper edge, or a game hangs its own one there.
-        let stays = self.open >= 1.0;
-        let high = if self.told > 0.0 { 1.04 } else { 0.78 };
-        if stays {
-            reserve(Rect { lo: spot(self.mid + Vec2::new(-BOARD, self.half.y)), hi: spot(self.mid + Vec2::new(BOARD, self.half.y - high)) }, self.told);
+        if there > 0.2 {
+            self.keycap(c, key, u, there, SPACE);
         }
-        let (cross, key) = (spot(self.cross()), spot(self.key()));
-        // The word beside the count is as large as the room up to the buttons allows: how large, and how long it is then.
-        let word = self.word();
-        let from = wide + 0.13 * u;
-        let size_of_word = {
-            let to = if self.key.there > 0.0 { key.x - KEY.x * u } else { cross.x - CROSS * u } - 0.10 * u;
-            let to = if self.calls { to.min(spot(self.mid).x - 0.34 * u) } else { to };
-            let full = small * 1.1;
-            full * ((to - left.x - from) / text::measure_rimmed(word, full).x.max(1.0)).clamp(0.5, 1.0)
-        };
-        let long = if word.is_empty() { 0.0 } else { text::measure_rimmed(word, size_of_word).x };
-        if self.tally > 0.5 && stays {
-            let beside = if word.is_empty() { 0.0 } else { from - wide + long };
-            let below = if self.best > 0 { 0.60 } else { 0.38 } * u;
-            keep_clear(Rect { lo: left - Vec2::new(0.06, 0.40) * u, hi: left + Vec2::new(wide + beside, below) });
+    }
+    fn keycap(&self, c: &mut Canvas, key: Vec2, u: f32, there: f32, words: &str) {
+        let k = &self.key;
+        keep_clear(Rect::around(key, (self.cap + 0.05) * u));
+        // It goes down as the space bar does, and when it begins to work.
+        let down = smooth(0.0, 0.05, k.hit) * smooth(0.22, 0.10, k.hit);
+        let (half, v) = (self.cap * u * there, u * there);
+        let (side, face, edge) = if k.on { ([0xF0A92C, 0xD88A16], [0xFFEDA6, 0xFFCB45], 0xA8660E) } else { ([0xDDA468, 0xC98F57], [0xFBE6C2, 0xF1CD98], 0x9A6231) };
+        let body = Coat { top: side[0], low: side[1], rim: ink(edge, 1.0), wide: (0.012 * v).max(1.0), soft: 0.05 * v, shade: 0.28 };
+        c.thing(key, half, &body, 1.0, |p| (round_box(p, half, 0.080 * v), 0.0));
+        let plate = half - Vec2::new(0.026, 0.034) * v;
+        let at = key + Vec2::Y * (0.030 * down - 0.022) * v;
+        let top = Coat { top: face[0], low: face[1], rim: ink(edge, 0.0), wide: 0.0, soft: 0.022 * v, shade: 0.16 * (1.0 - down) };
+        c.thing(at, plate, &top, 1.0, |p| (round_box(p, plate, 0.062 * v), 0.0));
+        let size = (self.small(u, SMALL) * there).round();
+        text::write(c, at - Vec2::X * text::measure(words, size).x * 0.5, size, ink(0x5B3110, 1.0), words);
+    }
+}
+
+/// How large letters are that are `part` duck units high, and no smaller than `least` pixels.
+fn letters(u: f32, part: f32, least: f32) -> f32 {
+    (part * u).max(least).max(13.0).round()
+}
+/// Half the size of the key (duck units): what is written on it has to fit.
+fn cap(u: f32, least: f32) -> Vec2 {
+    let small = letters(u, SMALL, least);
+    Vec2::new(text::measure(SPACE, small).x * 0.5 + 0.55 * small, 0.86 * small) / u
+}
+/// So much room there is around a board for its shade (pixels).
+fn pad(u: f32) -> f32 {
+    (0.13 * u).ceil()
+}
+
+/// The count begins so deep in its head, and then its middle stays so far above it.
+const DEEP: f32 = 0.22;
+const CLEAR: f32 = 0.30;
+/// The last count is gone after so many seconds, and then the next one comes.
+const AWAY: f32 = 0.065;
+/// So far inside of the corner the chip is, and so much is free between it and the key.
+const IN: f32 = 0.19;
+const APART: f32 = 0.19;
+
+impl Pop {
+    fn to(&mut self, goal: f32, dt: f32) {
+        let n = (dt * 240.0).ceil().max(1.0);
+        let h = dt / n;
+        for _ in 0..n as u32 {
+            self.v += ((goal - self.x) * 900.0 - self.v * 38.0) * h;
+            self.x += self.v * h;
         }
-        let mut end = if self.key.there > 0.0 { key - KEY * u } else { cross - 0.15 * u };
-        if self.key.told > 0.0 {
-            let (mid, half, _) = self.below(cross, key, u);
-            end.x = end.x.min(mid.x - half);
+        if goal == 0.0 && self.x < 0.2 {
+            *self = Pop::default();
+        } else if (goal - self.x).abs() < 0.002 && self.v.abs() < 0.02 {
+            *self = Pop { x: goal, v: 0.0 };
         }
-        if stays {
-            keep_clear(Rect { lo: end - 0.05 * u, hi: cross + Vec2::new(0.20, if self.key.told > 0.0 { 0.46 } else { 0.20 }) * u });
+    }
+}
+
+impl Ball {
+    fn step(&mut self, goal: Vec2, dt: f32) {
+        let n = (dt * 240.0).ceil().max(1.0);
+        let h = dt / n;
+        for _ in 0..n as u32 {
+            self.v += ((goal - self.at) * 400.0 - self.v * 14.0) * h;
+            self.at += self.v * h;
+            self.spin -= (self.lean * 330.0 + self.spin * 8.0) * h;
+            self.lean += self.spin * h;
         }
-        // What the board tells need not stand in the corner, too. The count has gone before the best so far moves up to its place,
-        // and comes back when that is below it again: neither is ever written over the other.
-        let told = smooth(0.5, 1.0, self.told);
-        let all = shown * self.tally;
-        let a = all * smooth(0.5, 0.0, self.told);
-        if a > 0.0 {
-            let t = self.pop;
-            let jump = if t < 0.05 { smooth(0.0, 0.05, t) } else { smooth(0.14, 0.05, t) - 0.10 * smooth(0.14, 0.18, t) * smooth(0.26, 0.18, t) };
-            let (fill, rim) = if self.gold { (ink(GOLD, a), ink(BARK, a)) } else { (ink(BROWN, a), ink(0xFFFFFF, a)) };
-            text::write_rimmed(c, left + Vec2::X * wide * 0.5, size * (1.0 + 0.35 * jump), fill, rim, &count);
-            // On a narrow stage it would end behind the board that a game has hung up: half of a word is worse than none.
-            let ends_behind = left.x + from + long > spot(self.mid).x - BOARD * u;
-            let a = if ends_behind { a * (1.0 - smooth(0.0, 1.0, self.gone)) } else { a };
-            if !word.is_empty() && a > 0.0 {
-                // It pops up, a long one no further than a short one.
-                let k = 1.0 + 0.4 * (0.8 * u / long).min(1.0) * (-self.said.1 * 14.0).exp() * (self.said.1 * 26.0).cos();
-                // What it says to a record is as golden as the count.
-                let (fill, rim) = if self.gold && !self.beside() { (ink(GOLD, a), ink(BARK, a)) } else { (ink(CORAL, a), ink(0xFFFFFF, a)) };
-                text::write_rimmed(c, left + Vec2::new(from + long * 0.5, 0.12 * u), size_of_word * k, fill, rim, word);
+        self.t += dt;
+    }
+    /// 1: it hangs over a head at `x`, 0: beside it.
+    fn over(&self, x: f32) -> f32 {
+        smooth(0.80, 0.40, (self.at.x - x).abs())
+    }
+}
+
+/// Large round letters with a pale rim that can be read on any desktop, behind whatever is on `body`. `by`: how they are
+/// stretched and turned around their middle.
+#[allow(clippy::too_many_arguments)]
+fn numeral(c: &mut Canvas, body: &Canvas, mid: Vec2, words: &str, dress: Dress, size: f32, by: Mat2, a: f32) {
+    let size = size.round();
+    kept(format!("{words} {dress:?} {size}"), || paint(words, dress, size), |px| {
+        let from = Vec2::new(px.w as f32, px.h as f32) * 0.5;
+        // (On whole pixels as soon as it is calm, or its edges would never be sharp.)
+        let calm = by.x_axis.distance(Vec2::X) + by.y_axis.distance(Vec2::Y) < 0.02;
+        let (to, by) = if calm { ((mid - from).round() + from, Mat2::IDENTITY) } else { (mid, by) };
+        tuck(c, body, px, from, to, by, a);
+    });
+}
+fn paint(words: &str, dress: Dress, size: f32) -> Canvas {
+    let wide = text::measure_rimmed(words, size).x;
+    let pad = 0.26 * size + 3.0;
+    let mut c = Canvas::new((wide + 2.0 * pad).ceil() as usize, (0.86 * size + 2.0 * pad).ceil() as usize);
+    let mid = Vec2::new(c.w as f32, c.h as f32) * 0.5;
+    let none = ink(0, 0.0);
+    let (fill, far) = match dress {
+        Dress::Plain => (BROWN, 0.105),
+        Dress::Warm => (0x94430F, 0.105),
+        Dress::Close | Dress::Call => (0xAE3014, 0.105),
+        Dress::Gold => (GOLD, 0.135),
+    };
+    let mut bare = Canvas::new(c.w, c.h);
+    text::write_rimmed(&mut bare, mid, size, ink(fill, 1.0), none, words);
+    // From the outside to the inside: the soft shade, the warm line, the rim, the letters.
+    text::write_rimmed(&mut c, mid, size, ink(CREAM, 1.0), ink(CREAM, 1.0), words);
+    for (r, of) in [(far * size + (0.018 * size).max(1.1), SEAM), (far * size, CREAM)] {
+        c.stamp(0, 0, bare.w, &thicker(&bare, r), ink(of, 1.0));
+    }
+    if dress == Dress::Gold {
+        text::write_rimmed(&mut c, mid, size, ink(fill, 1.0), ink(BARK, 1.0), words);
+    } else {
+        c.lay(&bare, 0, 0, 1.0);
+    }
+    c
+}
+/// How much of each pixel is covered when all that is on `c` gets `r` pixels thicker all round. (There is room for that.) It is
+/// pushed to all sides, between the pixels as well: that is so much quicker than to write the words for every side again, and
+/// there is a new number in the very picture in which it jumps.
+fn thicker(c: &Canvas, r: f32) -> Vec<u8> {
+    let (w, rows) = (c.w, c.h - 1);
+    let from: Vec<u16> = c.px.iter().map(|p| p[3] as u16).collect();
+    let mut all = vec![0u8; c.px.len()];
+    for k in 0..14 {
+        let by = Vec2::from_angle(k as f32 * std::f32::consts::TAU / 14.0) * r;
+        let (whole, f) = (by.ceil().as_ivec2(), (by.ceil() - by) * 16.0);
+        let (x, y) = (f.x as u16, f.y as u16);
+        let part = [(16 - x) * (16 - y), x * (16 - y), (16 - x) * y, x * y];
+        let (right, left) = (whole.x.max(0) as usize, (-whole.x).max(0) as usize);
+        let n = w - 1 - right.max(left);
+        for y in 0..rows {
+            let to = y as i32 + whole.y;
+            if !(0..c.h as i32).contains(&to) {
+                continue;
+            }
+            let (a, b) = (&from[y * w + left..][..n + 1], &from[(y + 1) * w + left..][..n + 1]);
+            let o = &mut all[to as usize * w + right..][..n];
+            for i in 0..n {
+                let v = a[i] * part[0] + a[i + 1] * part[1] + b[i] * part[2] + b[i + 1] * part[3];
+                o[i] = o[i].max((v >> 8) as u8);
             }
         }
-        if self.best > 0 {
-            let words = format!("最好 {}", self.best);
-            let at = Vec2::new(lerp(0.02, -0.14, told) * u + text::measure_rimmed(&words, small).x * 0.5, lerp(0.48, -0.20, told) * u);
-            text::write_rimmed(c, left + at, small, ink(0x7D5836, all), ink(0xFFFFFF, all), &words);
-        }
-        self.buttons(c, cross, key, u);
-        let l = &self.line;
-        if l.there > 0.0 {
-            let (at, size) = self.ground(cam);
-            let a = shown * smooth(0.0, 1.0, l.there) * if l.still { 1.0 } else { 0.72 + 0.28 * (l.t * 3.0).cos() };
-            text::write_rimmed(c, at, size, ink(0x8A6236, a), ink(0xFFFFFF, a), &l.words);
-        }
-        if let Some((big, line)) = &self.board {
-            self.sign.hang(c, spot(self.mid + Vec2::Y * self.half.y), u, (big, line, self.gold), self.hung, shown);
-        }
-        self.lifted(c, cam);
-        self.party.draw(c, cam);
     }
-    /// The board that is being pulled up, also while the card is being rolled up below it.
-    fn lifted(&self, c: &mut Canvas, cam: &Cam) {
-        if let Some((big, line, gold, lift)) = &self.lifts {
-            let top = Self::spot(cam, self.mid + Vec2::Y * self.half.y);
-            lift.draw(c, top, cam.unit, self.half.x * self.open, |c, top| self.sign.hang(c, top, cam.unit, (big, line, *gold), self.hung, self.shown));
-        }
-    }
-
-    fn buttons(&self, c: &mut Canvas, cross: Vec2, key: Vec2, u: f32) {
-        let a = self.laid();
-        let coat = Coat { top: 0xFFFFFF, low: 0xFBEBCF, rim: ink(0xE3BE8A, 1.0), wide: (0.012 * u).max(1.0), soft: 0.05 * u, shade: 0.28 };
-        let r = CROSS * u;
-        let arm = Vec2::splat(r * 0.36);
-        c.thing(cross, Vec2::splat(r), &coat, a, |p| (circle(p, r), 0.0));
-        c.shape(cross, r, ink(0x8A5A34, a), |p| capsule(p, -arm, arm, r * 0.15).min(capsule(p, arm.perp(), -arm.perp(), r * 0.15)));
-        let k = &self.key;
-        let a = a * smooth(0.0, 1.0, k.there);
-        if a <= 0.0 {
-            return;
-        }
-        // It lets people see that it can be pressed: by itself it goes down twice, and once more.
-        let bump = |t: f32| smooth(0.0, 0.05, t) * smooth(0.22, 0.10, t);
-        let shows = if k.on { 0.0 } else { [0.95, 1.30, 3.70, 4.05].iter().fold(0.0, |m: f32, at| m.max(bump(k.t - at))) };
-        let down = bump(k.hit).max(shows);
-        // The body of the key, and on it the plate that one presses, a little smaller.
-        let half = KEY * u * (0.86 + 0.14 * k.there);
-        let (side, face, edge) = if k.on { ([0xF0A92C, 0xD88A16], [0xFFEDA6, 0xFFCB45], 0xA8660E) } else { ([0xEBCB9A, 0xDCB27A], [0xFFFFFF, 0xFFF3DE], 0xB58750) };
-        let body = Coat { top: side[0], low: side[1], rim: ink(edge, 0.85), wide: (0.010 * u).max(0.9), soft: 0.05 * u, shade: 0.28 };
-        c.thing(key, half, &body, a, |p| (round_box(p, half, 0.080 * u), 0.0));
-        let plate = half - Vec2::new(0.026, 0.034) * u;
-        let at = key + Vec2::Y * (0.030 * down - 0.022) * u;
-        let top = Coat { top: face[0], low: face[1], rim: ink(edge, 0.0), wide: 0.0, soft: 0.022 * u, shade: 0.16 * (1.0 - down) };
-        c.thing(at, plate, &top, a, |p| (round_box(p, plate, 0.062 * u), 0.0));
-        let (below, _, size) = self.below(cross, key, u);
-        text::write(c, at - Vec2::X * text::measure(SPACE, size).x * 0.5, size, ink(0x7A4A22, a), SPACE);
-        if k.told > 0.0 {
-            let a = a * k.told;
-            text::write_rimmed(c, below, size, ink(0x7D5836, a), ink(0xFFFFFF, a), k.words);
-        }
-    }
+    all
 }
-
-/// How a board goes when it has been read: its strings give a little, and then they pull it up, faster and faster, over the upper
-/// edge of the stage.
-#[derive(Clone, Copy, Debug)]
-pub struct Lift {
-    t: f32,
-    /// This long it takes.
-    len: f32,
-}
-
-impl Lift {
-    /// `hurry`: the stage is just being rolled up, too. (Else it is not much slower: the duck may already jump below it.)
-    pub fn new(hurry: bool) -> Self {
-        Lift { t: 0.0, len: if hurry { 0.16 } else { 0.20 } }
-    }
-    /// False: nothing of it is seen any more.
-    pub fn step(&mut self, dt: f32) -> bool {
-        self.t += dt;
-        self.t < self.len
-    }
-    /// How much is left of what stands on the ground about it.
-    pub fn left(&self) -> f32 {
-        smooth(0.10, 0.0, self.t)
-    }
-    /// `hang` draws the board as it would hang there: into which picture, and where in that the middle of the upper edge of the
-    /// stage is (pixels), which is at `top` in `c`. On its way it is only seen on the card: not on its rim, nor further than
-    /// `wide` to each side of the middle, where that is rolled up.
-    pub fn draw(&self, c: &mut Canvas, top: Vec2, u: f32, wide: f32, hang: impl FnOnce(&mut Canvas, Vec2)) {
-        let k = self.t / self.len;
-        let up = 1.12 * k * k * (2.0 * k - 1.0);
-        let at = (top - Vec2::new(wide.clamp(0.1, 1.7), STRINGS) * u).floor();
-        let mut own = Canvas::new((2.0 * (top.x - at.x)) as usize, (1.6 * u) as usize);
-        hang(&mut own, top - at - Vec2::Y * up * u);
-        // (While it still hangs there its strings come from as far up as ever.)
-        let rim = Vec2::new(STRINGS + HEM, STRINGS + HEM + RIM) * u * smooth(0.0, 0.20, up);
-        let w = own.w.max(1);
-        for (y, row) in own.px.chunks_exact_mut(w).enumerate().take(rim.y as usize) {
-            let k = smooth(rim.x, rim.y, y as f32);
-            row.iter_mut().for_each(|p| *p = p.map(|v| (v as f32 * k) as u8));
-        }
-        c.lay(&own, at.x as i32, at.y as i32, 1.0);
-    }
-}
-
-/// The wooden board with the result, let down on two strings: that of the rope game, and in the other one that of a record. It
-/// is painted once.
-#[derive(Clone, Debug, Default)]
-pub struct Sign(RefCell<Option<(String, Canvas)>>);
-
-impl Sign {
-    /// So far down it reaches from where it hangs, in duck units.
-    pub const DEEP: f32 = 1.01;
-    /// `top`: the middle of the upper edge of the stage, from where it hangs, in pixels. `said`: how many, what it says to that,
-    /// and whether it is a record. `t`: seconds since it came.
-    pub fn hang(&self, c: &mut Canvas, top: Vec2, u: f32, said: (&str, &str, bool), t: f32, a: f32) {
-        let (big, line, gold) = said;
-        let key = format!("{big}\n{line}\n{u}{gold}");
-        let mut kept = self.0.borrow_mut();
-        if kept.as_ref().is_none_or(|k| k.0 != key) {
-            *kept = Some((key, Self::board(big, line, gold, u)));
-        }
-        let Some((_, px)) = kept.as_ref() else { return };
-        // It drops down on its strings, bounces, and swings until it is calm.
-        let drop = 1.0 - (-6.5 * t).exp() * (12.0 * t).cos();
-        let swing = Mat2::from_angle((-1.7 * t).exp() * (5.2 * t).sin() * 0.075);
-        let from = Vec2::new(px.w as f32 * 0.5, 0.0);
-        // (On whole pixels, or its small letters would be blurred when it is calm.)
-        let to = (top + 1.0 - from).round() + from;
-        c.place(px, from, to, swing * Mat2::from_diagonal(Vec2::new(0.6 + 0.4 * drop.min(1.0), drop)), a * smooth(0.0, 0.1, t));
-    }
-    fn board(big: &str, line: &str, gold: bool, u: f32) -> Canvas {
-        let (large, small) = (0.50 * u, (0.185 * u).round().max(12.0));
-        // (The number is as high as the nails, and stays between them.)
-        let wide = (text::measure_rimmed(big, large).x + 0.56 * u).max(text::measure(line, small).x + 0.44 * u);
-        let half = Vec2::new(wide.max(1.7 * u) * 0.5, 0.41 * u).round();
-        let (pad, string) = ((0.12 * u).ceil(), (0.19 * u).round());
-        let mut c = Canvas::new((2.0 * (half.x + pad)) as usize, (string + 2.0 * half.y + pad) as usize);
-        let mid = Vec2::new(half.x + pad, string + half.y);
-        let end = half.x - 0.20 * u;
-        for x in [-end, end] {
-            // The strings come out of nowhere at the edge of the stage.
-            let coat = Coat { top: 0xFFF3DA, low: 0xF3DDB4, rim: ink(0xA77444, 0.9), wide: (0.008 * u).max(0.8), soft: 0.03 * u, shade: 0.2 };
-            c.thing(Vec2::new(mid.x + x, string * 0.5), Vec2::new(0.02 * u, string * 0.5), &coat, 1.0, |p| (p.x.abs() - 0.016 * u, 0.0));
-        }
-        let fade = 0.12 * u;
-        for (i, p) in c.px.iter_mut().enumerate().take(fade as usize * (2.0 * (half.x + pad)) as usize) {
-            let k = (i / (2.0 * (half.x + pad)) as usize) as f32 / fade;
-            *p = p.map(|v| (v as f32 * k) as u8);
-        }
-        plank(&mut c, mid, half, 0.15 * u, u * 0.012, false);
-        for x in [-end, end] {
-            nail(&mut c, mid + Vec2::new(x, -half.y + 0.10 * u), 0.030 * u);
-        }
-        text::write_rimmed(&mut c, mid - Vec2::Y * 0.11 * u, large, ink(if gold { GOLD } else { 0xFFFDF4 }, 1.0), ink(BARK, 1.0), big);
-        carve(&mut c, mid + Vec2::new(-text::measure(line, small).x * 0.5, 0.255 * u), small, line);
-        c
-    }
-}
-
-/// A big word pops up for `len` seconds, `t` of them ago: "3", "2", "1". `at` and `size` in pixels.
-pub fn shout(c: &mut Canvas, at: Vec2, size: f32, t: f32, len: f32, shown: f32, words: &str) {
-    let grow = back_out(t / 0.12) * smooth(0.0, 0.08, len - t);
-    if grow > 0.15 {
-        text::write_rimmed(c, at, size * grow, ink(0xF2643A, shown), ink(0xFFFFFF, shown), words);
-    }
-}
-
-/// A little cloud, as they float over the card. `mid`: pixels; `half`: half its width in pixels; `who`: no two are alike.
-pub fn cloud(c: &mut Canvas, mid: Vec2, half: f32, who: f32, a: f32) {
-    if half < 2.0 || a < 0.01 {
+/// Like `Canvas::place`, but it is only seen where nothing is on `body`.
+fn tuck(c: &mut Canvas, body: &Canvas, o: &Canvas, from: Vec2, to: Vec2, by: Mat2, a: f32) {
+    if by.determinant().abs() < 1e-3 || a <= 0.0 {
         return;
     }
-    let w = |k: f32| 0.05 * (who * 2.4 + k * 1.7).sin();
-    let puffs = [
-        (Vec2::new(-0.62, 0.10 + w(0.0)), 0.30),
-        (Vec2::new(-0.24 + w(1.0), -0.12), 0.41 + w(2.0)),
-        (Vec2::new(0.26, -0.06 + w(3.0)), 0.38 + w(4.0)),
-        (Vec2::new(0.66 + w(5.0), 0.12), 0.27),
-        (Vec2::new(0.0, 0.16), 0.36),
-    ];
-    let (white, low, dusk) = (tone(0xFFFFFF), tone(0xCFDDF2), tone(0x7E93B8));
-    let part = |from: f32, to: f32, n: usize| (from.max(0.0) as usize).min(n)..((to.max(0.0) as usize) + 1).min(n);
-    for y in part(mid.y - 0.72 * half, mid.y + 0.47 * half, c.h) {
-        for x in part(mid.x - 1.12 * half, mid.x + 1.12 * half, c.w) {
-            let q = (Vec2::new(x as f32 + 0.5, y as f32 + 0.5) - mid) / half;
-            let mut d = 9.0f32;
-            for (m, r) in puffs {
-                let e = (q - m).length() - r;
-                let h = (0.10 - (d - e).abs()).max(0.0) / 0.10;
-                d = d.min(e) - h * h * 0.025;
+    let size = Vec2::new(o.w as f32, o.h as f32);
+    let corners = [Vec2::ZERO, Vec2::new(size.x, 0.0), Vec2::new(0.0, size.y), size].map(|p| to + by * (p - from));
+    let (lo, hi) = corners.iter().fold((Vec2::MAX, Vec2::MIN), |(l, h), p| (l.min(*p), h.max(*p)));
+    let (lo, hi) = (lo.floor().max(Vec2::ZERO), hi.ceil().max(Vec2::ZERO).min(Vec2::new(c.w as f32, c.h as f32)));
+    let (w, back) = (c.w, by.inverse());
+    let [x0, y0, x1, y1] = [lo.x, lo.y, hi.x, hi.y].map(|v| v as usize);
+    let px = c.on([x0, y0, x1, y1]);
+    let v = |c: [u8; 4]| Vec4::from_array(c.map(f32::from));
+    for y in y0..y1 {
+        for x in x0..x1 {
+            let q = back * (Vec2::new(x as f32 + 0.5, y as f32 + 0.5) - to) + from - 0.5;
+            // (What only catches a press hides nothing.)
+            let hides = Some(body.px[y * w + x][3]).filter(|a| *a > 2).unwrap_or(0);
+            if q.x < 0.0 || q.y < 0.0 || q.x >= size.x - 1.0 || q.y >= size.y - 1.0 || hides == 255 {
+                continue;
             }
-            // Flat below, like all clouds; and with a little shade around it, or it would be lost before a pale haze.
-            d = d.max(q.y - 0.36);
-            let inside = (0.5 - d * half).clamp(0.0, 1.0);
-            let shade = 0.30 * (1.0 - (d / 0.10).clamp(0.0, 1.0)).powi(2);
-            let body = white.lerp(low, smooth(-0.30, 0.42, q.y));
-            c.put(x, y, dusk.lerp(body, inside) * (a * lerp(shade, 1.0, inside)));
+            let (at, f) = (q.y as usize * o.w + q.x as usize, q.fract());
+            let all = [at, at + 1, at + o.w, at + o.w + 1].map(|i| o.px[i]);
+            if all[0][3] | all[1][3] | all[2][3] | all[3][3] == 0 {
+                continue;
+            }
+            let all = all.map(v);
+            let p = all[0].lerp(all[1], f.x).lerp(all[2].lerp(all[3], f.x), f.y);
+            put(&mut px[y * w + x], p * (a * (1.0 - hides as f32 / 255.0)));
+        }
+    }
+}
+
+/// Half the size of the paper that a few small words need, a line for each half of them.
+fn paper(words: &str, size: f32) -> Vec2 {
+    let wide = words.split('，').map(|l| text::measure(l, size).x).fold(0.0, f32::max);
+    Vec2::new(wide * 0.5 + 0.42 * size, (0.18 + 0.62 * words.split('，').count() as f32) * size)
+}
+/// A few small words on a slip of warm white paper. `k`: how much of it is there.
+pub fn slip(c: &mut Canvas, mid: Vec2, size: f32, words: &str, rgb: u32, k: f32) {
+    if k < 0.1 {
+        return;
+    }
+    let half = paper(words, size) * k;
+    let coat = Coat { top: 0xFFFEFA, low: 0xFFF1D8, rim: ink(SEAM, 1.0), wide: (0.07 * size).max(1.0), soft: 0.35 * size, shade: 0.28 };
+    c.thing(mid, half, &coat, k.min(1.0), |p| (round_box(p, half, 0.42 * size), 0.0));
+    if k > 0.85 {
+        let rows = words.split('，').count() as f32;
+        for (i, l) in words.split('，').enumerate() {
+            let at = mid + Vec2::new(-text::measure(l, size).x * 0.5, (i as f32 - (rows - 1.0) * 0.5) * 1.24 * size);
+            text::write(c, at, size, ink(rgb, 1.0), l);
+        }
+    }
+}
+/// Somebody calls out a word: a slip with a tail that points down to whoever it is, for `len` seconds, `t` of them ago.
+pub fn shout(c: &mut Canvas, at: Vec2, size: f32, t: f32, len: f32, shown: f32, words: &str) {
+    let k = back_out(t / 0.10) * smooth(0.0, 0.08, len - t) * shown;
+    if k > 0.1 {
+        let foot = Vec2::new(0.0, 1.35 * size) * k;
+        let r = 0.22 * size * k;
+        // (The tail comes and goes with the paper: alone it would be a dot in the air.)
+        let there = k.min(1.0);
+        c.shape(at, 2.0 * size, ink(SEAM, there), |p| capsule(p, Vec2::Y * 0.6 * size * k, foot, r + (0.07 * size).max(1.0)) + r * (p.y / (1.35 * size * k)).clamp(0.0, 1.0));
+        slip(c, at, size, words, RED, k);
+        c.shape(at, 2.0 * size, ink(0xFFF1D8, there), |p| capsule(p, Vec2::Y * 0.6 * size * k, foot, r) + r * (p.y / (1.35 * size * k)).clamp(0.0, 1.0));
+    }
+}
+
+/// A round stick of wood from one spot to another.
+fn stick(c: &mut Canvas, a: Vec2, b: Vec2, r: f32) {
+    let (mid, half) = ((a + b) * 0.5, (b - a).abs() * 0.5 + r);
+    let coat = Coat { top: 0xE9B878, low: 0xC98A4B, rim: ink(0x8A5529, 1.0), wide: (0.25 * r).max(0.9), soft: 0.8 * r, shade: 0.22 };
+    c.thing(mid, half, &coat, 1.0, |p| (capsule(p, a - mid, b - mid, r), 0.0));
+}
+/// The small sign with what to do next, a line for each half of it, on its stick. `size`: how large its letters are.
+fn plate(words: &str, u: f32, size: f32) -> Canvas {
+    let lines: Vec<&str> = words.split('，').collect();
+    let wide = lines.iter().map(|l| text::measure(l, size).x).fold(0.0, f32::max);
+    let half = Vec2::new(wide * 0.5 + 0.13 * u, (lines.len() as f32 * 1.28 * size + 0.15 * u) * 0.5).round();
+    // (The stick is long enough to hold it over the head of a chick.)
+    let (pad, long) = ((0.08 * u).ceil(), (0.56 * u).round());
+    let mut c = Canvas::new((2.0 * (half.x + pad)) as usize, (pad + 2.0 * half.y + long) as usize);
+    let mid = half + pad;
+    let (x, foot) = (mid.x.max(c.w as f32 - OUTER * u), c.h as f32 - 0.06 * u);
+    stick(&mut c, Vec2::new(x, mid.y), Vec2::new(x, foot), 0.034 * u);
+    plank(&mut c, mid, half, 0.11 * u, 0.010 * u, false);
+    for (i, l) in lines.iter().enumerate() {
+        let y = mid.y + (i as f32 - (lines.len() - 1) as f32 * 0.5) * 1.28 * size;
+        carve(&mut c, Vec2::new(mid.x - text::measure(l, size).x * 0.5, y), size, l);
+    }
+    c
+}
+/// The board with the result: how many, large; below it the best so far, and what it says to that; and room for the strip.
+/// After a record it has a golden rim.
+fn result(big: &str, best: &str, line: &str, gold: bool, u: f32, small: f32) -> Canvas {
+    let large = 0.44 * u;
+    let lines = text::wrap(line, 8.0, true);
+    let wide = lines.iter().map(|l| text::measure(l, small).x).fold(text::measure_rimmed(big, large).x + 0.36 * u, f32::max);
+    let rows = lines.len() as f32 + !best.is_empty() as u8 as f32;
+    let half = Vec2::new((wide + 0.30 * u).max(1.36 * u) * 0.5, (0.53 * u + (rows * 1.20 + STRIP) * small) * 0.5).round();
+    let pad = pad(u);
+    let mut c = Canvas::new((2.0 * (half.x + pad)) as usize, (2.0 * (half.y + pad)) as usize);
+    let mid = half + pad;
+    if gold {
+        let out = half + 0.045 * u;
+        let coat = Coat { top: 0xFFE27A, low: 0xF0A92C, rim: ink(0x9A5A10, 1.0), wide: (0.012 * u).max(1.0), soft: 0.05 * u, shade: 0.30 };
+        c.thing(mid, out, &coat, 1.0, |p| (round_box(p, out, 0.19 * u), 0.0));
+    }
+    plank(&mut c, mid, half, 0.15 * u, 0.012 * u, false);
+    for x in [-1.0, 1.0] {
+        nail(&mut c, mid + Vec2::new(x * (half.x - 0.12 * u), -half.y + 0.12 * u), 0.028 * u);
+    }
+    let mut y = mid.y - half.y + 0.285 * u;
+    text::write_rimmed(&mut c, Vec2::new(mid.x, y), large, ink(if gold { GOLD } else { 0xFFFDF4 }, 1.0), ink(BARK, 1.0), big);
+    y += 0.245 * u + 0.60 * small;
+    for l in [best].into_iter().filter(|b| !b.is_empty()).chain(lines.iter().map(String::as_str)) {
+        carve(&mut c, Vec2::new(mid.x - text::measure(l, small).x * 0.5, y), small, l);
+        y += 1.20 * small;
+    }
+    c
+}
+/// The strip that is stuck to the board: what to do next, in red on white paper.
+fn strip(words: &str, small: f32) -> Canvas {
+    let wide = text::measure(words, small).x;
+    let half = Vec2::new(0.5 * wide + 0.42 * small, 0.72 * small).round();
+    let pad = (0.42 * small).ceil();
+    let mut c = Canvas::new((2.0 * (half.x + pad)) as usize, (2.0 * (half.y + pad)) as usize);
+    let mid = half + pad;
+    let coat = Coat { top: 0xFFFEFA, low: 0xFFF3DC, rim: ink(SEAM, 1.0), wide: (0.06 * small).max(1.0), soft: 0.30 * small, shade: 0.30 };
+    c.thing(mid, half, &coat, 1.0, |p| (round_box(p, half, 0.14 * small), 0.0));
+    text::write(&mut c, mid - Vec2::X * wide * 0.5, small, ink(0x952A10, 1.0), words);
+    c
+}
+
+/// What lies flat on the ground: shade, dust. It is painted here first, and then laid only where nobody stands on it.
+#[derive(Default)]
+pub struct Floor(RefCell<Canvas>);
+
+impl Floor {
+    /// For `Act::ground`: as `paint` lays it there, but not over whatever of `body` stands on it.
+    pub fn lay(&self, c: &mut Canvas, body: &Canvas, cam: &Cam, paint: &dyn Fn(&mut Canvas, &Cam)) {
+        // Nothing of it is further up than this.
+        let up = (cam.y - 0.62 * cam.unit).floor().max(0.0);
+        let (w, h) = (c.w, c.h - (up as usize).min(c.h));
+        let mut floor = self.0.borrow_mut();
+        floor.clear(w, h);
+        let mut low = *cam;
+        low.y -= up;
+        paint(&mut floor, &low);
+        let up = up as usize;
+        let px = c.on([0, up, w, up + h]);
+        for ((p, q), o) in floor.px.iter().zip(&body.px[up * w..]).zip(&mut px[up * w..]) {
+            let left = 255 - q[3] as u32;
+            if p[3] == 0 || left == 0 {
+                continue;
+            }
+            let p = p.map(|v| v as u32 * left / 255);
+            for i in 0..4 {
+                o[i] = (p[i] + (o[i] as u32 * (255 - p[3]) + 127) / 255) as u8;
+            }
+        }
+    }
+}
+
+/// How wide something round is there (see `catches`).
+pub fn round(v: f32) -> f32 {
+    (1.0 - v * v).max(0.0).sqrt()
+}
+/// Nothing is to be seen here, and yet a press lands on us and not on what lies behind: every pixel that is empty in the rows
+/// `half.y` above and below `mid`, and as far to both sides as `half.x` times what `wide` says for each row, -1 at the top to 1
+/// (pixels of the picture; the outermost ones stay empty, as everywhere).
+pub fn catches(c: &mut Canvas, mid: Vec2, half: Vec2, wide: impl Fn(f32) -> f32) {
+    let end = Vec2::new(c.w as f32, c.h as f32) - 1.0;
+    // The first pixel whose middle is not before this.
+    let next = |v: f32, end: f32| (v - 0.5).ceil().clamp(1.0, end.max(1.0)) as usize;
+    let [x0, y0] = [next(mid.x - half.x, end.x), next(mid.y - half.y, end.y)];
+    let [x1, y1] = [next(mid.x + half.x, end.x), next(mid.y + half.y, end.y)];
+    let w = c.w;
+    let px = c.on([x0, y0, x1, y1]);
+    for y in y0..y1 {
+        let r = half.x * wide((y as f32 + 0.5 - mid.y) / half.y).clamp(0.0, 1.0);
+        let (from, to) = (next(mid.x - r, end.x), next(mid.x + r, end.x));
+        for p in &mut px[y * w + from..y * w + to] {
+            p[3] = p[3].max(1);
         }
     }
 }
 
 #[cfg(test)]
-pub(crate) mod tests {
+mod tests {
     use super::*;
-    use crate::pet::{Area, Ask, Means, Pet, Pointer};
+    use crate::pet::{Area, Means, Pet, Pointer};
     use crate::util::Now;
 
     /// How clearly letters stand out from what is around them: 1 not at all, 21 black on white; people who do not see well
-    /// need 4.5 (WCAG 2). `other` is the same picture, but for those letters.
-    pub(crate) fn clear(one: &Canvas, other: &Canvas) -> f32 {
-        let part = |v: u8| {
-            let v = v as f32 / 255.0;
-            if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+    /// need 4.5 (WCAG 2). `other` is the same picture, but for those letters. Half the pixels of small letters are only half a
+    /// letter: so it is the darkest and the lightest quarter of them that count.
+    fn plain(one: &Canvas, other: &Canvas) -> f32 {
+        let light = |p: &[u8; 4]| {
+            let part = |v: u8| if v < 11 { v as f32 / 255.0 / 12.92 } else { ((v as f32 / 255.0 + 0.055) / 1.055).powf(2.4) };
+            0.2126 * part(p[0]) + 0.7152 * part(p[1]) + 0.0722 * part(p[2]) + 0.05
         };
-        let light = |p: &[u8; 4]| 0.2126 * part(p[0]) + 0.7152 * part(p[1]) + 0.0722 * part(p[2]) + 0.05;
         let mut all: Vec<f32> = one.px.iter().zip(other.px.iter()).filter(|(a, b)| a != b).map(|(a, _)| light(a)).collect();
         all.sort_by(f32::total_cmp);
-        // The dark ones and the light ones of them, each as most are.
-        let n = all.len();
-        let k = all.partition_point(|l| l * l < all[0] * all[n - 1]);
-        all[(k + n) / 2] / all[k / 2]
+        all[all.len() * 7 / 8] / all[all.len() / 8]
     }
 
-    fn stage() -> (Hud, Cam) {
-        let (mid, half) = (Vec2::new(0.0, 1.43), Vec2::new(2.76, 1.90));
-        (Hud::new(mid, half, 41), Cam::new(half.x * 60.0, (mid.y + half.y) * 60.0, 60.0, 0.0))
-    }
-
-    #[test]
-    fn every_pixel_of_the_stage_catches_a_press() {
-        let (mut h, cam) = stage();
-        for (checks, k) in [0.0, 0.0005, 0.03, 0.3, 0.8, 0.98, 1.0].into_iter().flat_map(|k| [(false, k), (true, k)]) {
-            h.checks = checks;
-            h.spread(k);
-            let mut c = Canvas::new((h.half.x * 120.0) as usize, (h.half.y * 120.0) as usize);
-            h.behind(&mut c, &cam);
-            h.roll(&mut c, &cam);
-            let (w, high) = (c.w, c.h);
-            let inside = |i: usize| i % w > 0 && i % w < w - 1 && i / w > 0 && i / w < high - 1;
-            assert!(c.px.iter().enumerate().all(|(i, p)| (p[3] > 0) == inside(i)), "{k}");
-            // What cannot be seen has no colour either.
-            assert!(k > 0.0 || c.px.iter().all(|p| *p == [0, 0, 0, p[3].min(1)]));
-            h.front(&mut c, &cam);
+    /// Three desktops: a white page full of small black words, dark code with coloured ones, a meadow in full bloom.
+    const DESKS: [&str; 3] = ["a white page", "dark code", "a meadow"];
+    fn desk(which: &str, w: usize, h: usize) -> Canvas {
+        let mut c = Canvas::new(w, h);
+        let hash = |x: usize, y: usize| (x * 7919 + y * 104_729 + 13) * 2_654_435_761 % 4_294_967_291 >> 7;
+        for (i, p) in c.px.iter_mut().enumerate() {
+            let (x, y) = (i % w, i / w);
+            // (Strokes as wide as those of small letters, in lines.)
+            let stroke = y % 24 < 14 && hash(x / 2, y / 2) % 5 < 2;
+            let rgb: [u8; 3] = match which {
+                "a white page" => if stroke { [0x20; 3] } else { [0xFF; 3] },
+                "dark code" => if stroke { [[0x9C, 0xDC, 0xFE], [0xCE, 0x91, 0x78], [0x6A, 0x99, 0x55], [0xD4, 0xD4, 0xD4]][hash(x / 60, y / 24) % 4] } else { [0x1E, 0x1E, 0x1E] },
+                _ => [[0xE8, 0x5A, 0x3C], [0xF7, 0xD9, 0x4C], [0x2F, 0x5D, 0x2B], [0xF4, 0xE9, 0xF2], [0x8A, 0x6B, 0xD1], [0x6E, 0x7C, 0xB4]][hash(x / 9, y / 9) % 6],
+            };
+            *p = [rgb[0], rgb[1], rgb[2], 255];
         }
+        c
+    }
+    /// A picture on a desktop, as people see it.
+    fn seen(on: &str, paint: &dyn Fn(&mut Canvas)) -> Canvas {
+        let mut c = Canvas::new(520, 440);
+        paint(&mut c);
+        let mut d = desk(on, c.w, c.h);
+        d.lay(&c, 0, 0, 1.0);
+        d
     }
 
-    /// On a dark desktop it would look grey, on a white one nobody would see where it ends.
-    #[test]
-    fn nothing_shows_through_the_card_and_a_faint_shade_lies_around_it() {
-        let (mut h, cam) = stage();
+    fn stage(u: f32) -> (Hud, Cam) {
+        let (mid, half) = (Vec2::new(0.0, 1.13), Vec2::new(2.13, 1.30));
+        let mut h = Hud::new(mid, half, 41);
         h.shown = 1.0;
-        for (keys, checks) in [(None, false), (None, true), (Some(true), false)] {
-            (h.keys, h.checks) = (keys, checks);
-            let mut c = Canvas::new((h.half.x * 120.0) as usize, (h.half.y * 120.0) as usize);
-            h.behind(&mut c, &cam);
-            let (w, mid) = (c.w, Vec2::new(c.w as f32, c.h as f32) * 0.5);
-            for (i, p) in c.px.iter().enumerate() {
-                let at = Vec2::new((i % w) as f32 + 0.5, (i / w) as f32 + 0.5) - mid;
-                // Pixels outside of its edge. (It lies on whole ones: up to one beside the place where it should.)
-                let d = round_box(at, mid - HEM * 60.0, ROUND * 60.0);
-                assert!(p[3] == 255 || d > -2.0, "{at} {p:?}");
-                assert!(p[3] <= 45 || d < 2.0 || keys.is_some(), "{at} {p:?}");
-                assert!(p[..3].iter().all(|v| *v <= p[3]), "{at} {p:?}");
+        (h, Cam::new(260.0, 400.0, u, 0.0))
+    }
+    /// So long that whatever comes or goes has come or gone.
+    fn rests(h: &mut Hud) {
+        (0..240).for_each(|_| h.step(1.0 / 60.0));
+    }
+
+    /// There is no card behind the words any more. So each brings its own ground: whatever lies on the desktop, black on white,
+    /// colours on black or a photograph of flowers, all that is to be read stands out from it; at full size, for the small duck,
+    /// and as small as a narrow telephone makes it.
+    #[test]
+    fn what_is_written_can_be_read_on_every_desktop() {
+        let none = Canvas::new(520, 440);
+        for on in DESKS {
+            for u in [100.0, 82.0, 74.0] {
+                // (The same letters in another order take up the same room.)
+                type Told = (&'static str, [&'static str; 2], fn(&mut Hud, &str));
+                let all: [Told; 11] = [
+                    ("the count", ["68", "86"], |h, n| h.count(n.parse().unwrap())),
+                    ("the count after many good ones", ["68", "86"], |h, n| {
+                        h.vigor = 1.0;
+                        h.count(n.parse().unwrap());
+                    }),
+                    ("the count just before the record", ["68", "86"], |h, n| {
+                        h.close = 1.0;
+                        h.count(n.parse().unwrap());
+                    }),
+                    ("the count of a record", ["68", "86"], |h, n| {
+                        h.gold = true;
+                        h.count(n.parse().unwrap());
+                    }),
+                    ("the word beside the count", ["还差 3", "差还 3"], |h, w| {
+                        h.count(38);
+                        h.note = w.into();
+                    }),
+                    ("the word at a record", ["新纪录！", "录纪新！"], |h, w| {
+                        (h.gold, h.note) = (true, w.into());
+                        h.count(42);
+                    }),
+                    ("the sign", ["点一下，跳一下", "一点下，一跳下"], |h, w| h.hint = Some(if w.starts_with('点') { "点一下，跳一下" } else { "一点下，一跳下" })),
+                    ("how many, on the board", ["68 个！", "86 个！"], |h, w| h.board = Some((w.into(), "有点东西吧。".into()))),
+                    ("how many, on the board at a record", ["68 个！", "86 个！"], |h, w| {
+                        h.gold = true;
+                        h.board = Some((w.into(), "有点东西吧。".into()));
+                    }),
+                    ("what it says, on the board", ["有点东西吧。", "点有西东吧。"], |h, w| h.board = Some(("23 个！".into(), w.into()))),
+                    ("what to do next, stuck to the board", ["点一下再来", "一点下来再"], |h, w| {
+                        h.board = Some(("23 个！".into(), "有点东西吧。".into()));
+                        h.hint = Some(if w.starts_with('点') { "点一下再来" } else { "一点下来再" });
+                    }),
+                ];
+                for (what, words, tell) in all {
+                    let [one, other] = words.map(|w| {
+                        let (mut h, cam) = stage(u);
+                        tell(&mut h, w);
+                        rests(&mut h);
+                        seen(on, &|c| {
+                            h.over(c, &none, &cam, 2.1);
+                            h.sign(c, &cam, Vec2::new(320.0, 330.0), 0.0, 1.0);
+                            h.board(c, &cam, &Raised { at: Vec2::new(0.0, 2.2), size: 1.0, ..Raised::default() });
+                        })
+                    });
+                    let k = plain(&one, &other);
+                    assert!(k >= 4.5, "{what} on {on}, {u} pixels for a unit: {k:.2}");
+                }
+                // The key, before it works and after.
+                for works in [false, true] {
+                    let key = |words: &'static str| {
+                        let (mut h, _) = stage(u);
+                        h.keys = Some(works);
+                        h.hand = Some(h.key());
+                        rests(&mut h);
+                        seen(on, &|c| h.keycap(c, Vec2::new(260.0, 200.0), u, 1.0, words))
+                    };
+                    let k = plain(&key("用空格跳"), &key("空用跳格"));
+                    assert!(k >= 4.5, "what is on the key ({works}), on {on}, {u} pixels for a unit: {k:.2}");
+                }
             }
         }
     }
 
+    /// A pale rim runs all round the letters of the count, and is so wide that nothing of the desktop touches them.
     #[test]
-    fn the_cross_and_the_key() {
-        let (mut h, mut cam) = stage();
-        let corner = h.mid + h.half;
-        assert!(h.closes(corner - Vec2::splat(0.40)) && h.closes(corner - Vec2::new(0.20, 0.48)));
-        assert!(!h.closes(h.mid) && !h.closes(corner - Vec2::new(0.98, 0.38)));
-        assert!(!h.keyed(h.key()));
-        h.keys = Some(false);
-        assert!(h.keyed(h.key()) && !h.closes(h.key()) && !h.keyed(h.cross()) && !h.keyed(h.mid));
-        // Both can be pressed all over, also when the camera looks down on the stage.
-        cam = Cam::new(cam.x, cam.y, cam.unit, 0.21);
-        let mut c = Canvas::new(330, 210);
-        h.shown = 1.0;
-        h.step(1.0);
-        h.buttons(&mut c, Hud::spot(&cam, h.cross()), Hud::spot(&cam, h.key()), cam.unit);
-        for (i, p) in c.px.iter().enumerate().filter(|p| p.1[3] == 255) {
-            let at = cam.stage(Vec2::new((i % 330) as f32 + 0.5, (i / 330) as f32 + 0.5));
-            assert!(h.closes(at) || h.keyed(at) || at.y < h.key().y - KEY.y, "{at} {p:?}");
+    fn the_rim_of_the_count_keeps_the_desktop_off_its_letters() {
+        for u in [100.0, 74.0] {
+            for gold in [false, true] {
+                let (mut h, cam) = stage(u);
+                h.gold = gold;
+                h.count(86);
+                rests(&mut h);
+                let mut c = Canvas::new(520, 440);
+                h.over(&mut c, &Canvas::new(520, 440), &cam, 2.1);
+                let is = |x: i32, y: i32| c.px[y as usize * c.w + x as usize];
+                // (Where the letters are: dark, or of gold; the rim is neither.)
+                let letter = |p: [u8; 4]| p[3] == 255 && if gold { p[2] < 0x50 && p[0] > 0xF0 } else { p[0] < 0x70 };
+                let r = (0.09 * SIZE * u) as i32;
+                let mut looked = 0;
+                for y in r..c.h as i32 - r {
+                    for x in r..c.w as i32 - r {
+                        if letter(is(x, y)) {
+                            looked += 1;
+                            for (dx, dy) in [(r, 0), (-r, 0), (0, r), (0, -r)] {
+                                assert!(is(x + dx, y + dy)[3] >= 250, "gold {gold}, {u} pixels for a unit: at {x}, {y} the desktop is {r} pixels from a letter");
+                            }
+                        }
+                    }
+                }
+                assert!(looked > 200, "{looked}");
+            }
         }
     }
 
-    /// On a low telephone the stage is so small that its cross is no larger than a crumb. A finger that comes down 20 pixels beside
-    /// it has hit it all the same, in both games; anywhere else on the stage a press is one for the game.
+    /// The count comes out of the duck's head and stands over it: never before its face, nor before anything else that somebody
+    /// stands there with.
     #[test]
-    fn a_finger_finds_the_cross_on_a_small_stage() {
+    fn the_count_hangs_behind_the_duck() {
+        let (mut h, cam) = stage(100.0);
+        let mut duck = Canvas::new(520, 440);
+        for y in 190..400 {
+            duck.px[y * 520 + 180..y * 520 + 340].fill([240, 230, 210, 255]);
+        }
+        h.head = Vec2::new(0.0, 2.05);
+        h.rest = Vec2::new(0.0, 2.35);
+        for n in [1, 2, 38, 100] {
+            h.count(n);
+            for i in 0..40 {
+                h.step(1.0 / 60.0);
+                let [mut c, mut alone] = [0, 1].map(|_| Canvas::new(520, 440));
+                h.over(&mut c, &duck, &cam, 2.1);
+                h.over(&mut alone, &Canvas::new(520, 440), &cam, 2.1);
+                assert!(c.px.iter().zip(duck.px.iter()).all(|(c, d)| d[3] == 0 || c[3] == 0), "{n}, picture {i}: it lies on the duck");
+                // A tenth of a second (and what the last one needs to be gone), and it is out: all of it can be seen.
+                let [some, all] = [&c, &alone].map(|c| c.px.iter().filter(|p| p[3] > 200).count());
+                assert!(i <= 13 || all > 700 && some * 100 > 94 * all, "{n}, picture {i}: one sees {some} of its {all} pixels");
+            }
+        }
+    }
+
+    /// The next one does not come before the last one is gone, and that is in no time: nobody has to ask which of two is right, nor
+    /// to read 5 and 6 as fifty-six. Neither when somebody is quicker than that, nor when it counts three, two, one meanwhile.
+    #[test]
+    fn there_is_only_one_count() {
+        let (mut h, _) = stage(100.0);
+        h.count(7);
+        rests(&mut h);
+        let mut n = 7;
+        for (i, wait) in [30, 2, 1, 9, 5, 3, 40].into_iter().cycle().take(60).enumerate() {
+            if i % 9 == 8 { h.call("3", 0.2) } else { h.count({ n += 1; n }) }
+            for k in 0..wait {
+                assert!(h.out.is_none() || h.stands(100.0, 2.1).is_none(), "{n}, picture {k}: two at once");
+                h.step(1.0 / 60.0);
+            }
+        }
+        rests(&mut h);
+        h.count(8);
+        assert!(h.out.as_ref().is_some_and(|o| o.0 == n.to_string()));
+        (0..6).for_each(|_| h.step(1.0 / 60.0));
+        assert!(h.out.is_none() && h.stands(100.0, 2.1).is_some_and(|s| s.words == "8"));
+        h.count(0);
+        (0..6).for_each(|_| h.step(1.0 / 60.0));
+        let mut c = Canvas::new(520, 440);
+        h.over(&mut c, &Canvas::new(520, 440), &Cam::new(260.0, 400.0, 100.0, 0.0), 2.1);
+        assert!(c.px.iter().all(|p| p[3] == 0), "nothing has been counted, and yet something stands there");
+    }
+
+    /// When the board is up it tells the count, and nothing else does: of the word that stood beside the count nothing is left
+    /// either. It sinks with all that is written on it when it goes.
+    #[test]
+    fn the_board_tells_the_count() {
+        let (mut h, cam) = stage(60.0);
+        let up = Raised { at: Vec2::new(0.0, 2.2), size: 1.0, ..Raised::default() };
+        let paint = |h: &mut Hud, n: u32, board: bool| {
+            h.count = n;
+            let mut c = Canvas::new(520, 440);
+            h.over(&mut c, &Canvas::new(520, 440), &cam, 2.1);
+            if board {
+                h.board(&mut c, &cam, &up);
+            }
+            c.px.to_vec()
+        };
+        h.count(128);
+        h.note = "还差 2".into();
+        rests(&mut h);
+        h.board = Some(("128 个！".into(), "有点东西吧。".into()));
+        // The count goes first, and then the board comes.
+        for i in 0..30 {
+            h.step(1.0 / 60.0);
+            let counts = h.out.is_some() || h.stands(60.0, 2.1).is_some();
+            assert!(!counts || h.held.there == 0.0, "picture {i}: it stands there twice");
+        }
+        assert!(h.held.there == 1.0 && h.spots(60.0, 2.1).iter().all(Option::is_none));
+        rests(&mut h);
+        let beside = paint(&mut h, 0, true);
+        h.note.clear();
+        assert!(beside == paint(&mut h, 0, true), "a piece of the word beside the count is left");
+        // What to do next is stuck to its lower corner, and hides nothing of what stands there.
+        h.hint = Some("点一下再来");
+        rests(&mut h);
+        let (with, foot) = (paint(&mut h, 0, true), 400 - (2.2 * 60.0) as usize);
+        let other: Vec<usize> = with.iter().zip(&beside).enumerate().filter(|(_, (a, b))| a != b).map(|(i, _)| i / 520).collect();
+        // (Letters end 14 pixels over that edge, and its soft shade is three pixels wide.)
+        assert!(other.len() > 600 && other[0] + 17 > foot, "it begins {} pixels over the lower edge", foot - other[0]);
+        let high = |px: &[[u8; 4]]| px.iter().position(|p| p[3] > 200).map(|i| i / 520);
+        let (full, mut last) = (paint(&mut h, 0, true), 0);
+        h.board = None;
+        for _ in 0..8 {
+            h.step(1.0 / 60.0);
+            let Some(top) = high(&paint(&mut h, 0, true)) else { continue };
+            assert!(top >= last && top >= high(&full).unwrap(), "it does not sink");
+            last = top;
+        }
+        assert!(last > high(&full).unwrap() + 20, "it is gone from one picture to the next");
+        rests(&mut h);
+        assert!(high(&paint(&mut h, 0, true)).is_none());
+    }
+
+    /// Chip and key keep out of sight until a hand comes near. Then they are there, solid, and never a pale shadow of themselves; and
+    /// close by the chip is somewhat larger. For fingers, which do not hover, the chip is always there, and there is no key. When
+    /// nothing is left to be pressed both are gone.
+    #[test]
+    fn the_chip_and_the_key_show_when_a_hand_comes_near() {
+        let look = |hand: Option<Vec2>, fingers: bool, keys: Option<bool>, closed: bool| {
+            let (mut h, cam) = stage(100.0);
+            (h.hand, h.fingers, h.keys) = (hand, fingers, keys);
+            rests(&mut h);
+            h.closed = closed;
+            let mut last = (0, 0, 0);
+            for _ in 0..60 {
+                h.step(1.0 / 60.0);
+                let mut c = Canvas::new(520, 440);
+                h.front(&mut c, &cam);
+                let at = |p: Vec2| c.px[(cam.y - p.y * 100.0) as usize * 520 + (cam.x + p.x * 100.0) as usize][3];
+                last = (at(h.cross()), at(h.key()), c.px.iter().enumerate().filter(|(i, p)| p[3] == 255 && i % 520 > 435).count());
+                assert!([last.0, last.1].iter().all(|a| [0, 255].contains(a)), "{last:?}");
+            }
+            last
+        };
+        let far = look(Some(Vec2::new(-6.0, 1.0)), false, Some(false), false);
+        let around = look(Some(Vec2::new(-1.2, 0.8)), false, Some(false), false);
+        let near = look(Some(Vec2::new(1.6, 1.9)), false, Some(false), false);
+        assert_eq!(far, (0, 0, 0));
+        assert_eq!((around.0, around.1, near.0, near.1), (255, 255, 255, 255));
+        assert!(around.2 > 400 && near.2 > around.2 * 5 / 4, "the chip is {} pixels large, and {} close by", around.2, near.2);
+        assert!(matches!(look(None, true, None, false), (255, 0, _)));
+        // With the space bar the hand may be anywhere; but how to give that back can still be seen.
+        assert_eq!(look(None, false, Some(true), false).1, 255);
+        for (hand, fingers, keys) in [(Some(Vec2::new(1.9, 2.2)), false, Some(false)), (None, true, None), (None, false, Some(true))] {
+            assert_eq!(look(hand, fingers, keys, true), (0, 0, 0));
+        }
+    }
+
+    /// The nearer the record, the less can the count keep still; as many as the record is as near as it gets, and never something to
+    /// be sad about. With the next one it is golden.
+    #[test]
+    fn the_count_knows_how_near_the_record_is() {
+        let (mut h, _) = stage(100.0);
+        let mut last = 0.0;
+        for n in 0..14 {
+            h.nears(n, 12, 10);
+            assert_eq!(h.gold, n > 12, "{n}");
+            assert_eq!(h.close > 0.0, (9..=12).contains(&n), "{n}");
+            assert!(h.close > last || !(9..=12).contains(&n), "{n}: {} after {last}", h.close);
+            h.count = n;
+            assert_eq!(h.dress(), if n > 12 { Dress::Gold } else if n >= 9 { Dress::Close } else { Dress::Plain }, "{n}");
+            last = h.close;
+        }
+        // Fewer than so many were no record.
+        h.nears(8, 9, 10);
+        assert!(h.close == 0.0 && !h.gold);
+        h.nears(10, 9, 10);
+        assert!(!h.gold);
+    }
+
+    /// Whoever catches presses for the count and for the word beside it knows where they are: all of it, and what lies between it and
+    /// the head.
+    #[test]
+    fn a_press_on_the_count_can_be_caught() {
+        for (n, vigor) in [(7, 0.0), (38, 0.0), (40, 1.0), (108, 1.0)] {
+            let (mut h, cam) = stage(100.0);
+            (h.head, h.rest, h.vigor) = (Vec2::new(0.1, 2.05), Vec2::new(0.1, 2.86), vigor);
+            h.count(n);
+            h.note = "还差 3".into();
+            for i in 0..60 {
+                h.step(1.0 / 60.0);
+                let mut c = Canvas::new(520, 440);
+                h.over(&mut c, &Canvas::new(520, 440), &cam, 2.1);
+                let spots = h.spots(100.0, 2.1);
+                let (mut all, mut out) = (0, 0);
+                for (k, _) in c.px.iter().enumerate().filter(|p| p.1[3] > 200) {
+                    let at = Vec2::new((k % 520) as f32 + 0.5 - cam.x, cam.y - (k / 520) as f32 - 0.5) / 100.0;
+                    all += 1;
+                    out += !spots.iter().flatten().any(|(mid, half)| ((at - *mid).abs() - *half).max_element() < 0.0) as u32;
+                }
+                // (It may lean as it flies.)
+                assert!(all == 0 || out * 100 < if i < 24 { 25 } else { 9 } * all, "{n}, picture {i}: {out} of {all} pixels are not caught");
+            }
+            let low = h.spots(100.0, 2.1)[1].map(|(mid, half)| mid.y - half.y);
+            assert!(low.is_some_and(|y| y < 2.2), "between the count and the head nothing is caught: {low:?}");
+        }
+    }
+
+    #[test]
+    fn a_press_on_the_chip_ends_it_and_one_on_the_key_does_not() {
+        let (mut h, cam) = stage(100.0);
+        assert!(h.closes(h.cross() + Vec2::new(0.17, -0.17)) && !h.closes(h.mid) && !h.keyed(h.key()));
+        h.keys = Some(false);
+        assert!(!h.keyed(h.key()), "nobody sees it");
+        h.hand = Some(h.cross());
+        rests(&mut h);
+        assert!(h.keyed(h.key()) && !h.closes(h.key()) && !h.keyed(h.cross()) && !h.keyed(h.mid));
+        // Both can be pressed wherever they are seen.
+        let mut c = Canvas::new(520, 440);
+        h.front(&mut c, &cam);
+        let mut on = 0;
+        for (i, _) in c.px.iter().enumerate().filter(|p| p.1[3] == 255) {
+            let at = Vec2::new((i % 520) as f32 + 0.5 - cam.x, cam.y - (i / 520) as f32 - 0.5) / 100.0;
+            assert!(h.closes(at) || h.keyed(at), "{at}");
+            on += 1;
+        }
+        assert!(on > 1500, "{on}");
+    }
+
+    /// On a telephone everything is small, and its chip no larger than a crumb. A finger that comes down 20 pixels beside it has hit
+    /// it all the same, in both games; anywhere else among them a press is one for the game.
+    #[test]
+    fn a_finger_finds_the_cross_when_all_is_small() {
         let noon = Now { unix: 1.77e9, hour: 15, minute: 0, month: 3, day: 12, weekday: 4 };
         let (mut p, mut t, mut bad) = (Pet::new(7, noon), 0.0f64, Vec::new());
-        // Presses so many pixels beside the cross, or at a place of the stage: is the game over soon after that, and how high has
-        // the duck jumped meanwhile?
-        let mut press = |name: &str, with: &str, u: f32, by: Vec2, at: Option<Vec2>| {
+        // Presses so many pixels beside the cross, or at a place beside the feet of the duck: is the game over soon after that, and
+        // how high has the duck jumped meanwhile?
+        let mut press = |name: &str, with: &str, u: f32, by: Vec2, at: Option<Vec2>, between: bool| {
             p.means = Means::Touch;
             p.letters = 0.85;
             p.areas = vec![Area { x: 0.0, y: 0.0, w: 6.6 * u.max(56.0), h: 600.0, scale: u / 100.0 }];
@@ -866,17 +1353,15 @@ pub(crate) mod tests {
                 high.max(p.pose().at.y)
             });
             run(&mut p, 3.0);
-            let size = p.stage().unwrap();
-            let corner = if name == "rope" { Vec2::new(2.9075, 3.4925) } else { Vec2::new(0.5 * size.x - 0.1, size.y - 0.55) };
             let (feet, unit) = (p.spot, p.unit());
             let on = |q: Vec2| feet + Vec2::new(q.x, -q.y) * unit;
-            // What comes down beside the cloth the page moves onto it before it is a press: it looks around in rings, and then goes
-            // a little further (`aim` in crates/web).
-            let edge = on(corner);
-            let cloth = |q: &Vec2| q.x < edge.x - 1.0 && q.y > edge.y + 1.0;
-            let at = at.map_or(on(corner - 0.40) + by, |at| on(at * corner));
-            let mut around = (0..48).map(|i| (16.0 * (1 + i / 16) as f32 / 3.0, Vec2::from_angle(i as f32 * std::f32::consts::TAU / 16.0)));
-            let at = if cloth(&at) { at } else { around.find(|(r, way)| cloth(&(at + way * r))).map_or(at, |(r, way)| at + way * (r + 3.0)) };
+            if between {
+                // (Fingers have what lies between them only while the rope goes round.)
+                p.pointer(Pointer::Down(on(Vec2::Y)));
+                p.pointer(Pointer::Up(on(Vec2::Y)));
+                run(&mut p, 0.34);
+            }
+            let at = at.map_or(p.cross().unwrap() + by, on);
             assert!(p.pointer(Pointer::Down(at)), "{name} at {u} pixels: nothing is there to press, {by:.0} beside the cross");
             p.pointer(Pointer::Up(at));
             let high = run(&mut p, 0.6);
@@ -884,18 +1369,18 @@ pub(crate) mod tests {
             (p.stage().is_none(), high)
         };
         for (name, with) in [("rope", "game"), ("catch", "")] {
-            for u in [27.0, 32.5, 40.2, 60.0, 100.0] {
+            for u in [32.5, 40.2, 60.0, 82.0, 100.0] {
                 for i in 0..16 {
                     let by = Vec2::from_angle(i as f32 * std::f32::consts::TAU / 16.0) * 19.9;
-                    if !press(name, with, u, by, None).0 {
+                    if !press(name, with, u, by, None, false).0 {
                         bad.push(format!("{name} at {u} pixels: {by:.0} beside the cross"));
                     }
                 }
-                // In the middle, on both sides, and in the right half further up, down to the ground.
-                for at in [Vec2::new(0.0, 0.5), Vec2::new(-0.5, 0.4), Vec2::new(0.5, 0.4), Vec2::new(0.45, 0.8), Vec2::new(0.85, 0.35), Vec2::new(0.0, 0.85)] {
-                    let (over, high) = press(name, with, u, Vec2::ZERO, Some(at));
+                // The duck, a chick, the rope beside its feet, and where between them there is nothing to be seen.
+                for (i, at) in [Vec2::new(0.0, 1.0), Vec2::new(-1.62, 0.35), Vec2::new(1.62, 0.35), Vec2::new(0.0, 0.1), Vec2::new(-1.2, 0.05), Vec2::new(1.15, 0.8), Vec2::new(-1.1, 1.3)].into_iter().enumerate() {
+                    let (over, high) = press(name, with, u, Vec2::ZERO, Some(at), name == "rope" && i > 3);
                     if over || name == "rope" && high < 0.2 {
-                        bad.push(format!("{name} at {u} pixels, a press at {at} of the stage: over {over}, it jumps {high:.2} high"));
+                        bad.push(format!("{name} at {u} pixels, a press at {at}: over {over}, it jumps {high:.2} high"));
                     }
                 }
             }
@@ -903,213 +1388,11 @@ pub(crate) mod tests {
         assert!(bad.is_empty(), "{} {bad:#?}", bad.len());
     }
 
-    /// With a mouse there is a key beside the cross. On a small stage a press on it is for the key, however near that is; and where
-    /// the stage is large, or there is no page, everything is as it always was.
-    #[test]
-    fn beside_a_small_cross_the_key_keeps_its_presses() {
-        let (mut h, _) = stage();
-        h.keys = Some(false);
-        let places: Vec<Vec2> = (0..60 * 40).map(|i| h.mid + h.half - Vec2::new((i % 60) as f32, (i / 60) as f32) * 0.04).collect();
-        let all = |h: &Hud| places.iter().map(|at| (h.closes(*at), h.keyed(*at))).collect::<Vec<_>>();
-        let was = all(&h);
-        for (letters, unit) in [(0.0, 74.0), (0.85, 100.0), (1.7, 200.0)] {
-            h.touch(letters, unit);
-            assert!(all(&h) == was, "{unit} pixels");
-        }
-        h.touch(0.85, 27.0);
-        let now = all(&h);
-        assert!(now.iter().zip(&was).all(|(n, w)| n.1 == w.1 && !(n.0 && n.1) && (n.0 || !w.0)));
-        assert!(now.iter().filter(|n| n.0).count() > 2 * was.iter().filter(|w| w.0).count());
-    }
-
-    #[test]
-    fn a_record_is_a_party_once() {
-        let (mut h, _) = stage();
-        h.step(0.01);
-        assert!(!h.party.lively());
-        h.gold = true;
-        h.step(0.01);
-        assert!(h.party.lively());
-        (0..80).for_each(|_| h.step(0.1));
-        assert!(!h.party.lively());
-    }
-
-    /// The count and the word beside it, at the proudest moment of all; also while an answer to something else stands on the
-    /// ground. (So large that hardly any pixel is only half a letter.)
-    #[test]
-    fn what_stands_in_the_corner_at_a_record_can_be_read() {
-        let u = 400.0;
-        for answer in [false, true] {
-            let seen = |count: u32, note: &str| {
-                let mut h = Hud { shown: 1.0, count, note: note.into(), gold: true, was_gold: true, calls: answer, ..Hud::new(Vec2::new(0.0, 1.43), Vec2::new(2.76, 1.90), 41) };
-                assert!(!answer || h.tell("拍好了，在下载里"));
-                (0..60).for_each(|_| h.step(1.0 / 60.0));
-                assert_eq!(h.written(), [if answer { "拍好了，在下载里" } else { "" }, "", note]);
-                let mut c = Canvas::new((2.6 * u) as usize, (1.4 * u) as usize);
-                c.px.fill([0xA6, 0xD6, 0xF2, 255]);
-                h.front(&mut c, &Cam::new(2.76 * u, 3.33 * u, u, 0.0));
-                c
-            };
-            for (what, other) in [("the count", seen(86, "新纪录！")), ("the word", seen(68, "录纪新！"))] {
-                let k = clear(&seen(68, "新纪录！"), &other);
-                assert!(k >= 4.5, "{what} at a record, with an answer {answer}: {k:.2}");
-            }
-        }
-    }
-
-    #[test]
-    fn the_board_tells_the_count() {
-        let (mut h, cam) = stage();
-        h.shown = 1.0;
-        let seen = |h: &mut Hud, n: u32| {
-            h.count = n;
-            let mut c = Canvas::new(330, 210);
-            h.front(&mut c, &cam);
-            c.px.to_vec()
-        };
-        h.board = Some(("128 个！".into(), "有点东西吧。".into()));
-        h.step(0.1);
-        assert!(seen(&mut h, 128) != seen(&mut h, 5));
-        // When it hangs there, nothing is left in the corner that it could cover.
-        (0..9).for_each(|_| h.step(0.1));
-        assert!(seen(&mut h, 128) == seen(&mut h, 5));
-        h.board = None;
-        (0..9).for_each(|_| h.step(0.1));
-        assert!(seen(&mut h, 128) != seen(&mut h, 5));
-    }
-
-    /// Also while the board comes and goes the two lines in the corner are never written over each other: they are as far apart as
-    /// when they stand there.
-    #[test]
-    fn the_count_and_the_best_make_way_for_each_other() {
-        let (mut h, _) = stage();
-        let u = 100.0;
-        let cam = Cam::new(h.half.x * u, (h.mid.y + h.half.y) * u, u, 0.0);
-        (h.shown, h.count) = (1.0, 23);
-        let (mut both, mut rest) = (0, 0);
-        for i in 0..80 {
-            if i % 40 == 5 {
-                h.board = if i < 40 { Some(("23 个！".into(), "有点东西吧。".into())) } else { None };
-            }
-            h.step(1.0 / 60.0);
-            // What is seen of each of them, without the board.
-            let seen = |best: u32, told: f32| {
-                let h = Hud { best, told, board: None, ..h.clone() };
-                let mut c = Canvas::new((2.4 * u) as usize, (1.4 * u) as usize);
-                c.px.fill([0xA6, 0xD6, 0xF2, 255]);
-                h.front(&mut c, &cam);
-                c.px.to_vec()
-            };
-            let [none, count] = [1.0, h.told].map(|told| seen(0, told));
-            let best = seen(41, h.told);
-            let over = none.iter().zip(&count).zip(&best).filter(|((n, c), b)| n != c && b != c).count();
-            // (Their rims touch.)
-            rest = if i == 0 { over } else { rest };
-            assert!(over <= rest, "{:.2} s after the board has come or gone: {over} pixels of one lie on the other, and {rest} when both are at rest", (i % 40 - 5) as f32 / 60.0);
-            both += (count != none) as usize;
-        }
-        assert!((40..75).contains(&both), "the count was seen in {both} pictures");
-    }
-
-    /// How a game is left when its board hangs there.
-    #[derive(Clone, Copy, Debug, PartialEq)]
-    enum Out {
-        Tap,
-        Key,
-        Cross,
-        /// Nobody does anything any more.
-        Late,
-        /// Something from the menu takes its place.
-        Other,
-    }
-
-    /// A game of `name` is over and its board hangs there; `way` out. Picture by picture, from the last one before that on until
-    /// nothing is left of the board: how far down it reaches from the upper edge of the stage, and how much of that edge is not empty
-    /// (duck units).
-    fn goes(name: &str, with: &str, best: u32, wide: f32, way: Out) -> Vec<[f32; 2]> {
-        let noon = |t: f64| Now { unix: 1.77e9 + t, hour: 15, minute: 0, month: 3, day: 12, weekday: 4 };
-        let (mut p, mut t) = (Pet::new(7, noon(0.0)), 0.0);
-        (p.memory.born, p.memory.catch_best, p.memory.rope_best) = (1.7e9, best, best);
-        (p.memory.jumps, p.means) = (100, Means::Page);
-        p.areas = vec![Area { x: 0.0, y: 0.0, w: wide, h: 860.0, scale: (wide / 650.0).min(1.0) }];
-        p.spot = Vec2::new(wide * 0.5, 700.0);
-        p.come_home();
-        p.home = p.spot;
-        p.play(crate::acts::by_name(name, with).unwrap(), 0.0);
-        let mut go = |p: &mut Pet| {
-            t += 1.0 / 60.0;
-            p.tick(1.0 / 60.0, noon(t));
-            t
-        };
-        // (When it is over, what has come of it is saved.)
-        while name == "catch" && !p.asks().contains(&Ask::Save) {
-            assert!(go(&mut p) < 80.0, "it never ends");
-        }
-        (0..240).for_each(|_| { go(&mut p); });
-        let size = p.stage().unwrap();
-        let corner = if name == "rope" { Vec2::new(2.9075, 3.4925) } else { Vec2::new(size.x * 0.5 - 0.1, size.y - 0.55) };
-        let look = |p: &mut Pet| {
-            let (u, at) = (p.unit(), p.spot);
-            let (left, top) = (at.x - 0.80 * u, at.y - corner.y * u);
-            let f = p.frame();
-            let px = |x: f32, y: f32| f.body.px[(y - f.y as f32) as usize * f.body.w + (x - f.x as f32) as usize];
-            // Wood, strings and cream are warm, the sky is not. Beside its letters.
-            let warm = |x: f32, y: f32| { let q = px(x, y); q[3] > 200 && q[0] as i32 > q[2] as i32 + 3 };
-            let row = |y: f32| (0..10).filter(|i| warm(left + 0.016 * u * *i as f32, y)).count() >= 6;
-            // (Below the rim of the card, and the seam of the cloth.)
-            let far = (26..125).rev().map(|k| k as f32 * 0.01).find(|k| row(top + k * u)).unwrap_or(0.0);
-            let out = (0..200).filter(|i| px(at.x + (*i as f32 - 100.0) * 0.012 * u, top + 0.02 * u)[3] > 60).count();
-            [far, out as f32 * 0.012]
-        };
-        let mut all = vec![look(&mut p)];
-        let on = |p: &Pet, q: Vec2| p.spot + Vec2::new(q.x, -q.y) * p.unit();
-        match way {
-            Out::Tap => p.pointer(Pointer::Down(on(&p, Vec2::new(0.2, 1.0)))),
-            Out::Cross => p.pointer(Pointer::Down(on(&p, corner - 0.40))),
-            Out::Key => p.pointer(Pointer::Key),
-            Out::Other => { p.play(crate::acts::by_name("feed", "").unwrap(), 0.0); true }
-            Out::Late => true,
-        };
-        while all[all.len() - 1][0] > 0.0 {
-            assert!(all.len() < 600, "{name}, {way:?}: it hangs there for ever");
-            go(&mut p);
-            all.push(look(&mut p));
-        }
-        // (Up to then it has only hung there.)
-        all.split_off(if way == Out::Late { all.len().saturating_sub(20) } else { 0 })
-    }
-
-    /// It hangs on two strings: they give a little, and then they pull it up over the edge of the stage. It is gone in no time, but
-    /// not from one picture to the next.
-    #[test]
-    fn a_board_is_pulled_up_on_its_strings() {
-        let (mut bad, mut looked) = (Vec::new(), 0);
-        for (name, with, best) in [("rope", "end:fly", 41), ("rope", "end:toss", 41), ("catch", "itself", 200), ("catch", "itself", 0)] {
-            for (way, wide) in [(Out::Tap, 1600.0), (Out::Key, 1600.0), (Out::Cross, 1600.0), (Out::Late, 1600.0), (Out::Other, 1600.0), (Out::Tap, 390.0), (Out::Other, 390.0)] {
-                if way == Out::Key && name == "catch" {
-                    continue;
-                }
-                let all = goes(name, with, best, wide, way);
-                let (hung, gone) = (all[0][0], all.len() - 1);
-                let sinks = all.iter().map(|a| a[0]).fold(0.0, f32::max) - hung;
-                let fast = all.windows(2).map(|w| w[0][0] - w[1][0]).fold(0.0, f32::max);
-                // (A shade lies there already, and two strings go up there.)
-                let out = all[1..].iter().map(|a| a[1]).fold(0.0, f32::max) - all[0][1];
-                let what = format!("{name} {with} after {best}, {way:?}, {wide} wide: it hangs {hung:.2} deep, sinks by {sinks:.3}, goes up by {fast:.2} at once, is gone after {gone} pictures; {out:.2} more of the edge is not empty");
-                println!("{what}");
-                if hung < 0.70 || !(0.005..0.09).contains(&sinks) || fast > 0.60 || !(8..=20).contains(&gone) || out > 0.2 {
-                    bad.push(what);
-                }
-                looked += 1;
-            }
-        }
-        assert!(looked > 20 && bad.is_empty(), "{bad:#?}");
-    }
-
-    /// So many seconds after it was asked to play, on a screen so wide: it and its stage; and what makes the clock go on by 1/60 s.
+    /// So many seconds after it was asked to play, on a screen so wide: it and those who play with it; and what makes the clock go on by
+    /// 1/60 s.
     fn amid(name: &str, with: &str, secs: f32, wide: f32) -> (Pet, impl FnMut(&mut Pet)) {
-        let noon = |t: f64| Now { unix: 1.77e9 + t, hour: 15, minute: 0, month: 3, day: 12, weekday: 4 };
-        let (mut p, mut t) = (Pet::new(7, noon(0.0)), 0.0);
+        let noon = Now { unix: 1.77e9, hour: 15, minute: 0, month: 3, day: 12, weekday: 4 };
+        let (mut p, mut t) = (Pet::new(7, noon), 0.0);
         (p.memory.born, p.memory.catch_best, p.memory.rope_best) = (1.7e9, 41, 41);
         p.areas = vec![Area { x: 0.0, y: 0.0, w: wide, h: 860.0, scale: (wide / 650.0).min(1.0) }];
         p.spot = Vec2::new(wide * 0.5, 700.0);
@@ -1118,39 +1401,51 @@ pub(crate) mod tests {
         p.play(crate::acts::by_name(name, with).unwrap(), 0.0);
         let mut go = move |p: &mut Pet| {
             t += 1.0 / 60.0;
-            p.tick(1.0 / 60.0, noon(t));
+            p.tick(1.0 / 60.0, noon.later(t));
         };
         (0..(secs * 60.0) as usize).for_each(|_| go(&mut p));
         (p, go)
     }
+    /// How much there is of the yellow of chicks (square duck units; a little of the beak is as yellow), and one spot of it to the left
+    /// of the duck, near the ground.
+    fn yellow(p: &mut Pet) -> (f32, Vec2) {
+        let (u, spot) = (p.unit(), p.spot);
+        let f = p.frame();
+        let all = f.body.px.iter().enumerate().filter(|(_, q)| q[3] == 255 && q[0] > 235 && (170..232).contains(&q[1]) && q[2] < 120);
+        let all: Vec<Vec2> = all.map(|(i, _)| Vec2::new(f.x as f32 + (i % f.body.w) as f32, f.y as f32 + (i / f.body.w) as f32)).collect();
+        let left: Vec<Vec2> = all.iter().copied().filter(|q| q.x < spot.x - 0.7 * u && q.y > spot.y - 0.8 * u).collect();
+        (all.len() as f32 / (u * u), left.get(left.len() / 2).copied().unwrap_or_default())
+    }
 
-    /// The other game is chosen, or the same one again, while the stage of the last one is still there, with its board or in the middle of
-    /// it: that is rolled up first, picture by picture, and then the next one comes. Neither lies on the other, and no stage vanishes at
-    /// once.
+    /// The other game is chosen, or the same one again, while those of the last one are still there, with the board or in the middle of
+    /// it: they go behind the duck first, picture by picture, and then the next ones come. There are never four chicks, and none of them
+    /// is gone at once.
     #[test]
-    fn one_stage_is_put_away_before_the_next_one_comes() {
+    fn one_game_is_put_away_before_the_next_one_comes() {
         let mut bad = Vec::new();
         for (name, with, secs) in [("rope", "end:fly", 3.0), ("rope", "", 3.0), ("catch", "itself", 47.0), ("catch", "itself", 12.0)] {
             for (next, wide) in [("rope", 1600.0), ("catch", 1600.0), ("rope", 390.0), ("catch", 390.0)] {
                 let (mut p, mut go) = amid(name, with, secs, wide);
-                // How wide the stage is, on the ground before their feet.
-                let look = |p: &mut Pet| {
-                    let (u, at) = (p.unit(), p.spot);
-                    let f = p.frame();
-                    let y = (at.y + 0.40 * u - f.y as f32) as usize;
-                    f.body.px[y * f.body.w..][..f.body.w].iter().filter(|q| q[3] > 200).count() as f32 / u
-                };
-                let mut all = vec![look(&mut p)];
+                let (mut all, mut packs) = (vec![yellow(&mut p).0], 0);
                 p.play(crate::acts::by_name(next, "").unwrap(), 0.3);
-                for _ in 0..150 {
+                for i in 1..=150 {
                     go(&mut p);
-                    all.push(look(&mut p));
+                    all.push(yellow(&mut p).0);
+                    if p.rolls_up() {
+                        packs = i;
+                    }
                 }
-                let falls = all.windows(2).map(|w| w[0] - w[1]).fold(0.0, f32::max) / all[0];
-                let (gone, least) = all.iter().enumerate().fold((0, f32::MAX), |m, (i, w)| if *w < m.1 { (i, *w) } else { m });
-                let what = format!("{name} {with} for {secs} s, then {next}, {wide} wide: the stage is {:.2} wide, falls by {:.0}% at once, is {least:.2} wide after {gone} pictures, and in the end {:.2}", all[0], falls * 100.0, all[150]);
+                let least = all.iter().copied().fold(f32::MAX, f32::min);
+                let gone = all.iter().position(|w| *w < least + 0.01).unwrap();
+                let most = all[..=gone].iter().copied().fold(0.0, f32::max);
+                let falls = all[..=gone].windows(2).map(|w| w[0] - w[1]).fold(0.0, f32::max);
+                // Until all is put away nobody new is there.
+                let early = all[gone..=packs.max(gone)].iter().copied().fold(0.0, f32::max);
+                let what = format!("{name} {with} for {secs} s, then {next}, {wide} wide: {:.2} yellow, at most {most:.2}, falls by {falls:.2} at once, to {least:.3} after {gone} pictures, is {early:.3} until the {packs}th, and in the end {:.2}", all[0], all[150]);
                 println!("{what}");
-                if all[0] < 3.0 || falls > 0.12 || least > 0.02 || !(15..22).contains(&gone) || all[150] < 3.0 {
+                // (Those who gather what is left of the snacks have a longer way home, and run.)
+                let fast = if name == "rope" { 0.12 } else { 0.28 };
+                if all[0] < 0.25 || most > all[0] + 0.1 || falls > fast || early > 0.03 || !(8..24).contains(&gone) || !(12..40).contains(&packs) || all[150] < 0.4 {
                     bad.push(what);
                 }
             }
@@ -1158,18 +1453,17 @@ pub(crate) mod tests {
         assert!(bad.is_empty(), "{bad:#?}");
     }
 
-    /// Fingers close on a stage that is just being rolled up, and pull: the duck stays where it is, and so does its home, whatever has been
-    /// chosen. The press is ours all the same, and not that of what lies below.
+    /// Fingers close on a chick that just runs off because something else has been chosen, and pull: the duck stays where it is, and so
+    /// does its home. The press is ours all the same, and not that of what lies below.
     #[test]
-    fn a_stage_that_is_rolled_up_takes_nobody_along() {
+    fn those_who_are_put_away_take_nobody_along() {
         for (name, with, secs) in [("rope", "", 3.0), ("catch", "itself", 12.0)] {
             for next in ["rope", "catch", "feed"] {
                 let (mut p, mut go) = amid(name, with, secs, 1600.0);
                 p.play(crate::acts::by_name(next, "").unwrap(), 0.3);
                 (0..6).for_each(|_| go(&mut p));
-                p.frame();
-                let (home, at) = (p.home, p.spot + Vec2::new(-0.9, 0.30) * p.unit());
-                assert!(p.solid(at) && p.pointer(Pointer::Down(at)), "{name}, then {next}: nothing is there");
+                let (home, at) = (p.home, yellow(&mut p).1);
+                assert!(p.solid(at) && p.pointer(Pointer::Down(at)), "{name}, then {next}: nothing is there at {at:.0}");
                 for i in 1..40 {
                     p.pointer(Pointer::Move(at + 4.0 * i as f32 * Vec2::X));
                     go(&mut p);
@@ -1182,29 +1476,109 @@ pub(crate) mod tests {
         }
     }
 
+    /// On a small telephone the words of the page are right above a game, and what the duck says is large there. No picture reaches
+    /// further up than the game does.
     #[test]
-    fn the_key_fades_in_and_out() {
-        let (mut h, cam) = stage();
-        h.shown = 1.0;
-        let seen = |h: &Hud| {
-            let mut c = Canvas::new(330, 210);
-            h.front(&mut c, &cam);
-            c.px[cam.at(h.key().extend(0.0)).y as usize * 330 + (cam.at(h.key().extend(0.0)).x - 14.0) as usize][3]
-        };
-        assert_eq!(seen(&h), 0);
-        h.keys = Some(false);
-        let mut last = 0;
-        for _ in 0..4 {
-            h.step(0.08);
-            assert!(seen(&h) > last);
-            last = seen(&h);
+    fn on_a_small_telephone_it_speaks_below_the_ceiling() {
+        let noon = Now { unix: 1.77e9, hour: 15, minute: 0, month: 3, day: 12, weekday: 4 };
+        for (name, with, top) in [("rope", "game", 3.56f32), ("catch", "", 4.2)] {
+            for u in [28.0f32, 32.5, 47.8, 60.0] {
+                for seed in 0..6 {
+                    let mut p = Pet::new(seed, noon);
+                    (p.means, p.letters) = (Means::Touch, 0.85);
+                    p.areas = vec![Area { x: 0.0, y: 0.0, w: 6.6 * u.max(56.0), h: 600.0, scale: u / 100.0 }];
+                    p.spot = Vec2::new(p.areas[0].w * 0.5, 600.0);
+                    p.come_home();
+                    p.home = p.spot;
+                    p.play(crate::acts::by_name(name, with).unwrap(), 0.0);
+                    for i in 0..240 {
+                        p.tick(1.0 / 60.0, noon.later(i as f64 / 60.0));
+                        // (Till then it has not begun, and may say what it always says.)
+                        if p.stage().is_none() || i % 4 > 0 {
+                            continue;
+                        }
+                        let (feet, said) = (p.spot.y, p.words().map(str::to_string));
+                        let f = p.frame();
+                        let high = [f.body, f.air].iter().filter_map(|c| c.px.iter().position(|p| p[3] > 60).map(|i| i / c.w)).min().unwrap_or(0);
+                        let up = (feet - (f.y as f32 + high as f32)) / u;
+                        assert!(up < top + 2.0 / u, "{name} at {u} pixels, {seed}: after {i} pictures it reaches {up:.2} up, and says {said:?}");
+                    }
+                }
+            }
         }
-        assert_eq!(last, 255);
-        // On its way out it is still seen, and cannot be pressed any more.
-        h.keys = None;
-        h.step(0.08);
-        assert!(seen(&h) > 0 && seen(&h) < 255 && !h.keyed(h.key()));
-        h.step(0.2);
-        assert_eq!(seen(&h), 0);
+    }
+
+    /// With a mouse there is a key beside the cross. However small or large all is, a press on the key is for the key, one on the cross
+    /// for the cross, and none for both; and where all is small a press near the cross is one on it.
+    #[test]
+    fn beside_a_small_cross_the_key_keeps_its_presses() {
+        for (letters, unit) in [(0.0, 74.0), (0.0, 100.0), (0.0, 134.0), (0.85, 100.0), (1.7, 200.0), (0.85, 60.0), (0.85, 40.0), (0.85, 27.0)] {
+            let (mut h, _) = stage(100.0);
+            h.touch(letters, unit);
+            (h.keys, h.hand) = (Some(false), Some(h.key()));
+            rests(&mut h);
+            let (mut keys, mut chips) = (0, 0);
+            for i in 0..120 * 60 {
+                let at = h.mid + h.half + Vec2::new(0.4 - (i % 120) as f32 * 0.04, 0.4 - (i / 120) as f32 * 0.04);
+                let (closes, keyed) = (h.closes(at), h.keyed(at));
+                assert!(!(closes && keyed), "{unit} pixels: {at} is for both");
+                let on = ((at - h.key()).abs() - h.cap).max_element() < 0.0;
+                assert!(keyed || !on, "{unit} pixels: {at} is on the key");
+                assert!(closes || keyed || at.distance(h.cross()) > h.rim().max(h.finger), "{unit} pixels: {at} is on the cross");
+                (keys, chips) = (keys + keyed as u32, chips + closes as u32);
+            }
+            assert!(keys > 100 && chips > 100, "{unit} pixels: {keys} and {chips}");
+        }
+    }
+
+    /// An answer to something else that people wait for comes on the sign, for as long as it takes to read it. Then that says again
+    /// what to do. While the board is up, or nobody is there, somebody else has to tell it.
+    #[test]
+    fn an_answer_stands_on_the_sign_for_a_while() {
+        let (mut h, _) = stage(100.0);
+        h.hint = Some("点一下，跳一下");
+        rests(&mut h);
+        assert_eq!(h.written(), ["点一下，跳一下", "", ""]);
+        assert!(h.tell("拍好了，在下载里"));
+        let read = (0..600).filter(|_| {
+            h.step(1.0 / 60.0);
+            h.written() == ["", "", "拍好了，在下载里"]
+        });
+        let read = read.count();
+        assert!((150..200).contains(&read), "it can be read for {read} pictures");
+        assert_eq!(h.written(), ["点一下，跳一下", "", ""]);
+        h.board = Some(("5 个！".into(), "热身而已。".into()));
+        assert!(!h.tell("拍好了，在下载里"));
+        h.board = None;
+        h.shown = 0.4;
+        assert!(!h.tell("拍好了，在下载里"));
+    }
+
+    /// Where a press is only kept from what lies behind there is nothing to be seen: no colour, and the least there is of anything.
+    #[test]
+    fn what_catches_a_press_cannot_be_seen() {
+        let mut c = Canvas::new(100, 80);
+        c.px[40 * 100 + 50] = [90, 80, 70, 255];
+        catches(&mut c, Vec2::new(25.0, 105.0), Vec2::new(45.0, 95.0), |v| if v * 95.0 + 105.0 > 20.0 { 1.0 } else { 0.0 });
+        for (i, p) in c.px.iter().enumerate() {
+            let (x, y) = (i % 100, i / 100);
+            let inside = (1..70).contains(&x) && (20..79).contains(&y);
+            let want = if (x, y) == (50, 40) { [90, 80, 70, 255] } else { [0, 0, 0, inside as u8] };
+            assert_eq!(*p, want, "{x}, {y}");
+        }
+    }
+
+    /// Dust and shade lie on the ground: not on whoever stands there.
+    #[test]
+    fn what_lies_on_the_ground_does_not_lie_on_anybody() {
+        let cam = Cam::new(100.0, 150.0, 60.0, 0.21);
+        let (mut c, mut body) = (Canvas::new(200, 200), Canvas::new(200, 200));
+        for y in 120..160 {
+            body.px[y * 200 + 80..y * 200 + 120].fill([200, 200, 200, 255]);
+        }
+        Floor::default().lay(&mut c, &body, &cam, &|c, cam| c.wash(Vec2::new(cam.x, cam.y), 60.0, |_| (0x402010, 0.4)));
+        let on = |x: usize, y: usize| c.px[y * 200 + x][3];
+        assert!(on(60, 150) > 90 && on(140, 150) > 90 && on(100, 165) > 90);
+        assert!(body.px.iter().zip(c.px.iter()).all(|(b, c)| b[3] == 0 || c[3] == 0));
     }
 }

@@ -717,8 +717,8 @@ fn it_tells_how_the_picture_came_out() {
     }
 }
 
-/// When the menu is closed the game calls three, two, one, in large letters in the middle of the sky; and just then the answer
-/// comes. Neither is written over the other, and there is time to read both. What it has said in a bubble while the menu was open
+/// When the menu is closed the game calls three, two, one, in large letters over the head of the duck; and just then the answer
+/// comes, on the sign that a chick holds. Neither is written over the other, and there is time to read both. What it has said in a bubble while the menu was open
 /// does not hang before the numbers either.
 #[test]
 fn an_answer_does_not_stand_in_the_way_of_three_two_one() {
@@ -761,23 +761,33 @@ fn an_answer_does_not_stand_in_the_way_of_three_two_one() {
                 }
                 let written = l.p.written().iter().any(|w| !w.is_empty() && lines(Say::Copied).iter().any(|(t, _)| t.starts_with(w)));
                 read += written as usize;
+                // (They go along with its head.)
+                let over = Vec2::new(l.p.where_is(Vec3::Y * 1.9).x, at.y);
                 let f = l.p.frame();
-                let (lo, hi) = (at + Vec2::new(-0.36, -3.25) * u, at + Vec2::new(0.36, -2.35) * u);
-                let there: Vec<[u8; 4]> = (lo.y as i32..hi.y as i32).flat_map(|y| (lo.x as i32..hi.x as i32).map(move |x| (x - f.x, y - f.y))).map(|(x, y)| {
-                    if x < 0 || y < 0 || x as usize >= f.body.w { [0; 4] } else { f.body.px.get(y as usize * f.body.w + x as usize).copied().unwrap_or_default() }
-                }).collect();
-                // Letters as red as nothing else up there.
-                let number = there.iter().filter(|p| p[0] > 225 && p[1] < 130 && p[2] < 100).count() as f32 > 0.04 * u * u;
+                let (lo, hi) = (over + Vec2::new(-0.36, -3.25) * u, over + Vec2::new(0.36, -2.35) * u);
+                let there = |c: &gaga_core::canvas::Canvas| -> Vec<[u8; 4]> {
+                    (lo.y as i32..hi.y as i32).flat_map(|y| (lo.x as i32..hi.x as i32).map(move |x| (x - f.x, y - f.y))).map(|(x, y)| {
+                        if x < 0 || y < 0 || x as usize >= c.w { [0; 4] } else { c.px.get(y as usize * c.w + x as usize).copied().unwrap_or_default() }
+                    }).collect()
+                };
+                let (air, body) = (there(f.air), there(f.body));
+                // Letters as red as nothing else up there; and how much of the place is taken up, whatever by.
+                let red = air.iter().filter(|p| p[3] == 255 && (150..200).contains(&p[0]) && p[1] < 90 && p[2] < 60).count() as f32;
+                let taken = air.iter().zip(&body).filter(|(a, b)| a[3].max(b[3]) > 60).count() as f32;
+                let number = red > 0.02 * u * u;
                 both += (written && number) as usize;
                 says += (number && l.p.words().is_some()) as usize;
-                seen.push((number, there));
+                seen.push((number, red, taken));
             }
             (seen, read, both, says)
         };
         let ((plain, none, ..), (told, read, both, says)) = (run(false), run(true));
         assert!(none == 0 && read > 60 * 3 / 2 && both > 60, "{what}: the answer is there for {read} pictures, a number with it in {both}");
-        let hit = plain.iter().zip(&told).filter(|(a, b)| a.0 && a != b).count();
-        assert!(hit == 0, "{what}: the answer reaches the numbers in {hit} pictures");
+        // (The numbers sit on its head, and that is never quite still: neither a hair to one side counts, nor a single picture in
+        // which one of them is just popping up.)
+        let other = |a: f32, b: f32| (a - b).abs() > 0.15 * a;
+        let hit = plain.iter().zip(&told).filter(|(a, b)| a.0 && (other(a.1, b.1) || other(a.2, b.2))).count();
+        assert!(hit < 3, "{what}: the answer reaches the numbers in {hit} pictures");
         assert!(says == 0, "{what}: a bubble stands there with a number for {says} pictures");
     }
 }

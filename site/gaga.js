@@ -10,7 +10,7 @@ import { snap } from './snap.js'
 
 const ASKS = [, 'hide', 'show', 'quit', 'help', 'save', 'keys', 'keys-back', 'copy']
 /// The page's copy of w.state().
-const STATE = ['hour', 'minute', 'ahead', 'bedtime', 'asleep', 'away', 'mood', 'volume', 'hidden', 'band', 'unit', 'x', 'y', 'held', 'plays', 'both']
+const STATE = ['hour', 'minute', 'ahead', 'bedtime', 'asleep', 'away', 'mood', 'volume', 'hidden', 'band', 'unit', 'x', 'y', 'held', 'plays', 'both', 'grips']
 /// Pixels per duck unit that a middling phone still draws sixty times a second.
 const CALM = 210
 /// Whatever is marked like this lies above the duck.
@@ -418,9 +418,10 @@ export async function gaga(stage, { program = fetch(new URL('gaga.wasm', import.
   for (const what of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart', 'scroll']) {
     window.addEventListener(what, () => { touched = performance.now() }, { passive: true, capture: true })
   }
-  // During a game the whole cloth is held, not only the duck.
+  // As long as it plays all of them are held, not only the duck; but when it waits for people, or shows them how it went, they may
+  // want to move the page. (Those who run after snacks need more room than those who skip.)
   if (window.matchMedia('(any-pointer: coarse)').matches) on('step', s => {
-    const [gw, gh, high, round] = s.plays ? [8.6, 4.4, 4.2, 0] : [1.7, 2.1, 2.05, 45], top = Math.max(s.roof, s.y - high * s.unit)
+    const [gw, gh, high, round] = !s.grips ? [1.7, 2.1, 2.05, 45] : act === 'rope' ? [4.4, 3.9, 3.5, 0] : [8.6, 4.4, 4.2, 0], top = Math.max(s.roof, s.y - high * s.unit)
     grip.style.cssText = `width:${gw * s.unit}px;height:${s.y + (gh - high) * s.unit - top}px;border-radius:${round}%;display:${here() && s.away < 0 ? 'block' : 'none'};` +
       `transform:translate3d(${s.x - gw * s.unit / 2}px,${top}px,0)`
   })

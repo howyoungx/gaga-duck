@@ -57,7 +57,7 @@ dependencies = [
 
 [[package]]
 name = "gaga-core"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "glam",
  "wide",
@@ -65,14 +65,14 @@ dependencies = [
 
 [[package]]
 name = "gaga-web"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "gaga-core",
 ]
 
 [[package]]
 name = "gaga-win"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "gaga-core",
  "png",
@@ -135,7 +135,7 @@ checksum = "3a219298ac11a56ea9a6d2120044824d6f01aeb034955e7af7bc16858527deea"
 
 [[package]]
 name = "studio"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "gaga-core",
  "glam",

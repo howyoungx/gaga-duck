@@ -161,8 +161,8 @@ h1 .hard { color: var(--hard); cursor: pointer }
 /* Only where it reaches no word above it. On a narrow telephone the button for the link stands in a row of its own, and one of
    these lines breaks. */
 @media (max-width: 389px) and (max-height: 797px), (max-width: 899px) and (max-height: 735px) { .doc { display: none } }
-/* A game wants a clear stage. */
-.doc { transition: opacity .3s, visibility .3s } .plays .doc { opacity: 0; visibility: hidden }
+/* A game wants room: those who play stand where these two are. */
+.doc, .hello .fine { transition: opacity .3s, visibility .3s } .plays .doc, .plays .hello .fine { opacity: 0; visibility: hidden }
 .doc.full { position: fixed; z-index: 20; inset: 0; align-self: stretch; width: auto !important; height: auto !important; margin: 0; border-radius: 0; display: grid; grid-template-rows: auto 1fr; animation: grow .32s cubic-bezier(.2, .8, .2, 1) }
 .doc.full .paper { width: min(760px, 100%); margin: 0 auto; padding: 5vh 28px; font-size: clamp(18px, 2.4vw, 26px) }
 .doc.full .paper::after { content: "你在全屏，它自己躲开了。"; display: block; margin-top: 2.2em; padding-top: 1.1em; border-top: 2px dashed var(--line); font-weight: 900; color: var(--beak) }
@@ -476,11 +476,8 @@ details p { padding: 0 2em 18px 0; color: var(--soft) }
   .why { display: grid; grid-template-columns: repeat(3, 1fr); gap: 30px; margin-top: 34px } .why > div + div { margin: 0 }
 }
 
-/* The stage of a game is as wide as it is: on a small computer the line beside the button would end beneath it, so it goes below the
-   button. In a low window what the page has to tell stands just there: where there is room beside the button, it goes only while
-   they play. */
+/* On a small computer the duck stands close to the button: the line beside it goes below it. */
 @media (min-width: 900px) and (max-width: 1365px) and (min-height: 680px), (min-width: 900px) and (max-width: 1099px) and (min-height: 600px) { .hello .fine { flex-basis: 100% } }
-@media (min-width: 900px) and (max-width: 1559px) and (min-height: 600px) { .plays .hello .fine { flex-basis: 100% } }
 
 /* All of its buttons fit on the bar of a small computer, also those that only come while its clock is turned on. */
 @media (min-width: 900px) and (max-width: 1399px) {

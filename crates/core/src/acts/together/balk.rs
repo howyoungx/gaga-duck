@@ -122,6 +122,10 @@ fn own(act: &str) -> &'static [(&'static str, fn() -> Box<dyn Act>)] {
 fn staged(act: &str) -> bool {
     matches!(act, "rope" | "catch")
 }
+/// On its right a chick holds up a sign that says what to do.
+fn signed(act: &str) -> bool {
+    act == "rope"
+}
 
 /// What it does about it that people want something of it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -250,7 +254,7 @@ fn says(p: &mut Pet, how: usize, what: &'static str) {
     p.pout = Some(Pout { words: words.to_string(), ..Pout::new(Some(how), what) });
     p.answers(words);
     if staged(what) {
-        p.bubble.aside();
+        p.bubble.aside(signed(what));
     }
 }
 /// The same for the studio and for tests, by name. False: there is no such way.
@@ -335,8 +339,8 @@ impl Balk {
     fn tell(&mut self, c: &mut Ctx, what: Say) {
         c.tell(what);
         self.feet = c.bubble.words().is_some_and(|w| w.contains('脚'));
-        if self.then.as_ref().is_some_and(|a| staged(a.name())) {
-            c.bubble.aside();
+        if let Some(game) = self.then.as_ref().map(|a| a.name()).filter(|a| staged(a)) {
+            c.bubble.aside(signed(game));
         }
     }
     /// It lets them wait in one of the ways it has for everything. False: that is over.

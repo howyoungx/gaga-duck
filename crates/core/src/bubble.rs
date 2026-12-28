@@ -170,8 +170,9 @@ pub struct Bubble {
     whole: bool,
     /// These words can as well be left out (see `or_not`).
     light: bool,
-    /// The sky above its head is needed for something else in a moment (see `aside`).
+    /// The sky above its head is needed for something else in a moment (see `aside`), and so is that to its right.
     aside: bool,
+    left: bool,
     /// Its belly says them (see `mutter`), and the bubble hangs there.
     low: Option<Side>,
     t: f32,
@@ -206,7 +207,7 @@ impl Default for Bubble {
     fn default() -> Self {
         text::warm();
         Bubble {
-            words: String::new(), reply: None, then: None, answered: false, whole: false, light: false, aside: false, low: None, t: 0.0, len: 0.0, must: 0.0, next: None, born: 0.0, float: None,
+            words: String::new(), reply: None, then: None, answered: false, whole: false, light: false, aside: false, left: false, low: None, t: 0.0, len: 0.0, must: 0.0, next: None, born: 0.0, float: None,
             heads: None, seen: [0.0, 0.0, f32::MAX], floor: f32::MAX, spare: [0.0; 2], short: [false; 2], set: None, size: None, before: None, face: None, place: None,
         }
     }
@@ -220,7 +221,7 @@ impl Bubble {
         }
         self.words = words.to_string();
         (self.reply, self.then) = (None, None);
-        (self.answered, self.whole, self.light, self.aside, self.low) = (false, false, false, false, None);
+        (self.answered, self.whole, self.light, self.aside, self.left, self.low) = (false, false, false, false, false, None);
         (self.set, self.face, self.float, self.size, self.before) = (None, None, None, None, None);
         (self.t, self.born) = (0.0, 0.0);
         self.len = 1.6 + words.chars().count() as f32 * 0.16;
@@ -281,9 +282,9 @@ impl Bubble {
     }
     /// What it has just begun to say hangs beside its head from the beginning, where there is room for that: in a moment a stage unrolls
     /// around it, and what a game shows needs the sky above its head. Else these words would go somewhere else in the middle of a
-    /// sentence.
-    pub(crate) fn aside(&mut self) {
-        self.aside = true;
+    /// sentence. `left`: on that side, for on the other one something goes up in a moment, too.
+    pub(crate) fn aside(&mut self, left: bool) {
+        (self.aside, self.left) = (true, left);
     }
     /// What it has just begun to say can be read at once: there is no time to listen.
     pub fn at_once(&mut self) {
@@ -398,7 +399,8 @@ impl Bubble {
     /// So many times as large as its letters are set.
     pub(crate) fn grown(&self, scale: f32, unit: f32) -> f32 {
         let per = scale / unit;
-        let before = self.size.filter(|s| s.0 != scale).map(|s| (s.1, s.1 > per)).or(self.before);
+        // (Smaller letters: a smaller duck. By the time of the next picture that can be there already, and then so are they.)
+        let before = self.size.filter(|s| s.0 != scale).map(|s| (s.1, s.0 > scale)).or(self.before);
         before.filter(|(b, more)| (b / per - 1.0).abs() > 0.01 && (*b > per) == *more).map_or(1.0, |b| b.0 / per)
     }
 
@@ -424,7 +426,7 @@ impl Bubble {
         let floor = if self.low.is_some() { self.floor } else { f32::MAX };
         let seen = Rect { lo: Vec2::new(seen.lo.x, seen.lo.y.min(self.seen[1].max(-up))), hi: Vec2::new(seen.hi.x, (seen.hi.y + down).min(floor.max(seen.hi.y))) };
         let room = Room { low: self.low, ..Room::new(seen, boards, *cam, float.map(|f| f.0), scale) };
-        let room = if self.aside { room.narrow() } else { room };
+        let room = if self.aside { Room { left: self.left, ..room.narrow() } } else { room };
         let Some((set, side)) = self.settle(&room) else { return };
         let hang = room.hang(&set, side);
         let (by, a) = self.swing();
@@ -612,15 +614,16 @@ struct Room {
     /// How high the top of the head is for each side (see `Side::float`).
     tops: [f32; 3],
     s: f32,
-    /// It is the belly that speaks, on this side. Or the sky above its head is needed for something else.
+    /// It is the belly that speaks, on this side. Or the sky above its head is needed for something else, and that to its right, too.
     low: Option<Side>,
     aside: bool,
+    left: bool,
 }
 
 impl Room {
     fn new(seen: Rect, boards: Vec<(Rect, f32)>, cam: Cam, tops: [f32; 3], s: f32) -> Self {
         let (pad, down) = (SOFT * s + 3.0, Vec2::Y * DROP * s);
-        Room { seen: Rect { lo: seen.lo + pad - down, hi: seen.hi - pad - down }, boards, cam, tops, s, low: None, aside: false }
+        Room { seen: Rect { lo: seen.lo + pad - down, hi: seen.hi - pad - down }, boards, cam, tops, s, low: None, aside: false, left: false }
     }
     /// The same for words that have to stay where they are while a stage unrolls around it (see `Bubble::aside`): on a narrow screen it
     /// goes to the middle for that, and gets so small there that the stage has room. As much as there will be beside its cheek then they
@@ -669,7 +672,8 @@ impl Room {
             let ugly = if torn { ugly + 80.0 } else { ugly };
             let set = Set::new(lines, reply, self.s);
             let (up, down) = if self.aside { (1200.0, 1000.0) } else { (0.0, 800.0) };
-            let sides = [(Side::Up, up), (Side::Right, 300.0), (Side::Left, 330.0), (Side::Down, down)];
+            let right = if self.left { 900.0 } else { 300.0 };
+            let sides = [(Side::Up, up), (Side::Right, right), (Side::Left, 330.0), (Side::Down, down)];
             for (side, rank) in self.low.map_or(sides, |side| [(side, 0.0); 4]) {
                 let cost = self.hang(&set, side).cost + (rank + ugly) * unit;
                 if best.as_ref().is_none_or(|b| cost < b.2) {
@@ -1016,16 +1020,25 @@ mod tests {
         };
         // The first one is a phone: there it is small, but its words are not.
         for (u, s) in [(60.0, 0.85), (74.0, 1.0), (100.0, 1.0), (134.0, 1.0), (201.0, 1.5)] {
-            // The stage of a game: count, buttons, and the place in the middle of the upper edge where a board may come;
-            // and when it is there.
+            // A game: the count over its head, chip and key when a hand is there, and the board over its head at the end.
             let cam = Cam::new(3.25 * u, 3.75 * u, u, 0.21);
-            let mut hud = crate::hud::Hud::new(Vec2::new(0.0, 1.46), Vec2::new(2.83, 1.95), 41);
-            (hud.shown, hud.count, hud.keys) = (1.0, 128, Some(false));
-            hud.step(0.5);
-            talk(&cam, s, 3, 0.0, &|c| hud.front(c, &cam));
+            let mut hud = crate::hud::Hud::new(Vec2::new(0.0, 1.13), Vec2::new(2.13, 1.30), 41);
+            (hud.shown, hud.keys, hud.hand) = (1.0, Some(false), Some(hud.cross()));
+            hud.count(128);
+            (0..120).for_each(|_| hud.step(1.0 / 60.0));
+            let nobody = Canvas::new((6.5 * u) as usize, (4.5 * u) as usize);
+            talk(&cam, s, 3, 0.0, &|c| {
+                hud.over(c, &nobody, &cam, 2.1);
+                hud.front(c, &cam);
+            });
+            hud.keys = None;
             hud.board = Some(("128 个！".into(), "有点东西吧。".into()));
-            hud.step(3.0);
-            talk(&cam, s, 3, 0.8, &|c| hud.front(c, &cam));
+            (0..120).for_each(|_| hud.step(1.0 / 60.0));
+            let up = crate::hud::Raised { at: Vec2::new(0.0, 2.2), size: 1.0, ..Default::default() };
+            talk(&cam, s, 2, 0.8, &|c| {
+                hud.board(c, &cam, &up);
+                hud.front(c, &cam);
+            });
             // A letter that is held up right above its head.
             let letter = crate::paper::Paper { text: "嘎。".into(), ..Default::default() };
             talk(&cam, s, 1, 0.3, &|c| letter.draw(c, Vec2::new(cam.x, 0.85 * u), s, 1.0));
@@ -1431,7 +1444,7 @@ mod tests {
                             (0..(played * 60.0) as usize).for_each(|_| duck.tick());
                             if when < 0.0 {
                                 let (size, p) = (duck.0.stage().unwrap(), &mut duck.0);
-                                let cross = if game == ROPE { Vec2::new(2.51, 3.09) } else { Vec2::new(size.x * 0.5 - 0.5, size.y - 0.95) };
+                                let cross = Vec2::new(size.x * 0.5 - if game == ROPE { 0.24 } else { 0.32 }, 2.24);
                                 p.pointer(Pointer::Down(p.spot + cross * Vec2::new(1.0, -1.0) * p.unit()));
                                 p.pointer(Pointer::Lost);
                                 (0..(-when * 60.0) as usize).for_each(|_| duck.tick());
@@ -1469,6 +1482,8 @@ mod tests {
             for (name, with) in [("rope", "game"), ("catch", "")] {
                 for seed in 0..7 {
                     duck.go(on, seed);
+                    // (Whoever skips for the first time gets to read what to do on a sign, and the duck says nothing to that.)
+                    duck.0.memory.jumps = 200;
                     duck.0.play(crate::acts::by_name(name, with).unwrap(), 0.0);
                     all += 1;
                     let mut seen = Vec::new();
@@ -1543,7 +1558,8 @@ mod tests {
     /// bubble goes along with it: at no moment it is all at once another one.
     #[test]
     fn it_gets_smaller_together_with_the_duck() {
-        for on in [Screen(1600.0, 860.0, 162.0, 100.0), Screen(1600.0, 860.0, 194.0, 100.0), PHONES[0]] {
+        for (on, every) in [(Screen(1600.0, 860.0, 162.0, 100.0), 1), (Screen(1600.0, 860.0, 194.0, 100.0), 1), (PHONES[0], 1), (PHONES[3], 1), (PHONES[3], 4), (PHONES[0], 4)] {
+            // (Every fourth picture, as on a slow computer: there the duck can be as small as it gets before the next one is drawn.)
             for how in ["peeks", "deflates"] {
                 let mut duck = There::new();
                 duck.go(on, 0);
@@ -1552,7 +1568,7 @@ mod tests {
                 let (mut was, mut turns): (Option<(String, f32, f32)>, _) = (None, 0);
                 for i in 0..240 {
                     duck.tick();
-                    if duck.side().is_none() {
+                    if i % every != 0 || duck.side().is_none() {
                         continue;
                     }
                     let (b, unit) = (&duck.0.bubble, duck.0.unit());
@@ -1564,7 +1580,7 @@ mod tests {
                     }
                     was = Some((b.words.clone(), wide, unit));
                 }
-                assert!(turns > 4, "{on:?}, {how}: it says nothing while it gets smaller");
+                assert!(turns > 4 / every, "{on:?}, {how}: it says nothing while it gets smaller");
                 // And there it is as it would have been from the beginning.
                 assert_eq!(duck.0.bubble.before, None);
             }

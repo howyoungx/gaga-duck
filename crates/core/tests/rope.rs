@@ -10,13 +10,18 @@ fn clock(t: f64) -> Now {
     Now { unix: 1_800_284_400.0, hour: 15, minute: 0, month: 1, day: 18, weekday: 1 }.later(t)
 }
 
+/// Where the round chip of wood is that ends the game, and the wooden key beside it: from its feet, in its picture, y down.
+const CROSS: Vec2 = Vec2::new(1.94, -2.24);
+const KEY: Vec2 = Vec2::new(1.10, -2.24);
+
 struct Robot {
     pet: Pet,
     t: f64,
     /// Its presses arrive so many seconds after the moment they were meant for.
     late: f64,
     plays: bool,
-    /// With the space bar.
+    /// Where it presses, in its picture, y down; or it does so with the space bar.
+    at: Vec2,
     bar: bool,
     due: Vec<f64>,
     heard: Vec<(f64, Cue)>,
@@ -33,14 +38,17 @@ impl Robot {
         // Somebody has just used its menu: it is heard.
         pet.command(0);
         pet.play(acts::by_name("rope", "game").unwrap(), 0.3);
-        Robot { pet, t: 0.0, late: 0.03, plays: true, bar: false, due: vec![], heard: vec![], asks: vec![] }
+        Robot { pet, t: 0.0, late: 0.03, plays: true, at: Vec2::new(0.4, -0.5), bar: false, due: vec![], heard: vec![], asks: vec![] }
     }
     fn click(&mut self) {
         if self.bar {
             self.pet.pointer(Pointer::Key);
             return;
         }
-        let at = self.pet.spot + Vec2::new(0.4, -0.5) * self.pet.unit();
+        self.press(self.at.x, self.at.y);
+    }
+    fn press(&mut self, x: f32, y: f32) {
+        let at = self.pet.spot + Vec2::new(x, y) * self.pet.unit();
         self.pet.pointer(Pointer::Down(at));
         self.pet.pointer(Pointer::Up(at));
     }
@@ -97,6 +105,10 @@ impl Robot {
     fn rest(&mut self) {
         self.plays = false;
         self.due.clear();
+    }
+    /// It has stopped, and the sign says for whom it waits.
+    fn waits(&self) -> bool {
+        self.pet.written()[0] == "等你回来"
     }
     /// So many games it remembers. The third within an hour is worth only half.
     fn games(&self) -> usize {
@@ -232,7 +244,7 @@ fn another_wish_ends_the_game_in_good_order() {
     r.point(0.4, -0.5);
     r.run(1.3);
     // The key beside the cross: now it can be played with the space bar, wherever the pointer is.
-    let key = r.pet.spot + Vec2::new(2.0, -3.09) * r.pet.unit();
+    let key = r.pet.spot + KEY * r.pet.unit();
     r.pet.pointer(Pointer::Down(key));
     r.pet.pointer(Pointer::Up(key));
     r.step(0.016);
@@ -252,14 +264,15 @@ fn another_wish_ends_the_game_in_good_order() {
     // And again, but now it shall eat.
     r.pet.menu();
     r.step(0.016);
-    let wide = r.pet.frame().body.w;
+    let chicks = |r: &mut Robot| [-1.68, 1.68].iter().filter(|x| catches(r, **x, -0.3)).count();
+    assert_eq!(chicks(&mut r), 2);
     r.pet.command(id::EAT);
     r.pet.menu_closed();
-    // The stage does not vanish at once, but soon.
+    // Nobody vanishes at once, but soon. (The meal comes on one side.)
     r.step(0.016);
-    assert_eq!(r.pet.frame().body.w, wide);
+    assert_eq!(chicks(&mut r), 2);
     r.run(0.4);
-    assert!(r.pet.frame().body.w < wide);
+    assert!(chicks(&mut r) < 2);
     r.run(1.6);
     assert_ne!(r.pet.doing(), "rope");
     assert_eq!((keys(&r), r.games()), (vec![true, false, true, false], 1));
@@ -394,8 +407,8 @@ fn nothing_goes_round_while_nobody_sees_it() {
     assert_eq!((r.pet.memory.rope_best, r.games()), (12, 1));
 }
 
-/// The pointer has slipped off the stage, and it has just said that it waits, when they turn to another window. Back again they see
-/// the numbers, and no bubble before them.
+/// The pointer has slipped off, and the sign has just said that it waits, when they turn to another window. Back again they see the
+/// numbers, and neither a sign nor a bubble beside them.
 #[test]
 fn what_it_has_said_about_waiting_is_gone_when_it_counts() {
     // They are on the stage again at once, or a little later than in the window.
@@ -411,18 +424,19 @@ fn what_it_has_said_about_waiting_is_gone_when_it_counts() {
         r.heard.clear();
         r.step(4.0);
         r.run(late);
-        assert!(r.pet.words().is_some() && r.times(Sound::Tick) == 0, "it does not say that it waits");
+        assert!(r.waits() && r.times(Sound::Tick) == 0, "it does not say that it waits");
         r.point(0.2, -1.0);
         let back = r.t;
         while r.times(Sound::Tick) < 3 {
             r.step(1.0 / 60.0);
-            assert!(r.times(Sound::Tick) == 0 || r.pet.words().is_none(), "{late} s later: {:?} hangs before a number", r.pet.words());
+            let says = (r.pet.words(), r.pet.written()[0]);
+            assert!(r.times(Sound::Tick) == 0 || says == (None, ""), "{late} s later: {says:?} hangs beside a number");
             assert!(r.t < back + 2.5, "{late} s later: it does not count");
         }
     }
 }
 
-/// The window gets narrower and lower in the middle of the game, or is another one altogether: the stage is on it as soon as
+/// The window gets narrower and lower in the middle of the game, or is another one altogether: all of them are on it as soon as
 /// that. At the end it goes to where it would be standing now.
 #[test]
 fn the_stage_goes_along_with_the_screen() {
@@ -439,8 +453,8 @@ fn the_stage_goes_along_with_the_screen() {
         r.pet.areas = vec![to];
         r.run(0.6);
         let (at, u) = (r.pet.spot, r.pet.unit());
-        assert!(at.x - 2.9 * u > to.x && at.x + 2.9 * u < to.x + to.w, "{to:?}: {at}");
-        assert!(at.y - 3.4 * u > to.y && at.y + 0.5 * u < to.y + to.h, "{to:?}: {at}");
+        assert!(at.x - 2.17 * u > to.x && at.x + 2.17 * u < to.x + to.w, "{to:?}: {at}");
+        assert!(at.y - 3.89 * u > to.y && at.y < to.y + to.h + 1.0, "{to:?}: {at}");
     }
     r.pet.home = home - Vec2::X * 600.0;
     r.point(-9.0, 9.0);
@@ -448,8 +462,9 @@ fn the_stage_goes_along_with_the_screen() {
     assert!(r.pet.spot.distance(home - Vec2::X * 600.0) < 0.25 * r.pet.unit(), "it went to {}", r.pet.spot);
 }
 
-/// On a page the space bar is theirs as long as the stage lies there, and never longer; nobody has to press the key on the
-/// card first. A computer lends it only when that has been pressed, and says so. A telephone has none.
+/// On a page the space bar is theirs as long as they play, and never longer; nobody has to press the wooden key first. A computer
+/// lends it only when that has been pressed. A telephone has none. The key says itself what it is for, to whoever comes near it; and
+/// nobody sees it any more as soon as the rope goes round.
 #[test]
 fn the_space_bar_on_a_page_a_desktop_and_a_telephone() {
     let start = |means: Means| {
@@ -460,25 +475,31 @@ fn the_space_bar_on_a_page_a_desktop_and_a_telephone() {
         r
     };
     let key = |r: &mut Robot| {
-        let at = r.pet.spot + Vec2::new(2.0, -3.09) * r.pet.unit();
+        let at = r.pet.spot + KEY * r.pet.unit();
         r.pet.pointer(Pointer::Down(at));
         r.pet.pointer(Pointer::Up(at));
     };
-    // They have chosen it with the keyboard. The ground speaks of that from the beginning.
+    // They have chosen it with the keyboard. The sign speaks of that from the beginning.
     let mut r = start(Means::Keys);
     r.run(0.4);
-    assert_eq!(r.pet.written(), ["按空格，跳一下", "也能跳", ""]);
+    assert_eq!(r.pet.written(), ["按空格，跳一下", "", ""]);
     let mut r = start(Means::Page);
     r.run(0.4);
     assert!(r.pet.space());
-    assert_eq!(r.pet.written(), ["点一下，跳一下", "也能跳", ""]);
+    assert_eq!(r.pet.written(), ["点一下，跳一下", "", ""]);
+    r.point(KEY.x, KEY.y);
+    r.run(0.3);
+    assert_eq!(r.pet.written(), ["点一下，跳一下", "用空格跳", ""]);
     // The pointer is somewhere else on the page, and stays there.
+    r.point(-5.0, 1.0);
     r.bar = true;
+    r.run(0.3);
+    assert_eq!(r.pet.written()[1], "");
     r.click();
     r.until("twelve", 14.0, |r| r.pet.memory.jumps == 12);
     assert_eq!(r.times(Sound::Trip), 0);
     r.rest();
-    r.run(4.0);
+    r.run(6.5);
     assert_eq!(r.pet.written()[0], "按空格再来");
     r.pet.menu();
     assert!(!r.pet.space(), "the menu is open");
@@ -492,20 +513,24 @@ fn the_space_bar_on_a_page_a_desktop_and_a_telephone() {
     assert!(!r.pet.space(), "it eats");
     // The cross, too, gives it back at once.
     let mut r = start(Means::Page);
-    let cross = r.pet.spot + Vec2::new(2.45, -3.09) * r.pet.unit();
+    let cross = r.pet.spot + CROSS * r.pet.unit();
     r.pet.pointer(Pointer::Down(cross));
     r.step(0.016);
     assert!(r.pet.doing() == "rope" && !r.pet.space(), "it packs up");
 
     let mut r = start(Means::Desk);
+    r.point(KEY.x, KEY.y);
     r.run(0.4);
-    assert_eq!(r.pet.written()[1], "点这里，就能用空格跳");
+    assert_eq!(r.pet.written(), ["点一下，跳一下", "用空格跳", ""]);
     key(&mut r);
+    r.point(-5.0, 1.0);
     r.run(0.8);
-    assert_eq!(r.pet.written()[1], "按空格跳");
+    // (It is golden now, and stays: with it the space bar can be given back.)
+    assert_eq!(r.pet.written(), ["按空格，跳一下", "用空格跳", ""]);
     assert!(r.asks.contains(&Ask::Keys(true)));
-    r.run(6.0);
-    assert_eq!(r.pet.written()[1], "");
+    r.pet.pointer(Pointer::Key);
+    r.run(0.5);
+    assert_eq!(r.pet.written()[1], "", "nobody can press that and skip");
 
     let mut r = start(Means::Touch);
     r.run(0.4);
@@ -514,21 +539,21 @@ fn the_space_bar_on_a_page_a_desktop_and_a_telephone() {
     assert!(r.pet.written()[1].is_empty() && !r.asks.contains(&Ask::Keys(true)));
 }
 
-/// What to do next stands on the ground, as long as it waits for that: nobody has to find out by themselves. When nothing
-/// happens it hops, to be seen. Those who have played a few rounds are told only in passing.
+/// What to do next is on a small sign that a chick holds up, as long as it waits for that: nobody has to find out by themselves.
+/// When nothing happens it hops, to be seen. Those who have played a few rounds are told only in passing. After a round it is on
+/// the back of the board.
 #[test]
-fn what_to_do_next_stands_on_the_ground() {
+fn what_to_do_next_is_on_a_sign() {
     let mut r = Robot::new(51);
     r.point(0.4, -0.5);
     r.rest();
     r.run(1.0);
-    // How far from the top of the picture the letters begin. (They are brown, and nothing else on the ground is.)
+    // How far from the top of the picture the sign begins. (Over the head of that chick there is nothing else.)
     let high = |r: &mut Robot| {
         let (spot, u) = (r.pet.spot, r.pet.unit());
         let f = r.pet.frame();
-        let (x0, y0) = ((spot.x - 1.1 * u) as i32 - f.x, (spot.y + 0.05 * u) as i32 - f.y);
-        let brown = |p: &[u8; 4]| p[0] < 172 && p[1] < 135 && p[2] < 90;
-        (y0..f.body.h as i32).find(|y| (0..(2.2 * u) as i32).any(|x| brown(&f.body.px[*y as usize * f.body.w + (x0 + x) as usize]))).unwrap_or(9999)
+        let (x0, y0) = ((spot.x + 1.3 * u) as i32 - f.x, (spot.y - 2.0 * u) as i32 - f.y);
+        (y0..f.body.h as i32).find(|y| (0..(0.7 * u) as i32).filter(|x| f.body.px[*y as usize * f.body.w + (x0 + x) as usize][3] == 255).count() > 40).unwrap_or(9999)
     };
     let mut top = [9999; 2];
     for _ in 0..220 {
@@ -553,14 +578,14 @@ fn what_to_do_next_stands_on_the_ground() {
     r.rest();
     r.point(-5.0, -1.0);
     r.run(1.0);
-    assert_eq!(r.pet.written()[0], "点一下，接着跳");
+    assert_eq!(r.pet.written()[0], "等你回来");
     r.point(0.4, -0.5);
     r.plays = true;
     r.click();
     r.until("fifteen", 12.0, |r| r.pet.memory.jumps == 15);
     r.rest();
     r.until("the board", 6.0, |r| r.times(Sound::Trip) == 2);
-    r.run(3.0);
+    r.run(5.4);
     assert_eq!(r.pet.written()[0], "点一下再来");
 
     let mut r = Robot::new(52);
@@ -658,16 +683,20 @@ fn a_stutter_of_the_computer_costs_nothing() {
     assert!(r.pet.memory.jumps > 24 && r.times(Sound::Trip) == 0, "{} jumps, {} trips", r.pet.memory.jumps, r.times(Sound::Trip));
 }
 
+/// Its feet stay on the line where it stands: only to the side does it go, and only so far that nobody is cut off by the edge of
+/// the screen; or down, where there is no room over its head. Afterwards it goes back.
 #[test]
-fn it_finds_a_place_for_the_whole_stage_and_goes_back() {
-    for from in [Vec2::new(90.0, 850.0), Vec2::new(1500.0, 200.0), Vec2::new(800.0, 640.0)] {
+fn it_finds_a_place_for_all_of_them_and_goes_back() {
+    for from in [Vec2::new(90.0, 850.0), Vec2::new(1500.0, 200.0), Vec2::new(800.0, 640.0), Vec2::new(700.0, 850.0)] {
         let mut r = Robot::new(80);
         r.pet.spot = from;
         r.pet.home = from;
         r.plays = false;
         r.run(3.6);
         let (at, u) = (r.pet.spot, r.pet.unit());
-        assert!(at.x > 2.8 * u && at.x < 1600.0 - 2.8 * u && at.y > 3.4 * u && at.y < 860.0 - 0.48 * u, "from {from} to {at}");
+        assert!(at.x > 2.17 * u && at.x < 1600.0 - 2.17 * u && at.y > 3.89 * u && at.y < 861.0, "from {from} to {at}");
+        assert!(from.y < 3.90 * u || (at.y - from.y).abs() < 1.0, "from {from} to {at}: its feet leave their line");
+        assert!(!(2.2 * u..1600.0 - 2.2 * u).contains(&from.x) || (at.x - from.x).abs() < 1.0, "from {from} to {at}: nobody had to move");
         r.point(0.0, -1.0);
         r.click();
         r.until("one", 1.0, |r| r.pet.memory.jumps == 1);
@@ -677,18 +706,89 @@ fn it_finds_a_place_for_the_whole_stage_and_goes_back() {
     }
 }
 
+/// Nothing of all that is seen is cut off by the edge of the screen (its lower one is where the shadows of their feet lie).
+fn on_the_screen(r: &mut Robot, what: &str) {
+    let desk = r.pet.areas[0];
+    let (t, spot, u) = (r.t, r.pet.spot, r.pet.unit());
+    let f = r.pet.frame();
+    let (up, left) = ((desk.y as i32 - f.y).max(0) as usize, (desk.x as i32 - f.x).max(0) as usize);
+    let right = ((desk.x + desk.w) as i32 - f.x).max(0) as usize;
+    for c in [f.body, f.air] {
+        // (But for the last breath of a soft shade.)
+        let out = c.px.iter().enumerate().find(|(i, p)| p[3] > 100 && (i / c.w < up || i % c.w < left || i % c.w >= right));
+        if let Some((i, p)) = out {
+            let at = (Vec2::new((i % c.w) as f32 + f.x as f32, (i / c.w) as f32 + f.y as f32) - spot) / u;
+            panic!("{what}, {t:.2} s: a pixel ({p:?}) at {at:.2} from its feet is off the screen");
+        }
+    }
+}
+
+/// Over their heads there is a count, a slip of paper beside it, and in the end a board; one of the ends throws the duck itself up
+/// there. Wherever it stood before, and whatever its size: all of that is on the screen, a whole game long, however that ends.
+#[test]
+fn all_there_is_to_read_is_on_the_screen() {
+    for size in 0..3u8 {
+        for (feet, x) in [(210.0, 800.0), (260.0, 40.0), (300.0, 1560.0), (340.0, 800.0)] {
+            let what = format!("size {size}, its feet at {x}, {feet}");
+            let mut r = Robot::new(130 + size as u64);
+            r.pet.settings.size = size;
+            r.pet.memory.rope_best = 12;
+            (r.pet.spot, r.pet.home) = (Vec2::new(x, feet), Vec2::new(x, feet));
+            r.until("they are there", 4.0, |r| r.pet.cross().is_some());
+            r.point(0.4, -0.5);
+            let (mut slips, mut boards) = (0, 0);
+            let mut on = |r: &mut Robot, pictures: usize| {
+                for i in 0..pictures {
+                    r.step(1.0 / 60.0);
+                    if i % 6 == 0 {
+                        on_the_screen(r, &what);
+                    }
+                    slips += r.pet.written()[2].starts_with("还差") as u32;
+                    boards += (r.pet.written()[0] == "点一下再来") as u32;
+                }
+            };
+            on(&mut r, 90);
+            r.click();
+            while r.pet.memory.jumps < 14 {
+                assert!(r.t < 24.0, "{what}: {} jumps", r.pet.memory.jumps);
+                on(&mut r, 8);
+            }
+            r.rest();
+            on(&mut r, 420);
+            assert!(slips > 60 && boards > 60, "{what}: {slips} pictures with the word beside the count, {boards} with the board");
+        }
+        for name in ENDS {
+            let mut r = Robot::new(134);
+            r.rest();
+            r.pet.settings.size = size;
+            // (It has long been where the game has taken it.)
+            let spot = Vec2::new(800.0, 3.9 * [74.0, 100.0, 134.0][size as usize]);
+            (r.pet.spot, r.pet.home) = (spot, spot);
+            r.run(0.5);
+            r.pet.play(acts::by_name("rope", &format!("end:{name}")).unwrap(), 0.0);
+            r.step(1.0 / 60.0);
+            for i in 0..330 {
+                r.step(1.0 / 60.0);
+                if i % 6 == 0 {
+                    on_the_screen(&mut r, &format!("size {size}, {name}"));
+                }
+            }
+        }
+    }
+}
+
 /// However few pictures a second the computer shows: it goes all the way back, not only most of it.
 #[test]
 fn a_slow_computer_brings_it_home_as_well() {
     for dt in [1.0 / 60.0, 1.0 / 12.0, 0.11] {
         let mut r = Robot::new(81);
-        let from = Vec2::new(800.0, 850.0);
+        let from = Vec2::new(110.0, 850.0);
         (r.pet.spot, r.pet.home) = (from, from);
         r.plays = false;
         r.run(3.0);
         let (at, u) = (r.pet.spot, r.pet.unit());
-        assert!(at.y < from.y - 0.3 * u, "it was not taken away from there: {at}");
-        let cross = at + Vec2::new(2.45, -3.09) * u;
+        assert!(at.x > from.x + 0.3 * u, "it was not taken away from there: {at}");
+        let cross = at + CROSS * u;
         r.pet.pointer(Pointer::Down(cross));
         r.pet.pointer(Pointer::Up(cross));
         while r.pet.doing() == "rope" {
@@ -696,4 +796,465 @@ fn a_slow_computer_brings_it_home_as_well() {
         }
         assert!(r.pet.spot.distance(from) < 0.01 * u, "{dt} s from one picture to the next: it stands at {}, not at {from}", r.pet.spot);
     }
+}
+
+/// What is seen of a picture, in hundredths of it: what is there (duck, chicks, rope, props, letters), and what only lies over
+/// people's desktop like a veil: soft shades, dust.
+fn seen(p: &mut Pet) -> [f32; 2] {
+    let f = p.frame();
+    let mut n = [0; 2];
+    for (b, a) in f.body.px.iter().zip(f.air.px.iter()) {
+        let there = a[3] as u32 + (255 - a[3] as u32) * b[3] as u32 / 255;
+        n[0] += (there > 127) as usize;
+        n[1] += (6..=127).contains(&there) as usize;
+    }
+    n.map(|n| n as f32 * 100.0 / f.body.px.len() as f32)
+}
+
+const ENDS: [&str; 8] = ["splat", "dumpling", "butt", "fly", "moustache", "thump", "toss", "hug"];
+
+/// They stand on people's own desktop, and nothing lies under them: no sky, no meadow, no card, not even a pale one. More than half
+/// of the picture is empty at any moment, however a game goes and however it ends, and what one sees through is a few soft
+/// shades and some dust.
+#[test]
+fn there_is_no_card_behind_them() {
+    let mut most = [0.0f32; 2];
+    let mut look = |r: &mut Robot, what: &str| {
+        let [there, veil] = seen(&mut r.pet);
+        assert!(there < 48.0 && veil < 12.0, "{what}, {:.1} s after it began: {there:.0} of a hundred pixels are taken up, and {veil:.0} are veiled", r.t);
+        most = [most[0].max(there), most[1].max(veil)];
+    };
+    for seed in [90, 91] {
+        let mut r = Robot::new(seed);
+        r.pet.memory.rope_best = 12;
+        r.point(0.4, -0.5);
+        let mut on = |r: &mut Robot, secs: f64, what: &str| {
+            for _ in 0..(secs / 0.1) as usize {
+                r.run(0.1);
+                look(r, what);
+            }
+        };
+        on(&mut r, 1.5, "they come");
+        r.click();
+        on(&mut r, 12.0, "it skips");
+        assert!(r.pet.memory.jumps > 12, "{}", r.pet.memory.jumps);
+        r.point(-6.0, -1.0);
+        on(&mut r, 2.0, "the hand is away");
+        r.point(0.4, -0.5);
+        r.click();
+        r.rest();
+        on(&mut r, 4.0, "it trips");
+        let cross = r.pet.spot + CROSS * r.pet.unit();
+        r.pet.pointer(Pointer::Down(cross));
+        r.pet.pointer(Pointer::Up(cross));
+        on(&mut r, 2.0, "they go");
+    }
+    for name in ENDS {
+        let mut r = Robot::new(92);
+        r.rest();
+        r.pet.play(acts::by_name("rope", &format!("end:{name}")).unwrap(), 0.0);
+        while r.pet.doing() == "rope" {
+            r.run(0.1);
+            if r.pet.doing() == "rope" {
+                look(&mut r, name);
+            }
+        }
+    }
+    assert!(most[0] > 25.0 && most[1] > 0.5, "{most:?}: that was no game");
+}
+
+/// Is there something at this place that catches a press? (From its feet, y down; of the picture as it is drawn.)
+fn catches(r: &mut Robot, x: f32, y: f32) -> bool {
+    let at = r.pet.spot + Vec2::new(x, y) * r.pet.unit();
+    let f = r.pet.frame();
+    let (x, y) = (at.x as i32 - f.x, at.y as i32 - f.y);
+    x >= 0 && y >= 0 && (x as usize) < f.body.w && (y as usize) < f.body.h && f.body.px[y as usize * f.body.w + x as usize][3] > 0
+}
+
+/// Between them there is nothing to be seen. While they play a press there is a jump all the same, or the window behind would get
+/// it. As soon as nobody plays that window has it back: when the hand has left, when the rope has waited for a while, when the
+/// round is over, when they go. Whoever stands there can still be pressed.
+#[test]
+fn the_middle_is_theirs_only_while_they_play() {
+    // Beside the duck, on both sides, at the height of its wings, its cheeks and its feet. (The rope may be there just now.)
+    const BETWEEN: [(f32, f32); 6] = [(-1.05, -1.0), (1.05, -1.0), (-1.0, -1.5), (1.0, -1.5), (-1.25, -0.7), (1.25, -0.7)];
+    let free = |r: &mut Robot| BETWEEN.iter().filter(|p| !catches(r, p.0, p.1)).count();
+    let holds = |r: &mut Robot| [(0.0, -0.8), (-1.62, -0.3), (1.62, -0.3)].iter().all(|p| catches(r, p.0, p.1));
+    let start = |seed: u64| {
+        let mut r = Robot::new(seed);
+        r.point(0.4, -0.5);
+        r.run(1.3);
+        r.click();
+        r.until("six", 8.0, |r| r.pet.memory.jumps == 6);
+        r
+    };
+    let mut r = start(95);
+    for i in 0..120 {
+        r.run(1.0 / 60.0);
+        assert_eq!(free(&mut r), 0, "picture {i} of the game");
+    }
+    // Far outside of them the desktop is people's own, even now.
+    for (x, y) in [(-1.9, -1.5), (1.9, -1.4), (-1.5, -2.2), (0.0, 0.3), (2.2, -0.3), (-2.2, -0.3)] {
+        assert!(!catches(&mut r, x, y), "a press at {x}, {y} does not get through");
+    }
+    // The hand goes to another window.
+    r.point(-4.5, -1.0);
+    r.rest();
+    r.run(0.8);
+    assert!(free(&mut r) >= 5 && holds(&mut r), "the hand is away: only {} of 6 places are free", free(&mut r));
+    r.point(0.4, -0.5);
+    r.run(0.2);
+    assert_eq!(free(&mut r), 0, "the hand is back");
+    // It has tripped, and nobody goes on: soon the middle is free.
+    let mut r = start(96);
+    r.rest();
+    r.until("a trip", 3.0, |r| r.times(Sound::Trip) == 1);
+    r.run(1.0);
+    assert_eq!(free(&mut r), 0, "whoever has tripped wants to go on");
+    r.run(6.0);
+    assert_eq!(free(&mut r), 0, "whoever has tripped has a look at the sign first");
+    r.run(5.0);
+    // (The sign is held up over some of them, and the duck stands with its wings a little out.)
+    assert!(free(&mut r) >= 4 && holds(&mut r), "it waits: only {} of 6 places are free", free(&mut r));
+    // And a press on the duck goes on.
+    let n = r.pet.memory.jumps;
+    r.plays = true;
+    r.click();
+    r.until("two more", 4.0, |r| r.pet.memory.jumps >= n + 2);
+    // The round is over: at once, but for the one beat in which a hand is still in the swing of it.
+    r.rest();
+    r.until("the end", 4.0, |r| r.times(Sound::Trip) == 2);
+    r.run(1.0);
+    assert!(free(&mut r) >= 4, "it is over: only {} of 6 places are free", free(&mut r));
+    r.run(2.5);
+    assert!(free(&mut r) >= 5 && catches(&mut r, 0.0, -0.4), "it is over: only {} of 6 places are free", free(&mut r));
+    // They go.
+    let mut r = start(97);
+    let cross = r.pet.spot + CROSS * r.pet.unit();
+    r.pet.pointer(Pointer::Down(cross));
+    r.pet.pointer(Pointer::Up(cross));
+    r.rest();
+    for i in 0..60 {
+        r.run(1.0 / 60.0);
+        assert!(i < 4 || free(&mut r) >= 4, "they go, picture {i}: only {} of 6 places are free", free(&mut r));
+    }
+    // The menu is open.
+    let mut r = start(98);
+    r.pet.menu();
+    r.rest();
+    r.run(5.0);
+    assert!(free(&mut r) >= 5, "the menu is open: only {} of 6 places are free", free(&mut r));
+}
+
+/// While they play every press on what belongs to the game is a jump: on the count and the word beside it, between the count and the
+/// head, beside its shoulders, on the left as on the right, and in the moment in which one number is gone and the next one still to
+/// come. And what is caught without being seen is no more than that.
+#[test]
+fn a_press_anywhere_among_them_is_a_jump() {
+    let mut r = Robot::new(101);
+    r.pet.memory.rope_best = 12;
+    r.point(0.4, -0.5);
+    r.run(1.3);
+    r.click();
+    r.until("nine", 12.0, |r| r.pet.memory.jumps == 9);
+    r.run(0.2);
+    let (mut most, mut slips) = (0, 0);
+    // Until the record is broken.
+    for i in 0..150 {
+        r.step(1.0 / 60.0);
+        let head = (0..15).map(|k| (0.0, -1.7 - 0.1 * k as f32));
+        let beside = [(1.45, -0.7), (1.45, -1.3), (1.2, -1.7), (0.98, -2.0), (0.6, -2.25)];
+        for (x, y) in head.chain(beside).chain(beside.map(|(x, y)| (-x, y))) {
+            assert!(catches(&mut r, x, y), "picture {i}, {} jumps: a press at {x}, {y} goes through", r.pet.memory.jumps);
+        }
+        let word = r.pet.written()[2].to_string();
+        if word.starts_with("还差") {
+            slips += 1;
+            assert!(catches(&mut r, -0.62, -2.9), "picture {i}: a press on {word} goes through");
+        }
+        // (At a hundred pixels for each of its units.)
+        let f = r.pet.frame();
+        most = most.max(f.body.px.iter().zip(&f.air.px).filter(|(b, a)| (1..=2).contains(&b[3]) && a[3] < 9).count());
+    }
+    assert!(slips > 30 && r.pet.memory.jumps > 11, "{slips} pictures with the word, {} jumps", r.pet.memory.jumps);
+    assert!((15_000..48_000).contains(&most), "{most} pixels catch a press, and nobody sees them");
+    // And it is one, in the very next picture.
+    let hops = |r: &Robot| r.times(Sound::DuangFoot);
+    r.rest();
+    r.until("the rope is near", 2.0, |r| r.due.is_empty() && r.heard.last().is_some());
+    for (x, y) in [(0.0, -2.9), (-1.4, -1.5), (1.4, -1.5)] {
+        let mut r = Robot::new(102);
+        r.point(x, y);
+        r.run(1.3);
+        r.press(x, y);
+        r.step(1.0 / 60.0);
+        assert_eq!(hops(&r), 1, "a press at {x}, {y} is no jump");
+    }
+}
+
+/// People press once more before they have seen that it is over, or twice where once would do. Where a hand still rests that has just
+/// pressed, the desktop has to wait; as soon as it moves away from there, or after a while, that is free as well.
+#[test]
+fn a_hand_that_goes_on_pressing_hits_nothing_behind_them() {
+    // Between the duck and a chick, where nobody is.
+    let (x, y) = (-1.12, -1.25);
+    let over = |cross: bool| {
+        let mut r = Robot::new(103);
+        r.at = Vec2::new(x, y);
+        r.point(x, y);
+        r.run(1.3);
+        r.click();
+        r.until("eight", 10.0, |r| r.pet.memory.jumps == 8);
+        r.rest();
+        if cross {
+            r.point(CROSS.x, CROSS.y);
+            r.press(CROSS.x, CROSS.y);
+            r.run(0.3);
+        } else {
+            // (After so many no trip is forgiven any more.)
+            r.until("the end", 3.0, |r| r.times(Sound::Trip) == 1);
+            r.run(1.6);
+        }
+        r
+    };
+    let mut r = over(false);
+    assert!(catches(&mut r, x, y) && catches(&mut r, x + 0.15, y - 0.1) && !catches(&mut r, -x, y), "after the round");
+    r.point(x - 0.35, y);
+    r.step(1.0 / 60.0);
+    assert!(!catches(&mut r, x, y), "the hand is elsewhere");
+    r.point(x, y);
+    r.step(1.0 / 60.0);
+    assert!(!catches(&mut r, x, y), "it is back, but has not pressed");
+    // After the cross it is there that it rests; and not for long.
+    let mut r = over(true);
+    assert!(catches(&mut r, CROSS.x, CROSS.y) && !catches(&mut r, x, y), "after the cross");
+    r.run(1.2);
+    assert!(!catches(&mut r, CROSS.x, CROSS.y), "they have gone, and the desktop is still not free");
+}
+
+/// Whoever goes away in the middle of it loses nothing by that: wherever the hand goes, and in whatever moment, the rope stops, and
+/// nobody has tripped.
+#[test]
+fn whoever_leaves_does_not_trip() {
+    let away = [(-2.75, -1.0), (2.9, -0.4), (0.3, 0.75), (-5.0, -1.0), (0.0, -4.6), (4.0, 2.0)];
+    for k in 0..84 {
+        let mut r = Robot::new(140 + k as u64 % 5);
+        r.point(0.4, -0.5);
+        r.run(1.3);
+        r.click();
+        r.until("six", 8.0, |r| r.pet.memory.jumps == 6);
+        // Somewhere in the next turn of the rope, or the one after that.
+        r.run(k as f64 / 60.0);
+        r.rest();
+        let (x, y) = away[k % away.len()];
+        r.point(x, y);
+        r.run(2.5);
+        assert_eq!((r.pet.doing(), r.times(Sound::Trip), r.waits()), ("rope", 0, true), "the hand has left for {x}, {y} {k} pictures after the sixth jump");
+        r.point(0.4, -0.5);
+        r.plays = true;
+        r.until("two more", 7.0, |r| r.pet.memory.jumps >= 8 + k as u32 / 42);
+        assert_eq!(r.times(Sound::Trip), 0, "{k}");
+    }
+}
+
+/// Ended by the cross, a round has no board. So its count stays for a moment, with the best beside it; and only then the duck says
+/// something to that.
+#[test]
+fn the_count_can_still_be_read_after_the_cross() {
+    for (best, word) in [(0, "最好 12"), (30, "最好 30"), (11, "新纪录！")] {
+        let mut r = Robot::new(104);
+        r.pet.memory.rope_best = best;
+        r.point(0.4, -0.5);
+        r.run(1.3);
+        r.click();
+        r.until("twelve", 14.0, |r| r.pet.memory.jumps == 12);
+        r.rest();
+        r.press(CROSS.x, CROSS.y);
+        let (from, mut read) = (r.t, 0.0);
+        for _ in 0..90 {
+            r.step(1.0 / 60.0);
+            if r.pet.written()[2] == word {
+                read = r.t - from;
+                assert!(r.pet.words().is_none(), "it talks before that can be read: {:?}", r.pet.words());
+            }
+        }
+        assert!((0.6..1.2).contains(&read), "{word} is there for {read:.2} s");
+        assert!(r.pet.words().is_some(), "it has nothing to say to {word}");
+    }
+}
+
+/// There is only a little to read at a time: besides the count never more than one of the sign, the key, a slip of paper and what the
+/// duck itself says. Before the first jump there is no count: then it may be two.
+#[test]
+fn there_is_only_a_little_to_read_at_a_time() {
+    for (seed, best, jumps) in [(105, 0, 0), (106, 9, 0), (107, 14, 300)] {
+        let mut r = Robot::new(seed);
+        (r.pet.memory.rope_best, r.pet.memory.jumps) = (best, jumps);
+        let on = |r: &mut Robot, secs: f64| {
+            for _ in 0..(secs * 60.0) as usize {
+                r.step(1.0 / 60.0);
+                let all: Vec<String> = r.pet.written().iter().map(|w| w.to_string()).chain(r.pet.words().map(str::to_string)).filter(|w| !w.is_empty()).collect();
+                assert!(all.len() <= if r.pet.memory.jumps > jumps { 1 } else { 2 }, "seed {seed}, {:.2} s: {all:?}", r.t);
+            }
+        };
+        // The hand is by the key, and starts it from there.
+        r.point(KEY.x, KEY.y + 0.4);
+        on(&mut r, 1.6);
+        r.press(0.4, -0.5);
+        while r.pet.memory.jumps < jumps + 16 {
+            on(&mut r, 0.5);
+            assert!(r.t < 24.0);
+        }
+        r.point(5.0, 1.0);
+        on(&mut r, 2.0);
+        r.point(KEY.x, KEY.y + 0.4);
+        on(&mut r, 3.0);
+        r.pet.menu();
+        on(&mut r, 5.0);
+        r.pet.menu_closed();
+        on(&mut r, 3.0);
+        r.rest();
+        on(&mut r, 9.0);
+    }
+}
+
+/// The hand is back: three, two, one, and on it goes by itself, as after the menu; whoever presses does not wait for that. If it only
+/// goes by on its way elsewhere nothing happens.
+#[test]
+fn a_hand_that_comes_back_is_counted_in() {
+    let away = || {
+        let mut r = Robot::new(100);
+        r.point(0.4, -0.5);
+        r.run(1.3);
+        r.click();
+        r.until("six", 8.0, |r| r.pet.memory.jumps == 6);
+        r.rest();
+        r.heard.clear();
+        r.point(-5.0, -1.0);
+        r.run(1.5);
+        assert!(r.waits() && r.pet.words().is_none() && r.times(Sound::Tick) == 0);
+        r
+    };
+    let mut r = away();
+    r.point(0.4, -0.5);
+    r.plays = true;
+    r.run(2.4);
+    assert_eq!((r.times(Sound::Tick), r.times(Sound::Trip)), (3, 0));
+    r.until("ten", 6.0, |r| r.pet.memory.jumps == 10);
+    // With a press at once.
+    let mut r = away();
+    r.point(0.4, -0.5);
+    r.run(0.1);
+    r.plays = true;
+    r.click();
+    r.until("seven", 1.5, |r| r.pet.memory.jumps == 7);
+    r.until("ten", 4.0, |r| r.pet.memory.jumps == 10);
+    assert_eq!(r.times(Sound::Trip), 0);
+    // It only goes by, and again; and then nobody comes any more.
+    let mut r = away();
+    for _ in 0..3 {
+        r.point(0.4, -0.5);
+        r.run(0.6);
+        r.point(5.0, -1.0);
+        r.run(1.0);
+    }
+    assert_eq!((r.pet.doing(), r.pet.memory.jumps, r.times(Sound::Trip)), ("rope", 6, 0));
+    r.until("the end", 12.0, |r| r.pet.doing() != "rope");
+    assert_eq!((r.pet.memory.rope_best, r.games()), (6, 1));
+}
+
+/// How long a hand may be off before the game waits: longer if it has slipped out only just, for nobody sees where the game ends.
+/// Around all that is seen there is a hand's breadth in which nothing happens at all.
+#[test]
+fn a_hand_that_slips_out_for_a_moment_stops_nothing() {
+    let waits = |x: f32, y: f32| {
+        let mut r = Robot::new(99);
+        r.point(0.4, -0.5);
+        r.run(1.3);
+        r.click();
+        r.until("six", 8.0, |r| r.pet.memory.jumps == 6);
+        let from = r.t;
+        while !r.waits() && r.t < from + 3.0 {
+            // (It goes on skipping, and before anybody looks its hand is out there again: only that place counts.)
+            let now = r.t + 1.0 / 60.0;
+            for _ in 0..r.due.iter().filter(|d| **d <= now).count() {
+                r.click();
+            }
+            r.due.retain(|d| *d > now);
+            r.point(x, y);
+            r.step(1.0 / 60.0);
+        }
+        assert_eq!(r.times(Sound::Trip), 0);
+        if r.waits() { r.t - from } else { 99.0 }
+    };
+    // On them, and close around them: it never waits for that.
+    for (x, y) in [(1.0, -1.0), (2.1, -2.2), (2.5, -0.5), (-2.5, -1.5), (0.0, 0.5), (0.0, -3.2)] {
+        assert_eq!(waits(x, y), 99.0, "a hand at {x}, {y} stops it");
+    }
+    // A finger's breadth further out: nearly a second. In another window: a third of one.
+    let (near, far) = (waits(-2.75, -1.0), waits(-5.0, -1.0));
+    assert!((0.7..1.0).contains(&near) && (0.25..0.45).contains(&far), "just outside {near:.2} s, far away {far:.2} s");
+}
+
+/// So many yellow pixels: there is nothing else like them but the chicks.
+fn yellow(p: &mut Pet) -> usize {
+    p.frame().body.px.iter().filter(|p| p[3] == 255 && p[0] > 235 && (170..232).contains(&p[1]) && p[2] < 120).count()
+}
+
+/// Whatever ends the game, and at whatever moment: the chicks are never cut off by the edge of the picture, do not stand there from
+/// one picture to the next, and are not gone from one to the next either. They come out from behind the duck, and go back there.
+#[test]
+fn nobody_comes_from_nowhere_or_vanishes() {
+    let whole = |p: &mut Pet, what: &str| {
+        let f = p.frame();
+        let (w, h) = (f.body.w, f.body.h);
+        for c in [f.body, f.air] {
+            let edge = (0..w).flat_map(|x| [(x, 0), (x, h - 1)]).chain((0..h).flat_map(|y| [(0, y), (w - 1, y)]));
+            assert!(edge.into_iter().all(|(x, y)| c.px[y * w + x][3] == 0), "{what}: something is cut off");
+        }
+    };
+    type Cut = (&'static str, fn(&mut Robot));
+    let cuts: [Cut; 6] = [
+        ("the cross", |r| {
+            let at = r.pet.spot + CROSS * r.pet.unit();
+            r.pet.pointer(Pointer::Down(at));
+            r.pet.pointer(Pointer::Up(at));
+        }),
+        ("a meal", |r| r.pet.command(id::EAT)),
+        ("the other game", |r| r.pet.command(id::CATCH)),
+        ("its bed", |r| r.pet.command(id::BED)),
+        ("another hour", |r| r.pet.command(id::EVENING)),
+        ("nothing", |_| {}),
+    ];
+    let mut most = 0;
+    for (what, cut) in cuts {
+        for after in [0.3, 0.7, 1.5, 3.0, 7.3] {
+            let mut r = Robot::new(120);
+            r.point(0.4, -0.5);
+            let mut was = yellow(&mut r.pet);
+            let mut on = |r: &mut Robot, secs: f64, from: &str| {
+                for _ in 0..(secs * 60.0) as usize {
+                    r.step(1.0 / 60.0);
+                    if from == "a new act" && r.pet.doing() == "catch" {
+                        // (There they come out again.)
+                        return;
+                    }
+                    let now = yellow(&mut r.pet);
+                    most = most.max(now);
+                    assert!(now.abs_diff(was) < 1700, "{what} after {after} s, {from}: {was} yellow pixels, and in the next picture {now}");
+                    was = now;
+                    whole(&mut r.pet, what);
+                }
+            };
+            on(&mut r, f64::min(after, 1.3), "they come");
+            if after > 1.3 {
+                r.click();
+                on(&mut r, after - 1.3, "it skips");
+            }
+            cut(&mut r);
+            r.rest();
+            on(&mut r, 0.6, "a new act");
+        }
+    }
+    assert!(most > 4000, "{most}: no chick was to be seen");
 }
