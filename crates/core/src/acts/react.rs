@@ -346,7 +346,7 @@ fn shakes_it_off(k: &mut Take) {
 /// You can press the air out of a cheek? It has more.
 fn blows_them_up(k: &mut Take) {
     let (u, s) = (k.u, k.s);
-    let full = smooth(0.05, 0.28, u) * if u < 0.95 { 1.0 } else { 0.0 };
+    let full = smooth(0.05, 0.28, u) * smooth(1.01, 0.94, u);
     k.c.soft.puff = full * (1.0 + 0.10 * sway(11.0, u) * smooth(0.6, 0.9, u));
     let p = &mut *k.c.pose;
     p.curious = 0.0;

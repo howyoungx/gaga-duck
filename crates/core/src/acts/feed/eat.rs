@@ -248,8 +248,9 @@ impl Feed {
             (p.yaw, p.lean.x, p.head.x) = (yaw, lean, head);
             wings(p, 0.55 * moving, -0.3 * moving);
         }
-        if peck > 0.5 {
-            wings(p, 0.35, -0.4);
+        let out = smooth(0.30, 0.70, peck);
+        for w in &mut p.wing {
+            (w.raise, w.swing) = (lerp(w.raise, 0.35, out), lerp(w.swing, -0.4, out));
         }
         p.tail = vec2(0.0, 0.6 * peck) + vec2(wig(t, 5.0, 0.2, 1.4), 0.0);
         // The pod lies on the ground and gets emptier.

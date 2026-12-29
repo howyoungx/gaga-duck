@@ -60,6 +60,7 @@ pub const DEED: Deed = Deed {
     ],
     ends: &["face", "flip", "ding"],
     rare: &["chick"],
+    low: 0.31,
     balks: &[
         ("work.closed", || Box::new(aside::Balks::new(aside::Way::Closed))),
         ("work.jam", || Box::new(aside::Balks::new(aside::Way::Jam))),
@@ -427,6 +428,8 @@ pub struct Work {
     /// It is half asleep, 0 to 1; its foot is before the words, 0 to 1; it has pulled the strip away: seconds since then.
     dozes: f32,
     covers: f32,
+    /// Its eyes go from the stamp to people and back in one jump, and its head comes after them.
+    heads: f32,
     snatched: Option<f32>,
     /// A blow has shaken the table: how far down it is, and seconds since then.
     shakes: Wob,
@@ -449,6 +452,8 @@ pub struct Work {
     /// They hold it by its handle; or they have taken it with a click, and their pointer has not left its place since.
     grab: Option<Grab>,
     taken: bool,
+    /// So many seconds it has gone along with what they point at.
+    along: f32,
     /// Fingers were on the duck a moment ago.
     held: bool,
     prints: Vec<Print>,
@@ -556,6 +561,7 @@ impl Work {
             since: 9.0,
             dozes: 0.0,
             covers: 0.0,
+            heads: 0.0,
             snatched: None,
             shakes: Wob::default(),
             blow: 9.0,
@@ -572,6 +578,7 @@ impl Work {
             press: None,
             grab: None,
             taken: false,
+            along: 0.0,
             held: false,
             prints: Vec::new(),
             inks: Vec::new(),
@@ -1007,7 +1014,9 @@ impl Work {
         };
         let was = self.stamp.at;
         let there = if self.at == At::Comes { smooth(0.95, 1.20, self.u) } else { 1.0 };
-        let half = if point.is_some() || grab.is_some() { 0.016 } else { 0.055 };
+        // (It sets out for what they point at, and does not leap there. In their hand it is at once.)
+        self.along = if point.is_some() { self.along + dt } else { 0.0 };
+        let half = if grab.is_some() { 0.016 } else { lerp(0.055, 0.016, smooth(0.0, 0.15, self.along)) };
         if self.stamp.size <= 0.0 || self.thrown.is_some() {
             self.stamp = goal;
         } else {
@@ -1130,8 +1139,8 @@ impl Work {
         p.head += vec3(-0.06, 0.40 * side, 0.0) * hold(t - 0.05, 0.70, 0.14, 0.20);
         // It has run into its belly.
         let hit = t - 0.88;
-        p.hips.z -= 0.05 * hold(hit, 0.20, 0.03, 0.14);
-        p.squash += 0.05 * hold(hit, 0.12, 0.03, 0.08) - 0.13 * hold(t - 1.10, 0.18, 0.04, 0.12);
+        p.hips.z -= 0.05 * hold(hit, 0.20, 0.06, 0.14);
+        p.squash += 0.05 * hold(hit, 0.12, 0.06, 0.06) - 0.13 * hold(t - 1.10, 0.18, 0.04, 0.12);
         mien::MONDAY.on(p, smooth(0.86, 0.94, t) * (1.0 - smooth(1.62, 1.74, t)));
         face(p, &mien::KEEN, 0.0, 0.0, smooth(1.62, 1.74, t));
         self.at_table(p);
@@ -1261,13 +1270,14 @@ impl Work {
         let watches = self.watches();
         let blinks = self.shows < 1.0 || t % 4.2 > 2.9;
         let look = if self.press.is_some() || blinks { watches } else { [0.0, 0.05] };
+        glide(&mut self.heads, look[0], 0.06, self.dt);
         let p = &mut *c.pose;
         self.at_table(p);
         let lazy = 0.5 * (self.foot[0] + self.foot[1]);
         face(p, &mien::KEEN, look[0], look[1], 1.0);
         face(p, &mien::SMUG, look[0], look[1], lazy.min(1.0));
         p.face.tongue = 0.0;
-        p.head += vec3(0.05, 0.10 * look[0], 0.05 * osc(t, 0.3));
+        p.head += vec3(0.05, 0.10 * self.heads, 0.05 * osc(t, 0.3));
         p.head.x += 0.08 * here;
         p.squash += 0.02 * hold(t, 0.35, 0.10, 0.15);
         if cover {

@@ -55,6 +55,7 @@ pub const DEED: Deed = Deed {
     ],
     ends: &["box", "early", "screen"],
     rare: &["chicks"],
+    low: 0.29,
     balks: &[
         ("hide.already", || Box::new(aside::Balks::new(aside::Way::Already))),
         ("hide.first", || Box::new(aside::Balks::new(aside::Way::First))),
@@ -405,15 +406,11 @@ impl Hide {
             self.both.say(c, "face");
             c.sound(Sound::Muffled, 1.15, 0.35);
         }
-        if self.hand.hit && t > 0.25 {
-            // On glass there is no resting: whoever taps it for the first time has stopped there.
-            if touch && !self.tapped {
-                (self.tapped, self.peeks) = (true, 0.0);
-                c.sound(Sound::Squeak, 1.3, 0.4);
-            } else {
-                self.finds(c, false);
-                return;
-            }
+        let mut found = self.hand.hit && t > 0.25;
+        // On glass there is no resting: whoever taps it for the first time has stopped there.
+        if found && touch && !self.tapped {
+            (self.tapped, self.peeks, found) = (true, 0.0, false);
+            c.sound(Sound::Squeak, 1.3, 0.4);
         }
         let near = self.hand.near(self.x, 1.0, NEAR);
         glide(&mut self.shakes, if t > 0.4 { near } else { 0.0 }, 0.10, dt);
@@ -482,7 +479,10 @@ impl Hide {
         low[self.which] = caught.max(0.9 * asks);
         self.reach = blind(c, smooth(0.0, 0.24, t), low);
         self.x += slides;
-        if t > last {
+        // (Only here: it leaps from the way it stands in this picture, on its side and with its wings before its eyes.)
+        if found {
+            self.finds(c, false);
+        } else if t > last {
             self.small = false;
             self.go(At::Bursts, 0.08, c.pose);
         }
@@ -552,9 +552,9 @@ impl Hide {
     fn jumps(&mut self, c: &mut Ctx) {
         // (As long as they hold it, it waits for them to let go: then up it shoots. If they press it again on its way it is only soft.)
         self.freed |= !self.hand.held();
-        if !self.freed && self.u > 0.05 && self.gone < 0.9 {
+        if !self.freed && self.u > 0.06 && self.gone < 0.9 {
             self.gone += self.dt;
-            self.u = 0.05;
+            self.u = 0.06;
         }
         let t = self.u;
         let (up, land) = (part(0.06, 0.46, t), 0.46);
@@ -1331,15 +1331,18 @@ impl Act for Hide {
     }
     #[optimize(size)]
     fn pack(&mut self, dt: f32) -> bool {
+        let (cross, shows) = (self.both.packs(dt), self.things.pack(dt) | self.icon.pack(dt) | (self.glass > 0.0));
         // (The two whom nobody has asked are gone in a cloud, like everything that is gone at once.)
         if !std::mem::replace(&mut self.cut, true) && !self.chicks.is_empty() {
             self.things.puffs(vec2(self.things.crate_.at.x, 0.50), 1.10);
         }
-        let shows = self.things.pack(dt) | self.icon.pack(dt) | (self.glass > 0.0);
         if self.things.left() < 0.6 {
             self.chicks.clear();
         }
-        shows && self.things.left() > 0.0
+        cross || shows && self.things.left() > 0.0
+    }
+    fn comes(&self, from: &mut Pose) {
+        self.things.comes(from);
     }
     fn wants(&self, at: Vec2, on: Option<Region>) -> bool {
         if self.both.wants(at) {
@@ -1396,10 +1399,7 @@ impl Act for Hide {
         if self.at == At::Icon {
             self.icon.front(c, cam);
         }
-        if self.cut {
-            return;
-        }
-        if self.at == At::Icon {
+        if self.at == At::Icon && !self.cut {
             icon::pad(c, cam, self.icon.px());
         }
         self.both.front(c, cam);

@@ -175,8 +175,10 @@ impl Letter {
         let on = lie.transform_point3(ON_IT.extend(0.066));
         let down = place.transform_point3(Vec3::new(ON_IT.x + way, 0.064, 0.10));
         let at = on.lerp(down, smooth(0.25, 0.8, roll)) + Vec3::X * (way * (1.0 - smooth(0.25, 0.8, roll)));
-        let turn = Quat::from_mat3a(&place.matrix3) * Quat::from_rotation_z(-way / 0.086) * Quat::from_rotation_x(0.12 * (1.0 - roll)) * Quat::from_rotation_y(0.4);
-        let stone = Affine3A::from_rotation_translation(turn, at);
+        // (It comes and goes with the letter, as large as that is.)
+        let size = place.matrix3.x_axis.length().max(1e-3);
+        let turn = Quat::from_mat3a(&(place.matrix3 * (1.0 / size))) * Quat::from_rotation_z(-way / 0.086) * Quat::from_rotation_x(0.12 * (1.0 - roll)) * Quat::from_rotation_y(0.4);
+        let stone = Affine3A::from_scale_rotation_translation(Vec3::splat(size), turn, at);
         by.lined(rig, &self.stone, &stone, Paint::SATIN, cam);
         by.add(rig, &self.vein, &stone, Paint::SATIN, cam);
     }

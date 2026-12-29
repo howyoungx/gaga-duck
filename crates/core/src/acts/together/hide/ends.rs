@@ -126,13 +126,12 @@ impl Hide {
         let lies = falls * (1.0 - rises);
         {
             let p = &mut *c.pose;
-            let turns = hold(t - 1.34, 0.70, 0.14, 0.14) * -0.40 + smooth(2.02, 2.14, t) * smooth(BONK + 0.06, BONK + 0.30, t) * 0.50;
-            p.yaw = s * if t > BONK { 0.50 * smooth(BONK + 0.30, BONK + 0.06, t) } else { turns };
+            p.yaw = s * (-0.40 * hold(t - 1.34, 0.70, 0.14, 0.14) + 0.50 * smooth(2.02, 2.14, t) * smooth(BONK + 0.30, BONK + 0.06, t));
             p.at.x = if two > 0.0 { back + strides(p, two, 2, there - back) } else { strides(p, one, 1, back) };
             // The pot gives it back what it got.
             p.at.x -= s * (self.room + 0.05).min(0.16) * smooth(0.0, 0.10, hits) * (1.0 - 0.4 * smooth(0.1, 0.5, hits));
             let sways = hold(hits, DOWN - BONK - 0.30, 0.03, 0.10);
-            p.roll += s * (0.17 * (-3.2 * hits).exp() * (hits > 0.0) as u8 as f32 + 0.10 * sways * (hits * 9.0).sin());
+            p.roll += s * (0.17 * (-3.2 * hits).exp() * smooth(0.0, 0.06, hits) + 0.10 * sways * (hits * 9.0).sin());
             p.pitch = 1.5 * lies + 0.13 * (hits * 6.5).sin() * sways - 0.10 * bump(part(DOWN, DOWN + 0.20, t));
             p.pivot = 0.2;
             p.at.y += 0.42 * lies + 0.24 * bump(part(RISES, RISES + 0.42, t));

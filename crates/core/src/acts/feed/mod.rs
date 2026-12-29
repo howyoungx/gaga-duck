@@ -16,7 +16,7 @@ use crate::props::food::{self, Food, Loose};
 use crate::rig::{Cam, Hook, Region, Rig, TILT};
 use crate::soft::Node;
 use crate::synth::Sound;
-use crate::util::{back_out, bump, glide, hold, part, smooth};
+use crate::util::{back_out, bump, glide, hold, lerp, part, smooth};
 use glam::{vec2, vec3, Affine3A, Quat, Vec2, Vec3};
 use std::cell::Cell;
 use std::f32::consts::TAU;
@@ -141,6 +141,8 @@ pub struct Feed {
     grip: Vec2,
     at: Vec2,
     held: bool,
+    /// For so long already it hangs from the pointer.
+    taken: f32,
     /// How far people have waved it about; whether it speaks without that, too; when it did (seconds since the act began), and
     /// where the food was then.
     waved: f32,
@@ -169,6 +171,9 @@ pub struct Feed {
     start: Vec2,
     home: Vec2,
     walked: f32,
+    /// It has got to the food, and how much of its waddle is still to be seen then: 1, going to 0.
+    there: bool,
+    gait: f32,
     /// Its cheeks were pinched with food in them: seconds it still glares, and when in its meal that was.
     glare: f32,
     glared: f32,
@@ -206,6 +211,7 @@ impl Feed {
             grip: Vec2::ZERO,
             at: Vec2::ZERO,
             held: false,
+            taken: 0.0,
             waved: 0.0,
             chatty: false,
             said: f32::NEG_INFINITY,
@@ -226,6 +232,8 @@ impl Feed {
             start: Vec2::ZERO,
             home: Vec2::ZERO,
             walked: 0.0,
+            there: false,
+            gait: 0.0,
             glare: 0.0,
             glared: -AGAIN,
             points: None,
@@ -276,13 +284,15 @@ impl Feed {
                 (q.distance(on) < if self.held { 1.2 } else { 0.8 }).then_some(on)
             });
             self.held = to.is_some();
+            self.taken = if self.held { self.taken + c.dt } else { 0.0 };
             // (Nearer, where there is not so much room: all of it is to be seen. The duck may still be shrinking for that.)
             let aside = ASIDE.min(c.free(self.side) - BROAD[self.kind()]) * self.side * (c.full() / c.unit);
             let to = there(to.unwrap_or(vec2(aside, self.tip(&Pose::default()).y + 0.02 + 0.04 * osc(self.age, 0.7))));
             if first {
                 self.grip = to;
             }
-            let half = if self.held { 0.012 } else { 0.10 };
+            // (It flies to the pointer that takes it, and then it does not let go of that.)
+            let half = if self.held { lerp(0.045, 0.012, smooth(0.0, 0.25, self.taken)) } else { 0.10 };
             glide(&mut self.grip.x, to.x, half, c.dt);
             glide(&mut self.grip.y, to.y, half, c.dt);
         }
@@ -729,7 +739,8 @@ impl Act for Feed {
         let mut p = Pose { curious: 0.0, life: if self.weary() { 1.0 } else { 0.6 }, ..Pose::default() };
         self.worn = Pose { life: p.life, ..Pose::default() };
         c.mood.wear(&mut self.worn);
-        let mut blend = 0.16;
+        // From how it was when the scene began it glides to what that wants, between these moments of it.
+        let (mut since, mut blend) = (0.0, 0.16);
         let mut over = false;
         let given = c.touches.iter().any(|t| matches!(t, Touch::Down(_)));
         match self.scene {
@@ -770,13 +781,23 @@ impl Act for Feed {
                 blend = 0.25;
                 let s = food.x.signum();
                 let v = 1.5 * self.brisk;
-                if (food.x - self.tip(&p).x) * s > BESIDE && self.t * self.brisk < 1.9 {
+                // (Once there it is there, and does not ask again how far that is: it turns to us, and its beak draws back a little.)
+                self.there |= (food.x - self.tip(&p).x) * s <= BESIDE || self.t * self.brisk >= 1.9;
+                if self.there {
+                    // The step in which it gets there does not end in the air: the feet come down.
+                    self.gait = (self.gait - dt / 0.14).max(0.0);
+                } else {
+                    self.gait = 1.0;
                     *c.walk += vec2(s * v * smooth(0.0, 0.2, self.t) * dt, 0.0);
                     self.walked += dt;
+                }
+                if self.gait > 0.0 {
                     let (head, crane) = (p.head, p.crane);
-                    eat::waddle(&mut p, self.walked, v, s, 0.7);
+                    eat::waddle(&mut p, self.walked, v, s, 0.7 * smooth(0.0, 1.0, self.gait));
                     (p.head.x, p.crane) = (head.x, crane);
-                } else if self.t > 0.3 {
+                }
+                // It snaps while they still do.
+                if self.there && self.t > 0.3 {
                     self.go(Scene::Snap(true));
                 }
             }
@@ -815,7 +836,7 @@ impl Act for Feed {
                     } else {
                         glare(&mut p, 1.0);
                     }
-                    blend = 0.36;
+                    (since, blend) = (0.22, 0.42);
                 }
                 if self.t > 1.05 {
                     (self.near, self.ready) = (0.0, 0.0);
@@ -851,7 +872,7 @@ impl Act for Feed {
             }
         }
         self.fly(c.dt);
-        self.last = self.from.mix(&p, smooth(0.0, blend, self.t));
+        self.last = self.from.mix(&p, smooth(since, blend, self.t));
         self.top = self.spot(&self.last, self.crown.get()).y * (1.0 + c.soft.squash);
         *c.pose = self.last;
         self.age += c.dt.max(1e-6);
@@ -872,6 +893,7 @@ impl Act for Feed {
         let size = Affine3A::from_scale(Vec3::splat(smooth(0.0, PACK, self.left).max(0.01)));
         for q in &self.show {
             let place = q.on.map_or(q.place, |h| rig.hook(h) * q.place);
+            let cam = &if q.on == Some(Hook::Crown) { cam.worn() } else { *cam };
             match q.what {
                 What::Food(eaten) => {
                     let (mut from, beak, secs) = self.came;

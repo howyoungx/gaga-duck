@@ -1,7 +1,8 @@
-//! The two chicks at the side of the stage: they look on, and what the duck misses is theirs.
-use super::duck::pan;
+//! The two chicks, one on either side: all that falls comes from them. They take it out from behind their backs and throw it up.
+//! What the duck misses is theirs; one of them holds up the sign, and in the end both of them slip behind the duck again.
+use super::duck::{pan, Bend};
 use super::grown;
-use super::rules::{Drop, What, FLOOR};
+use super::rules::{Drop, Field, What, FLOOR, RUN as FAST};
 use super::stage::{Bits, Kind};
 use super::treats::Treats;
 use crate::acts::Ctx;
@@ -12,6 +13,19 @@ use crate::synth::{Cue, Sound};
 use crate::util::{bump, glide, hold, lerp, smooth};
 use glam::{Affine3A, EulerRot, Quat, Vec2, Vec3};
 use std::f32::consts::{PI, TAU};
+
+/// Something to eat on its way up: a chick has it in its wing, and throws it to where it turns round and begins to fall.
+#[derive(Clone, Copy)]
+struct Toss {
+    drop: Drop,
+    who: usize,
+    /// How much of it has come out from behind its back, 0 to 1. Where it was let go; None: it still is in its wing.
+    out: f32,
+    from: Option<Vec3>,
+    /// Where it turns round, and how fast it goes down then.
+    to: Vec2,
+    fast: f32,
+}
 
 /// Something that lies on the ground, or bounces there still.
 struct Fallen {
@@ -67,14 +81,23 @@ struct Helper {
     /// How long it takes for one bite of what it eats now; seconds since something fell on its head.
     bite: f32,
     hit: f32,
+    /// The wing with which it throws: how far that is raised, how far forwards; how much it stretches (and how far that has got); and how
+    /// much of all this there is, 0 to 1.
+    arm: Vec3,
+    rise: Bend,
+    throws: f32,
+    /// The duck comes running right at it: so frightened it is, 0 to 1.
+    fear: f32,
 }
 
-/// What they need to know of the stage: where there is something to see; where the duck is, for they keep out of its way;
-/// how far the ground goes to each side.
+/// What they need to know: where there is something to see; where the duck is, for they keep out of its way, and how fast it runs;
+/// how far the game goes to each side; and for how long nobody has been there (0: somebody is).
 pub struct Around {
     pub see: Vec2,
     pub duck: f32,
+    pub v: f32,
     pub half: f32,
+    pub alone: f32,
 }
 
 pub struct Yard {
@@ -85,14 +108,33 @@ pub struct Yard {
     z: f32,
     /// From a chick's feet to its beak when it pecks: ahead of it.
     reach: f32,
-    /// The game is over: nobody looks for more to eat.
+    /// The game is over: nobody looks for more to eat. And everybody goes home, since so many seconds.
     over: bool,
-    /// How far the sign is held up.
+    leaves: Option<f32>,
+    /// What they throw, and the clock of the game: that goes on during the game only.
+    tosses: Vec<Toss>,
+    now: f32,
+    /// How far the sign is held up, and by whom. How sleepy that one has got from waiting, 0 to 1, and since when it is wide awake
+    /// again.
     sign: f32,
+    bearer: usize,
+    nods: f32,
+    woke: f32,
 }
 
-/// How big things to eat are drawn.
+/// How big things to eat are drawn, and how much smaller in the wing of a chick.
 pub const SIZE: f32 = 1.35;
+const SMALL: f32 = 0.62;
+/// So long before it begins to fall something is thrown up. Before that a chick needs so long to swing its wing back, and the end of
+/// that to bring it up again.
+pub const RISE: f32 = 0.46;
+const WIND: f32 = 0.20;
+const SWING: f32 = 0.08;
+/// Its wing when it lets go of it: how far that is raised, how far forwards; and how much the chick stretches.
+const THROWN: Vec3 = Vec3::new(2.10, 0.20, 0.12);
+pub const LEAD: f32 = RISE + WIND;
+/// When all is over they take a bow, and so long after that began they are off.
+const OFF: f32 = 0.78;
 /// Chicks run so fast.
 const RUN: f32 = 4.6;
 /// One bite after the other: how many, and how long each takes; less when there is more to eat.
@@ -124,9 +166,34 @@ const WIDE: f32 = 0.45;
 const HEAP: f32 = 0.42;
 const ROOM: f32 = 1.2;
 
-/// Which side of the stage it is on, as in the rope game: the first left, the second right.
+/// Which side it is on, as in the rope game: the first left, the second right.
 fn side(who: usize) -> f32 {
     [-1.0, 1.0][who]
+}
+/// The wing on the side of the duck, with which it throws. In the other one it has the sign.
+const ARM: [usize; 2] = [0, 1];
+/// The sign is at most so far beside the feet of whoever holds it, also when it has just popped up.
+const HELD: f32 = 0.45;
+
+/// In its wing, on its tip: so far out that it does not hide its face.
+fn held(k: &Chick) -> Vec3 {
+    let tip = k.tip(ARM[k.who]);
+    tip + Vec3::new(0.11 * (tip.x - k.at.x).signum(), 0.05, 0.03)
+}
+
+impl Toss {
+    /// Where it is at the time `t` of the game, after it was let go: ever slower up, over the highest point, and then on as the rules
+    /// say. It gets to where it comes down on its way up; and only over their heads it comes nearer to us, before the duck.
+    fn at(&self, from: Vec3, t: f32, z: f32) -> Vec3 {
+        let u = ((t - self.drop.born) / RISE + 1.0).clamp(0.0, 1.0);
+        let (high, fast) = (self.to.y - from.y, self.fast * RISE);
+        let left = (1.0 - u) * (1.0 - u);
+        Vec3::new(lerp(self.to.x, from.x, left), from.y + (2.0 * high + fast) * u - (high + fast) * u * u, lerp(from.z, z, smooth(0.35, 1.0, u)))
+    }
+    /// How far on its way it is, 0 to 1.
+    fn risen(&self, t: f32) -> f32 {
+        ((t - self.drop.born) / RISE + 1.0).clamp(0.0, 1.0)
+    }
 }
 
 /// Puts something to eat into the picture.
@@ -166,6 +233,10 @@ impl Helper {
             t: 0.0,
             bite: BITE[0],
             hit: STARS,
+            arm: Vec3::ZERO,
+            rise: Bend::default(),
+            throws: 0.0,
+            fear: 0.0,
         }
     }
     fn does(&mut self, d: Doing) {
@@ -200,12 +271,15 @@ impl Helper {
 impl Yard {
     pub fn new(z: f32) -> Self {
         let down = Chick::new(0).peck(PECK).mouth();
-        Yard { helpers: [Helper::new(0), Helper::new(1)], food: Vec::new(), t: 0.0, z, reach: down.z, over: false, sign: 0.0 }
+        Yard {
+            helpers: [Helper::new(0), Helper::new(1)], food: Vec::new(), t: 0.0, z, reach: down.z, over: false, leaves: None, tosses: Vec::new(), now: 0.0, sign: 0.0, bearer: 1, nods: 0.0, woke: 9.0,
+        }
     }
     /// They come out from behind the duck, which is at `duck`, and take their places so far from the middle.
     pub fn come(&mut self, x: f32, duck: f32) {
         self.food.clear();
-        self.over = false;
+        self.tosses.clear();
+        (self.over, self.leaves) = (false, None);
         for h in &mut self.helpers {
             if h.doing == Doing::Hides {
                 h.at = Vec3::new(duck, 0.0, HOME);
@@ -215,13 +289,68 @@ impl Yard {
             h.does(Doing::Looks);
         }
     }
-    /// They run home, behind the duck; what still lies there vanishes.
+    /// They take a bow, and run home, behind the duck. What still lies there vanishes; what they have in their wings they take along.
     pub fn go(&mut self) {
-        self.over = true;
+        (self.over, self.leaves) = (true, Some(0.0));
+        self.tosses.retain(|q| q.from.is_none());
         for h in &mut self.helpers {
             h.post = 0.0;
-            h.does(Doing::Hides);
+            h.does(Doing::Bows);
         }
+    }
+    /// What comes next is thrown up by one of them: the nearer one, if it has nothing else to do. `t` is the time of the game.
+    pub fn throws<'a>(&mut self, coming: impl Iterator<Item = &'a Drop>, f: &Field, t: f32) {
+        self.now = t;
+        self.tosses.retain(|q| q.drop.born > t);
+        for d in coming {
+            if self.tosses.iter().any(|q| q.drop.id == d.id) {
+                continue;
+            }
+            let trouble = |h: &Helper| {
+                let full = self.tosses.iter().any(|q| q.who == h.who && q.from.is_none());
+                let busy = match h.doing {
+                    Doing::Reels | Doing::Hides => 5.0,
+                    Doing::Eats(_) | Doing::Runs(_) => 1.6,
+                    _ => 0.0,
+                };
+                (h.at.x - d.x).abs() + 4.0 * full as u8 as f32 + busy + 1.5 * (self.sign > 0.0 && h.who == self.bearer) as u8 as f32
+            };
+            let who = (trouble(&self.helpers[0]) > trouble(&self.helpers[1])) as usize;
+            self.tosses.push(Toss { drop: *d, who, out: 0.0, from: None, to: f.way(d, d.born), fast: f.fast(d) });
+        }
+    }
+    /// All that is on its way up, or will be in `secs` seconds: where, and what.
+    pub fn rising(&self, secs: f32) -> impl Iterator<Item = (Vec3, &Drop)> + '_ {
+        let t = self.now + secs;
+        self.tosses.iter().filter(move |q| q.drop.born > t && (q.from.is_some() || q.risen(t) > 0.0)).map(move |q| (q.at(q.from.unwrap_or(self.lets(q)), t, self.z), &q.drop))
+    }
+    /// All that has been let go of and is on its way up, as it is seen: where, which way round, and how large.
+    pub fn thrown(&self) -> impl Iterator<Item = (What, Vec3, Quat, f32)> + '_ {
+        self.tosses.iter().filter_map(|q| Some((q.drop.what, q.at(q.from?, self.now, self.z), self.whirls(q), lerp(SMALL, 1.0, q.risen(self.now)))))
+    }
+    /// It turns over once on its way up.
+    fn whirls(&self, q: &Toss) -> Quat {
+        tumbling(angle(&q.drop, self.now) + TAU * q.risen(self.now) * if q.who == 0 { -1.0 } else { 1.0 })
+    }
+    /// Where a chick will let go of it, with its wing all the way up.
+    fn lets(&self, q: &Toss) -> Vec3 {
+        let (mut k, arm) = (self.helpers[q.who].show, ARM[q.who]);
+        (k.wing[arm], k.reach[arm], k.squash) = (THROWN.x, THROWN.y, 1.0 + THROWN.z);
+        held(&k)
+    }
+    /// What the duck has its eyes on before anything falls: the next one, in a wing or on its way up.
+    pub fn next(&self) -> Option<Vec3> {
+        let q = self.tosses.iter().filter(|q| q.out > 0.0).min_by(|a, b| a.drop.born.total_cmp(&b.drop.born))?;
+        Some(q.from.map_or(self.hand(q), |from| q.at(from, self.now, self.z)))
+    }
+    /// Is there still something that lies on the ground, or bounces there?
+    #[cfg(test)]
+    pub fn busy(&self) -> bool {
+        !self.food.is_empty()
+    }
+    /// Where a chick has it.
+    fn hand(&self, q: &Toss) -> Vec3 {
+        held(&self.helpers[q.who].show)
     }
     /// To the duck, one on each side, to celebrate: as soon as what they are eating is down. Whoever is further left goes to its
     /// left: they have run about, and may have changed places.
@@ -230,13 +359,38 @@ impl Yard {
         let [a, b] = &mut self.helpers;
         (a.side, b.side) = if a.at.x < b.at.x { (-1.0, 1.0) } else { (1.0, -1.0) };
     }
-    /// Where 喳喳 has the sign with what to do in its wing.
-    pub fn holder(&self) -> Vec3 {
-        self.helpers[1].show.tip(0)
+    /// Where one of them has the sign with what to do in its wing, also when it hurries home with it (see `Helper::seen`); and on which
+    /// side of the duck it belongs.
+    pub fn holder(&self, duck: f32, hurry: f32) -> (Vec3, f32) {
+        let h = &self.helpers[self.bearer];
+        (h.seen(duck, hurry).unwrap_or(h.show).tip(1 - ARM[self.bearer]), h.side)
     }
-    /// It holds it up, so far.
+    /// So far from the middle it holds it up, on that side, as soon as it stands where it belongs.
+    pub fn stands(&self) -> f32 {
+        self.helpers[self.bearer].post.abs() + HELD
+    }
+    /// It holds it up, so far, and stands still for that.
     pub fn holds(&mut self, much: f32) {
         self.sign = much;
+    }
+    /// Is somebody free to hold up the sign, at its place and far enough from the duck, which is at `duck`? If both are, whoever has more
+    /// room there. True as well while it is up, as long as the duck does not get nearer than `near`. `stays`: the duck does not move
+    /// from there; then somebody who is not that far away will do.
+    pub fn bears(&mut self, duck: f32, near: f32, stays: bool) -> bool {
+        let (least, near) = if stays { (1.2, near.min(1.1)) } else { (1.7, near) };
+        let far = |h: &Helper| (h.at.x - duck).abs();
+        let can = |h: &Helper, least: f32| far(h) > least && h.free() && (h.at.x - h.post).abs() < 0.3;
+        if self.sign > 0.0 {
+            return can(&self.helpers[self.bearer], near);
+        }
+        let [a, b] = &self.helpers;
+        let [one, other] = [can(a, least), can(b, least)];
+        self.bearer = if one == other { far(a) < far(b) + 0.4 } else { other } as usize;
+        one || other
+    }
+    /// How sleepy it is that holds the sign.
+    pub fn sleepy(&self) -> f32 {
+        self.nods
     }
     pub fn cheer(&mut self, c: &mut Ctx) {
         for h in &mut self.helpers {
@@ -281,8 +435,23 @@ impl Yard {
         if !self.over {
             self.share();
         }
+        self.leaves = self.leaves.map(|t| t + c.dt);
+        // Nobody comes: whoever holds the sign falls asleep over that, and starts up when they are back.
+        if n.alone <= 0.0 && self.nods > 0.4 && self.woke > 1.0 {
+            self.woke = 0.0;
+        }
+        self.woke += c.dt;
+        glide(&mut self.nods, smooth(3.0, 4.6, n.alone), if n.alone > 0.0 { 0.10 } else { 0.03 }, c.dt);
         for i in 0..2 {
             self.act(c, bits, i, n);
+        }
+        for i in 0..self.tosses.len() {
+            let q = self.tosses[i];
+            // (At once, when there is no time for it to come out slowly.)
+            self.tosses[i].out = if q.risen(self.now) > 0.0 { 1.0 } else { (q.out + c.dt / 0.16).min(1.0) };
+            if q.from.is_none() && q.risen(self.now) > 0.0 && self.leaves.is_none() {
+                self.tosses[i].from = Some(self.hand(&q));
+            }
         }
         for f in self.food.iter_mut().filter(|_| self.over) {
             if self.helpers.iter().all(|h| h.doing != Doing::Eats(f.id)) {
@@ -333,6 +502,7 @@ impl Yard {
     /// Whoever is free and near takes the next one. Two at one heap would stand in each other: whoever is there already
     /// sees to all of it.
     fn share(&mut self) {
+        let bears = |h: &Helper| self.sign > 0.0 && h.who == self.bearer;
         for f in &self.food {
             // (Where it will be when it is there.)
             let at = |h: &Helper| match h.doing {
@@ -343,7 +513,7 @@ impl Yard {
                 continue;
             }
             let far = |h: &Helper| (h.at.x - f.at.x).abs();
-            if let Some(h) = self.helpers.iter_mut().filter(|h| h.free()).min_by(|a, b| far(a).total_cmp(&far(b))) {
+            if let Some(h) = self.helpers.iter_mut().filter(|h| h.free() && !bears(h)).min_by(|a, b| far(a).total_cmp(&far(b))) {
                 h.does(Doing::Runs(f.id));
             }
         }
@@ -352,10 +522,14 @@ impl Yard {
     /// What one of them does now.
     fn act(&mut self, c: &mut Ctx, bits: &mut Bits, i: usize, n: &Around) {
         let (dt, front, duck, more) = (c.dt, self.z + OUT, n.duck, self.food.len() > 1);
+        // How long ago it has thrown the last thing it was to throw; below zero it has it still.
+        let toss = self.tosses.iter().rfind(|q| q.who == i).map(|q| (self.now - q.drop.born + RISE, q.to, q.drop.what));
         let h = &mut self.helpers[i];
         let m = h.side;
-        if self.over && !matches!(h.doing, Doing::Hides | Doing::Eats(_) | Doing::Joins | Doing::Dances) {
-            h.does(Doing::Joins);
+        match self.leaves {
+            Some(t) if t > OFF && h.doing != Doing::Hides => h.does(Doing::Hides),
+            None if self.over && !matches!(h.doing, Doing::Hides | Doing::Eats(_) | Doing::Joins | Doing::Dances) => h.does(Doing::Joins),
+            _ => {}
         }
         h.t += dt;
         h.hit += dt;
@@ -363,14 +537,14 @@ impl Yard {
             Doing::Runs(id) | Doing::Eats(id) => self.food.iter_mut().find(|f| f.id == id),
             _ => None,
         };
-        // As far to the side as it stands on the cloth, all of it. (Nearer to us everything is further out, in the picture.)
+        // So far to the side it is still seen, all of it. (Nearer to us everything is further out, in the picture.)
         let rim = |z: f32| (n.half - WIDE) / grown(0.5 * TALL, z);
         let mut goal = Vec3::new(h.post, 0.0, if h.doing == Doing::Hides { HOME } else { BACK });
         if h.doing == Doing::Hides {
             goal.x = duck;
         }
         // They step aside for a duck in full flight.
-        if h.doing != Doing::Hides && (h.post - duck) * m < CLEAR {
+        if !matches!(h.doing, Doing::Hides | Doing::Bows) && (h.post - duck) * m < CLEAR {
             goal.x = duck + m * CLEAR;
         }
         let mut face = 0.0;
@@ -403,7 +577,9 @@ impl Yard {
             (Doing::Chews, _) => {
                 (goal, face) = (h.at, h.yaw * 0.6);
                 if h.t > CHEW {
-                    h.does(if more { Doing::Looks } else { Doing::Bows });
+                    // (With the sign in its wing it does not bow: that is there to be read.)
+                    let bears = self.sign > 0.0 && i == self.bearer;
+                    h.does(if more || bears { Doing::Looks } else { Doing::Bows });
                 }
             }
             (Doing::Bows, _) => {
@@ -455,7 +631,7 @@ impl Yard {
         if h.at.z < 0.8 * HOME && (h.at.x - duck).abs() < CLEAR - 0.05 {
             // Behind its back, until it has come out from there.
             goal.z = HOME;
-        } else if !matches!(h.doing, Doing::Hides | Doing::Joins | Doing::Dances) {
+        } else if self.leaves.is_none() && !matches!(h.doing, Doing::Hides | Doing::Joins | Doing::Dances) {
             // They run round the duck, on our side: not through it.
             goal.z = lerp(goal.z, goal.z.max(front - 0.2), smooth(WINGS, WINGS - 0.3, (h.at.x - duck).abs()));
         }
@@ -468,8 +644,10 @@ impl Yard {
         h.at.z += (goal.z - h.at.z) * (1.0 - (-dt * 7.0).exp());
         h.step += (h.v.abs() / PACE).min(6.5) * TAU * dt;
         glide(&mut h.yaw, if h.v.abs() > 0.4 { h.v.signum() * 1.15 } else { face }, 0.045, dt);
-        let look = match h.doing {
-            Doing::Looks | Doing::Cheers => (n.see - Vec2::new(h.at.x, 0.6)).normalize_or_zero(),
+        let look = match (h.doing, toss) {
+            // Whoever throws something looks where it goes.
+            (_, Some((s, to, _))) if s > -SWING => (to - Vec2::new(h.at.x, 0.6)).normalize_or_zero(),
+            (Doing::Looks | Doing::Cheers, _) => (n.see - Vec2::new(h.at.x, 0.6)).normalize_or_zero(),
             _ => Vec2::ZERO,
         };
         h.look += (look - h.look) * (1.0 - (-dt * 11.0).exp());
@@ -497,17 +675,72 @@ impl Yard {
                 Chick { roll: base.roll + 0.05 * (self.t * 2.6 + 1.9 * i as f32).sin() * idle, ..base }
             }
         };
-        if i == 1 {
-            now.wing[0] = lerp(now.wing[0], 2.2, self.sign);
-            now.reach[0] = lerp(now.reach[0], 0.7, self.sign);
+        // The duck comes running right at it, and there is no more room to step aside: it shuts its eyes, holds out its wings, and
+        // leans away. So the duck has something to stop for.
+        let from = (h.at.x - duck).signum();
+        let runs = n.v * from > 0.5 * FAST && (h.at.x - duck).abs() < 1.9 && matches!(h.doing, Doing::Looks | Doing::Cheers | Doing::Chews);
+        glide(&mut h.fear, runs as u8 as f32, if runs { 0.03 } else { 0.14 }, dt);
+        if h.fear > 0.01 {
+            now.roll -= 0.20 * from * h.fear;
+            now.squash *= 1.0 - 0.10 * h.fear;
+            now.wing = now.wing.map(|w| lerp(w, 1.15, h.fear));
+            now.eyes = if h.fear > 0.5 { Eyes::Squeezed } else { now.eyes };
+        }
+        // It shows what it has; swings its wing back; up it goes, and there it flies.
+        let (goal, on) = match toss.map(|q| q.0) {
+            Some(s) if s < -WIND => (Vec3::new(1.40, 0.45, 0.0), true),
+            Some(s) if s < -SWING => (Vec3::new(0.60, -0.75, -0.11), true),
+            Some(s) if s < 0.07 => (THROWN, true),
+            Some(s) if s < 0.26 => (Vec3::new(1.20, 0.45, 0.0), true),
+            _ => (Vec3::new(0.60, 0.20, 0.0), false),
+        };
+        h.arm += (goal - h.arm) * (1.0 - (-dt / 0.024).exp());
+        // Its wing is quicker than all of it: what it holds in the other one, a board as large as itself, goes up and down with that.
+        h.rise.to(goal.z, 8.0, 0.9, dt);
+        glide(&mut h.throws, on as u8 as f32, if on { 0.035 } else { 0.08 }, dt);
+        let arm = ARM[i];
+        now.wing[arm] = lerp(now.wing[arm], h.arm.x, h.throws);
+        now.reach[arm] = lerp(now.reach[arm], h.arm.y, h.throws);
+        now.squash *= 1.0 + h.rise.x * h.throws;
+        if let Some((s, _, what)) = toss.filter(|q| q.0 > -WIND) {
+            now.at.y += 0.09 * bump((s + 0.03) / 0.22);
+            if what == What::Pepper {
+                // Just wait!
+                now.eyes = Eyes::Laughing;
+                now.squash *= 1.0 + 0.03 * (self.t * 34.0).sin() * smooth(0.05, 0.12, s);
+            }
+        }
+        if i == self.bearer {
+            let (up, k) = (self.sign, 1 - arm);
+            now.wing[k] = lerp(now.wing[k], 2.2 - 0.45 * self.nods, up);
+            now.reach[k] = lerp(now.reach[k], 0.7, up);
+            if self.nods > 0.01 {
+                // Down goes its head, slowly, and up again with a start; and down.
+                let u = (n.alone / 2.6).fract();
+                let sinks = smooth(0.0, 0.80, u) * smooth(1.0, 0.90, u);
+                now.blink = now.blink.max(self.nods);
+                now.head.x -= (0.16 + 0.26 * sinks) * self.nods;
+                now.pitch += 0.10 * sinks * self.nods;
+                now.squash *= 1.0 - 0.05 * self.nods;
+            }
+            now.wide = now.wide.max(smooth(0.55, 0.35, self.woke));
+            now.at.y += 0.18 * bump(self.woke / 0.26);
         }
         if h.hit < 0.30 {
             // Ouch.
             now.squash *= 1.0 - 0.34 * hold(h.hit, 0.22, 0.03, 0.16);
             now.eyes = Eyes::Squeezed;
         }
-        let was = Chick { at: now.at, yaw: now.yaw, step: now.step, blink: now.blink, ..h.was };
-        h.show = was.mix(&now, smooth(0.0, 0.12, h.t));
+        // (With what its wings do as it throws, or holds the sign, it does not begin anew when it has something else to do as well.)
+        let k = smooth(0.0, 0.12, h.t);
+        // (Where it goes it is at once. But whoever is in the air has to come down first.)
+        let was = Chick { at: Vec3::new(now.at.x, h.was.at.y, now.at.z), yaw: now.yaw, step: now.step, blink: now.blink, ..h.was };
+        let mut show = was.mix(&now, k);
+        for (w, much) in [(arm, h.throws), (1 - arm, if i == self.bearer { self.sign } else { 0.0 })] {
+            show.wing[w] = lerp(show.wing[w], now.wing[w], much);
+            show.reach[w] = lerp(show.reach[w], now.reach[w], much);
+        }
+        h.show = show;
     }
 
     /// Where they are; and do they celebrate beside the duck, or run there?
@@ -515,14 +748,29 @@ impl Yard {
     pub fn places(&self) -> [(Vec3, bool); 2] {
         [0, 1].map(|i| (self.helpers[i].at, matches!(self.helpers[i].doing, Doing::Joins | Doing::Dances)))
     }
+    /// Where they are seen; None: behind the duck.
+    #[cfg(test)]
+    pub fn seen(&self, duck: f32) -> [Option<Vec3>; 2] {
+        [0, 1].map(|i| self.helpers[i].seen(duck, 0.0).map(|k| k.at))
+    }
     /// Where shade falls: place, half its width, how high its thing is.
     pub fn shades(&self, duck: f32, hurry: f32) -> impl Iterator<Item = (f32, f32, f32, f32)> + '_ {
         let chicks = self.helpers.iter().filter_map(move |h| h.seen(duck, hurry)).map(|k| (k.at.x, k.at.z, 0.30, k.at.y));
         chicks.chain(self.food.iter().map(|f| (f.at.x, f.at.z, lerp(0.17, 0.27, f.lies) * f.size, f.at.y - FLOOR)))
     }
-    pub fn draw(&self, rig: &mut Rig, cam: &Cam, treats: &Treats, duck: f32, hurry: f32) {
+    /// `sky`: how much there is of what is in the air.
+    pub fn draw(&self, rig: &mut Rig, cam: &Cam, treats: &Treats, duck: f32, hurry: f32, sky: f32) {
         for k in self.helpers.iter().filter_map(|h| h.seen(duck, hurry)) {
             k.draw(rig, cam);
+        }
+        for (what, at, turn, size) in self.thrown() {
+            draw(rig, cam, treats, what, at, turn, size * sky, 0.0);
+        }
+        for q in self.tosses.iter().filter(|q| q.from.is_none()) {
+            // In a wing it goes where the chick goes.
+            if let Some(k) = self.helpers[q.who].seen(duck, hurry) {
+                draw(rig, cam, treats, q.drop.what, held(&k), self.whirls(q), SMALL * smooth(0.0, 1.0, q.out), 0.0);
+            }
         }
         for f in &self.food {
             let (k, on) = (smooth(0.0, 1.0, f.lies), lying(f.what));
@@ -554,7 +802,7 @@ fn angle(d: &Drop, t: f32) -> f32 {
     thin + 0.5 * m + m * (t - d.due) * (1.2 + 0.25 * (d.id % 5) as f32)
 }
 
-/// How something lies on the grass, and how high its middle is then.
+/// How something lies on the ground, and how high its middle is then.
 fn lying(what: What) -> Affine3A {
     let What::Food(k) = what else {
         return Affine3A::from_rotation_translation(Quat::from_rotation_x(0.35), Vec3::Y * 0.085);

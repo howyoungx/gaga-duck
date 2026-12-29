@@ -10,6 +10,8 @@ const SINKS: f32 = 1.30;
 const FLAT: f32 = LANDS + WAITS + SINKS;
 const STILL: f32 = 1.0;
 const SNEEZES: f32 = 3.9;
+/// Pressed before it is flat it goes down so many times as fast.
+pub(super) const HASTE: f32 = 2.4;
 /// A sneeze begins so long before it bursts out.
 const ATISHOO: f32 = 0.43;
 
@@ -86,6 +88,9 @@ impl Gym {
         if self.freed.is_none() {
             self.sails(c, t, LANDS, on);
         }
+        if self.fresh && self.sinking() {
+            self.presses_on(c);
+        }
         let p = &mut *c.pose;
         // The tuft bends. Something is up there.
         let bent = smooth(LANDS, LANDS + 0.10, t);
@@ -93,11 +98,13 @@ impl Gym {
         mien::CURIOUS.looking(0.0, 1.0).shut().on(p, bent);
         p.face.pupil = lerp(p.face.pupil, 0.75, bent);
         if sinks > 0.0 {
-            // Down it goes, step by step: it stems itself against that, twice.
+            // Down it goes, step by step: it stems itself against that, twice. Its wings let go of the stick, one after the other: it has other
+            // worries now.
+            let [one, other] = [0.0, 0.10].map(|at| smooth(at, at + 0.20, sinks));
             p.squash = k!(sinks; 0 1.06, 0.20 0.93, 0.42 0.94, 0.64 0.80, 0.86 0.81, 1.22 0.585, 1.30 0.60);
             let stems = hold(sinks - 0.16, 0.30, 0.06, 0.10) + hold(sinks - 0.60, 0.30, 0.06, 0.10);
             mien::STARTLED.looking(0.0, 0.8).on(p, smooth(0.0, 0.15, sinks));
-            p.beak = 0.30;
+            p.beak = lerp(p.beak, 0.30, one);
             mien::TICKLED.on(p, stems);
             p.hips.x += 0.010 * stems * osc(t, 12.0);
             let slides = smooth(0.80, 1.25, sinks);
@@ -106,17 +113,15 @@ impl Gym {
                 f.yaw += 0.45 * slides;
             }
             p.flush = 0.16 * hold(sinks - 0.1, 1.3, 0.3, 0.5);
-            for (w, m) in p.wing.iter_mut().zip([1.0f32, -1.0]) {
-                w.raise = 0.45 * slides + 0.03 * m;
+            for (w, (m, lets)) in p.wing.iter_mut().zip([(1.0f32, one), (-1.0, other)]) {
+                w.raise = lerp(w.raise, 0.45 * slides + 0.03 * m, lets);
             }
-            p.curious = 0.0;
+            p.curious *= 1.0 - one;
         }
-        // Wings let go of the stick, one after the other; it has other worries now.
         let drops = sinks - 0.25;
         if drops > 0.0 {
             self.goal[0] = 0.0;
             self.bar = rolls_off(&b, drops);
-            firmly(&mut self.reach, 1.0 - smooth(0.0, 0.22, drops));
         } else {
             self.bar = b;
         }
@@ -154,7 +159,7 @@ impl Gym {
             if self.now(FLAT + SNEEZES - ATISHOO) {
                 c.sound(Sound::Sneeze, 1.1, 0.8);
             }
-            if self.fresh || c.poke.is_some() {
+            if self.fresh || self.early || c.poke.is_some() {
                 self.freed = Some(0.0);
                 self.press = None;
             } else if sneezes >= ATISHOO {
@@ -164,8 +169,14 @@ impl Gym {
             }
         }
         if let Some(f) = self.freed {
+            let flat = *c.pose;
             self.springs(c, f);
-            self.freed = Some(f + self.dt);
+            if chick {
+                // (The pea has been gone for a while: it does not leap, it only comes up, and that from where it is.)
+                *c.pose = flat.mix(c.pose, smooth(0.70, 0.84, f));
+            }
+            // (That is no faster than ever, whoever has been in a hurry.)
+            self.freed = Some(f + self.dt.min(c.dt));
         }
     }
     /// The pea is off, and up it goes, higher than ever. If somebody has flicked it off, it catches it as well.
@@ -502,10 +513,19 @@ impl Gym {
         self.over = t > LETS + 2.45;
     }
 
-    /// The pea is on its head, it is flat, and nobody has helped it yet: then that is what a hand is for.
+    /// The pea is on its head, and nobody has helped it yet: then that is what a hand is for.
     pub(super) fn presses_pea(&self, at: Vec2) -> bool {
-        let on = self.at == At::End("pancake") && self.crowned && self.freed.is_none() && self.u > FLAT + 0.15;
+        let on = self.at == At::End("pancake") && self.crowned && self.freed.is_none();
         on && self.pea.is_some_and(|p| seen(p).distance(at) < self.wide.max(0.20) + 0.06)
+    }
+    /// The same, but it is not flat yet.
+    pub(super) fn sinking(&self) -> bool {
+        self.at == At::End("pancake") && self.crowned && self.u < FLAT
+    }
+    /// They cannot wait until it is flat. Pressed, it goes down all the faster, and then it is up again at once.
+    pub(super) fn presses_on(&mut self, c: &mut Ctx) {
+        self.early = true;
+        c.soft.kick(Node::Head, Vec3::new(0.0, -1.6, 0.0));
     }
     /// So far below the top of its head the pea may be. (While it is thrown up its head comes after it as fast as it flies, and must not
     /// go through it.)

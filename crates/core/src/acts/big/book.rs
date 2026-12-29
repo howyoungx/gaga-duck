@@ -71,6 +71,9 @@ const LIES: f32 = 0.36;
 fn before(rig: &Rig, place: Affine3A, open: f32, cam: &Cam) -> Affine3A {
     let into = place.inverse();
     let us = into.transform_vector3(Vec3::Z);
+    // (While it turns away with the book we come to look at the edge of that: there it hides nothing, and no way towards us would be long
+    // enough.)
+    let wall = smooth(0.15, 0.60, us.z / us.length());
     let half = vec2(toys::BOOK.x * open.cos(), toys::BOOK.y);
     let by = [Part::FootL, Part::FootR].into_iter().flat_map(|f| rig.now(f, cam)).map(|toe| {
         let q = into.transform_point3(toe);
@@ -78,9 +81,9 @@ fn before(rig: &Rig, place: Affine3A, open: f32, cam: &Cam) -> Affine3A {
         // jump when a toe comes near. (At the top an ear sticks out.)
         let deep = q.z + 0.07 + q.x.abs().min(half.x) * open.tan();
         let beside = (q.x.abs() - half.x).max(q.y - half.y - 0.15).max(-half.y - q.y).max(0.0);
-        deep / us.z - 1.5 * beside
+        deep / us.z.max(0.4 * us.length()) - 1.5 * beside
     }).fold(0.0, f32::max);
-    Affine3A::from_translation(Vec3::Z * by) * place
+    Affine3A::from_translation(Vec3::Z * by * wall) * place
 }
 
 impl Book {
@@ -366,6 +369,39 @@ mod tests {
                 let hidden = book.iter().zip(&skin).filter(|(b, s)| b[0] > 128 && s[0] > 128).count();
                 assert!(all > 500 && hidden * 30 < all, "{hidden} of the {all} pixels of the book are in the belly, {t:.2} s");
             }
+        }
+    }
+
+    /// While the duck turns about with it, on the way out and on the way back, there is a moment at which we look at its edge. In none of
+    /// all the pictures that could be taken then is the book larger than it is while it lies open before us.
+    #[test]
+    fn it_does_not_grow_when_it_is_put_away() {
+        let now = Now { unix: 1.77e9, hour: 12, minute: 0, month: 3, day: 12, weekday: 4 };
+        for side in [1.0, -1.0] {
+            let mut p = Pet::new(7, now);
+            p.play(Box::new(Book { take: Take { side, rate: 1.0 }, ..Book::default() }), 0.0);
+            let (mut t, mut open, mut most) = (0.0, 0, (0, 0.0));
+            while t < AWAY + 1.1 {
+                let turns = (0.5..1.2).contains(&t) || t > AWAY + 0.3;
+                let dt = if turns { 1.0 / 400.0 } else { 1.0 / 30.0 };
+                t += dt;
+                p.tick(dt, now.later(t as f64));
+                let lies = (3.0..3.1).contains(&t);
+                if !turns && !lies {
+                    continue;
+                }
+                let f = p.frame();
+                let (w, h) = (f.body.w, f.body.h);
+                p.rig.veil(&Rc::from([0u32; 0]));
+                let book = p.rig.fronts(w, h, |_, _, _| [1.0; 3]).iter().filter(|q| q[0] > 128).count();
+                if lies {
+                    open = book;
+                } else if book > most.0 {
+                    most = (book, t);
+                }
+            }
+            assert!(open > 500 && most.0 > open / 3, "it is to be seen: {open} pixels, {} at the most while the duck turns", most.0);
+            assert!(most.0 < open * 11 / 10, "the book is {} pixels large at {:.3} s, and open before us {open}", most.0, most.1);
         }
     }
 }

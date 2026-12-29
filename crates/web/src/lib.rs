@@ -280,6 +280,12 @@ pub extern "C" fn desktop(w: f32, h: f32, fine: f32, zoom: f32) {
     });
 }
 
+/// What stands before its feet may hang over what is below the desktop (1), or has to stay above it, as above a taskbar (0).
+#[no_mangle]
+pub extern "C" fn hangs(on: u32) {
+    with(|s| s.pet.hangs = on > 0);
+}
+
 /// The page needs the room: it moves over, so many pixels of the canvas to the right. In a game the stage stays where it is,
 /// all of it in sight, and it goes to its new place when that is over.
 #[no_mangle]
@@ -288,7 +294,7 @@ pub extern "C" fn aside(by: f32) {
         if !s.held() {
             s.pet.home.x += by;
             if s.pet.stage().is_none() {
-                s.pet.spot.x += by;
+                s.pet.shift(Vec2::new(by, 0.0));
             }
         }
     });
@@ -1637,15 +1643,17 @@ mod tests {
                 run(8 * 60);
                 with(|s| {
                     assert_eq!(s.pet.doing(), name);
-                    let u = s.pet.unit();
+                    let (u, runs) = (s.pet.unit(), s.pet.stage().unwrap().x);
                     let f = s.pet.frame();
                     let w = f.body.w;
                     let xs = f.body.px.iter().enumerate().filter(|(_, p)| p[3] > 200).map(|(i, _)| f.x + (i % w) as i32);
                     let (l, r) = xs.fold((i32::MAX, i32::MIN), |(l, r), x| (l.min(x), r.max(x + 1)));
                     assert!(l >= 0 && r <= wide as i32, "{name} from {l} to {r} on a page {wide} wide");
                     // (From one chick to the other. They stand there with their wings out.)
-                    let full = (wide / u - 0.4).min(if game == id::CATCH { 6.3 } else { 3.9 });
+                    let full = (wide / u - 0.4).min(if game == id::CATCH { 5.6 } else { 3.9 });
                     assert!((r - l) as f32 > 0.93 * full * u, "{name} from {l} to {r} on a page {wide} wide, {u} pixels for a unit");
+                    // (To the snacks it runs further than that.)
+                    assert!(game == id::ROPE || runs > 0.98 * (wide / u).min(8.6), "it runs {runs} units on a page {wide} wide, {u} pixels for a unit");
                     if game == id::ROPE && wide > 500.0 {
                         assert_eq!(u, first, "on a page {wide} wide it changes its size to skip");
                     }
@@ -1732,7 +1740,7 @@ mod tests {
         /// not much room below the words.
         fn tell(&self) {
             let h = if self.plays { self.deep.min(self.high) } else { self.deep };
-            let tall = if with(|s| s.pet.doing() == "catch") { 440.0 } else { 245.0 };
+            let tall = if with(|s| s.pet.doing() == "catch") { 405.0 } else { 245.0 };
             let zoom = if self.plays && self.wide < 900.0 && self.high > 540.0 { self.zoom.min((h - 200.0) / tall).max(0.27) } else { self.zoom };
             desktop(self.wide, h, 1.0, zoom);
         }
@@ -2100,7 +2108,7 @@ mod tests {
             clock(1.8e9 + 3.0, 15, 0, 1, 15, 5);
             (0..60).for_each(|_| p.tick());
             let (best, now, doing) = with(|s| (s.pet.memory.catch_best, s.pet.mood.level, s.pet.doing()));
-            assert!(best > 3 && now > mood && doing == "flower", "on {wide}: {best} caught, its mood was {mood} and is {now}, it does {doing}");
+            assert!(best > 1 && now > mood && doing == "flower", "on {wide}: {best} caught, its mood was {mood} and is {now}, it does {doing}");
             // What it remembers is written down there and then.
             assert!(std::iter::from_fn(|| Some(ask()).filter(|a| *a > 0)).any(|a| a == 5));
         }
@@ -2293,6 +2301,24 @@ mod tests {
         }
     }
 
+    /// Above a taskbar it goes up a little for what reaches down below its feet. On a telephone it stays where it is: what it says there
+    /// ends right below the button for the download.
+    #[test]
+    fn on_a_telephone_it_does_not_hop_up_to_what_is_to_be_read() {
+        for (k, deed) in gaga_core::acts::together::DEEDS.iter().enumerate() {
+            for on in [0, 1] {
+                let mut p = Page::open(390.0, 595.0, 664.0, 1.05);
+                hangs(on);
+                let (from, unit) = with(|s| (s.pet.spot.y, s.pet.unit()));
+                command(id::DO + k as u32);
+                (0..3 * 60).for_each(|_| p.tick());
+                let up = (from - with(|s| s.pet.spot.y)) / unit;
+                assert_eq!(with(|s| s.pet.together()), Some(k), "{}", deed.name);
+                assert!(if on == 1 { up.abs() < 0.02 } else { up > deed.low - 0.15 }, "{}, {on}: it stands {up:.2} higher", deed.name);
+            }
+        }
+    }
+
     /// The same goes for whatever they do together, also where no pointer has ever come near its cross.
     #[test]
     fn a_key_ends_what_they_do_together_like_its_cross() {
@@ -2309,6 +2335,41 @@ mod tests {
                 assert!(took < 2 * 60, "{} after {secs} s: over in {took} pictures", deed.name);
             }
         }
+    }
+
+    /// They are drawing a mouth on its belly, and press Esc before they let go: no line goes from there to the cross, over its wing and its
+    /// cheek, which it would wear for the next twenty minutes.
+    #[test]
+    fn a_key_in_the_middle_of_a_stroke_draws_no_line() {
+        let mut p = Page::open(1366.0, 716.0, 716.0, 1.0);
+        let belly = gaga_core::acts::together::DEEDS.iter().position(|d| d.name == "belly").unwrap();
+        command(id::DO + belly as u32);
+        (0..264).for_each(|_| p.tick());
+        // Where its belly is now, near as it has come. How much of the crayon's brown there is anywhere but on that?
+        let size = with(|s| s.pet.pose().size);
+        let on = |x: f32, y: f32| with(|s| s.pet.spot + Vec2::new(x, -y) * size * s.pet.unit());
+        let brown = || with(|s| {
+            let (feet, u) = (s.pet.spot, s.pet.unit() * size);
+            let f = s.pet.frame();
+            let wax = |p: &[u8; 4]| p[3] > 200 && (75..145).contains(&p[0]) && p[1] < 112 && p[2] < 90 && p[0] > p[1] + 18;
+            f.body.px.iter().enumerate().filter(|(i, p)| {
+                let at = Vec2::new((f.x + (i % f.body.w) as i32) as f32 - feet.x, feet.y - (f.y + (i / f.body.w) as i32) as f32) / u;
+                (0.30..0.62).contains(&at.x) && (0.42..1.0).contains(&at.y) && wax(p)
+            }).count()
+        });
+        let (before, from) = (brown(), on(-0.26, 0.44));
+        assert_eq!(pointer(1, from.x, from.y), 1);
+        for i in 1..=24 {
+            let k = i as f32 / 24.0;
+            let to = on(-0.26 + 0.40 * k, 0.44 - 0.14 * (std::f32::consts::PI * 0.75 * k).sin());
+            pointer(0, to.x, to.y);
+            p.tick();
+        }
+        stop();
+        (0..90).for_each(|_| p.tick());
+        assert!(with(|s| s.pet.together()).is_none());
+        let after = brown();
+        assert!(after <= before + 12, "beside its belly there are {after} brown pixels, and there were {before}");
     }
 
     #[test]

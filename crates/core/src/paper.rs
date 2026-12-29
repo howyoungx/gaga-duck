@@ -28,6 +28,16 @@ pub(crate) fn kept(key: String, paint: impl FnOnce() -> Canvas, show: impl FnOnc
         show(&all[i].1);
     });
 }
+/// Whoever had them painted is gone: nobody will ask for them again. (Something else that is still to be seen is painted once more.)
+pub(crate) fn forget() {
+    // (As a thread ends they may be gone already.)
+    let _ = KEPT.try_with(|all| all.borrow_mut().clear());
+}
+/// So many of them are there.
+#[cfg(test)]
+pub(crate) fn keeps() -> usize {
+    KEPT.with_borrow(Vec::len)
+}
 
 /// `shown` 0 to 1: it unfolds and comes nearer; at 1 it lies still, on whole pixels. No bubble covers it.
 pub(crate) fn unfold(c: &mut Canvas, px: &Canvas, mid: Vec2, shown: f32) {

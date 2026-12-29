@@ -46,7 +46,8 @@ impl Sleep {
         self.rests();
         // A quilt that it has kicked off stays where it lies.
         self.now.pull = self.play.pull;
-        if self.at(0.02) { self.burst(c) }
+        // (In the very first picture: only while it is asleep there is one, and between the two it would be gone for a moment.)
+        if self.at(0.0) { self.burst(c) }
         // Whoever wakes it in the middle of the night wants to see something.
         if self.lamp.is_some() { (self.lamp, self.fade) = (Some(1.0), 0.5) }
         let p = &mut *c.pose;
@@ -265,7 +266,7 @@ impl Sleep {
     /// Puff.
     pub(super) fn fold(&mut self, c: &mut Ctx) -> Option<(Beat, f32)> {
         let t = self.t;
-        self.stage.loose = Some(folding(part(0.0, FOLDS, t)));
+        self.stage.loose = Some(folding(part(0.0, FOLDS, t), 0.12));
         self.stage.slippers = Some([Affine3A::from_scale(Vec3::splat((1.0 - part(0.05, 0.30, t)).max(0.001))); 2]);
         // The cap goes with its post.
         self.drops_cap();
@@ -296,8 +297,9 @@ impl Sleep {
         let k = (t / PACK).clamp(0.0, 1.0);
         let small = Affine3A::from_scale(Vec3::splat((1.0 - k * k).max(0.001)));
         let off = Affine3A::from_translation(Vec3::Y * (0.55 * k * (2.0 - k)));
-        // Each piece goes from where it is: the bed may still be up in the air.
-        let (from, fold) = (self.stage.loose.unwrap_or([Affine3A::IDENTITY; stage::PIECES.len()]), folding(0.18 + 0.82 * k));
+        // Each piece goes from where it is: the bed may still be up in the air. (There is no time for ducking: in one picture it would
+        // be a tenth flatter.)
+        let (from, fold) = (self.stage.loose.unwrap_or([Affine3A::IDENTITY; stage::PIECES.len()]), folding(0.18 + 0.82 * k, 0.0));
         let post = from[stage::Piece::Frame as usize];
         Stage {
             loose: Some(std::array::from_fn(|i| from[i] * fold[i])),

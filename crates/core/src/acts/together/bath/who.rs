@@ -100,7 +100,7 @@ pub fn plays(b: &mut Bath, c: &mut Ctx, who: usize) -> f32 {
             p.wing[0].swing = lerp(p.wing[0].swing, 1.55, strokes);
             p.head.z += 0.09 * strokes;
             // It coughs: that is the foam.
-            let coughs = [1.42, 1.66].iter().map(|at| hold(t - at, 0.18, 0.03, 0.12)).fold(0.0, f32::max);
+            let coughs = [1.42, 1.66].iter().map(|at| hold(t - at, 0.18, 0.06, 0.10)).fold(0.0, f32::max);
             p.squash *= 1.0 - 0.06 * coughs;
             p.head.x -= 0.16 * coughs;
             p.beak = p.beak.max(0.55 * coughs);

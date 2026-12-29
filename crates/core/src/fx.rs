@@ -10,12 +10,13 @@
 //!
 //! The rest gives way to the duck: dust comes out from behind it, on both sides (that of other things stays with them);
 //! stars fly away from its face, and down sails past its head. Only its own breath is before it, for that comes out of its beak.
+use crate::acts::Room;
 use crate::bubble::{self, Around, Rect};
 use crate::canvas::{self, capsule, circle, drop, ink, melt, Canvas, Coat, APRICOT, MILK, SHADE};
 use crate::light;
 use crate::look;
-use crate::pose::Pose;
-use crate::rig::{astride, Cam, Part, Rig};
+use crate::pose::{Foot, Pose};
+use crate::rig::{astride, upright, Cam, Part, Rig, STEP, TILT};
 use crate::soft::{Node, Soft};
 use crate::text::tint;
 use crate::util::{back_out, lerp, smooth, Rng};
@@ -53,6 +54,8 @@ struct Speck {
     end: Vec2,
     /// So high lies the ground for it.
     low: f32,
+    /// Down and paper: at this second it has come down on that. From then on it lies there.
+    down: Option<f32>,
     /// Something was: since then it rises straight up, and is going to end so far from there (in the picture, y down).
     off: Cell<Option<Vec2>>,
     /// When it was drawn last, how far off its first way it was then, with all its swaying (y down, too), and how fast it
@@ -208,15 +211,16 @@ impl Fx {
                         s.len = s.len.min(s.t + SPLASH);
                     }
                 }
-                // Down sails: it falls slowly, and stops on the ground.
-                Bit::Feather | Bit::Confetti(_) => {
+                // Down sails: it falls slowly, and stops on the ground. (And there it stays, too.)
+                Bit::Feather | Bit::Confetti(_) if s.down.is_none() => {
                     let (fall, drag) = if s.bit == Bit::Feather { (0.34, 3.0) } else { (0.75, 1.7) };
                     s.v = Vec2::new(0.0, -fall) + (s.v + Vec2::Y * fall) * (-drag * dt).exp();
                     if s.at.y < 0.02 {
-                        (s.at.y, s.v) = (0.02, Vec2::ZERO);
+                        (s.at.y, s.v, s.down) = (0.02, Vec2::ZERO, Some(s.t));
                         s.len = s.len.min(s.t + 0.7);
                     }
                 }
+                Bit::Feather | Bit::Confetti(_) => {}
                 Bit::Crumb(_) => {
                     s.v.y -= 5.0 * dt;
                     if s.at.y < 0.02 && s.v.y < 0.0 {
@@ -230,6 +234,21 @@ impl Fx {
     }
     pub fn lively(&self) -> bool {
         !self.specks.is_empty()
+    }
+    /// What they need of a picture that `had` so much room, now that another one is enough for everything else: each side of it that one of
+    /// them still flies about beyond, and nothing of the others.
+    pub fn holds(&self, had: Room, now: Room) -> Room {
+        let mut r = Room { left: 0.0, right: 0.0, up: 0.0, down: 0.0 };
+        for s in &self.specks {
+            // (Close to an edge it fades, see `Speck::draw`.)
+            let (at, far) = (s.about(), s.reach() * s.size + 0.25);
+            for (side, had, now, out) in [(&mut r.left, had.left, now.left, -at.x), (&mut r.right, had.right, now.right, at.x), (&mut r.up, had.up, now.up, at.y), (&mut r.down, had.down, now.down, -at.y)] {
+                if out + far > now {
+                    *side = had;
+                }
+            }
+        }
+        r
     }
     /// Pictures a second that show them well. `unit`: pixels per duck unit, on a screen of the usual fineness.
     pub fn pace(&self, unit: f32) -> f32 {
@@ -397,7 +416,7 @@ impl Speck {
             Bit::Confetti(_) => (Vec2::from_angle(rng.range(0.7, 2.44)) * rng.range(1.4, 3.6), rng.range(2.0, 2.8)),
         };
         let (size, spin) = (rng.range(0.85, 1.15), rng.range(0.0, TAU));
-        Speck { bit, at, v, size, t: 0.0, len, spin, end: at, low: 0.0, off: Cell::default(), seen: Cell::default(), past: Cell::default() }
+        Speck { bit, at, v, size, t: 0.0, len, spin, end: at, low: 0.0, down: None, off: Cell::default(), seen: Cell::default(), past: Cell::default() }
     }
     /// Half as big as it can get, in duck units, without rim and shade.
     fn reach(&self) -> f32 {
@@ -421,6 +440,14 @@ impl Speck {
     /// How much of it is there: it comes, and it fades.
     fn there(&self) -> f32 {
         smooth(0.0, 0.10, self.t) * smooth(0.0, 0.45_f32.min(self.len * 0.4), self.len - self.t)
+    }
+    /// Where it is, about, after how it was drawn last: duck units from the feet, y up.
+    fn about(&self) -> Vec2 {
+        match (self.past.get(), self.seen.get()) {
+            (Some(p), _) => p.from + (self.at - p.from) * p.flip + p.off,
+            (_, Some((_, off, _))) => self.at + off * Vec2::new(1.0, -1.0),
+            _ => self.at,
+        }
     }
     /// How fast it loses speed, if it is something that only floats about: that can give way.
     fn drag(&self) -> Option<f32> {
@@ -562,8 +589,9 @@ impl Speck {
         self.seen.set(Some((self.t, (to - mid) / u, speed)));
         to
     }
+    /// It swings; on the ground no more.
     fn wave(&self, speed: f32) -> (f32, f32) {
-        (self.t * speed + self.spin).sin_cos()
+        (self.down.unwrap_or(self.t) * speed + self.spin).sin_cos()
     }
     /// How far it sways off its way, y up, and how it leans meanwhile.
     fn sway(&self) -> (Vec2, f32) {
@@ -577,12 +605,11 @@ impl Speck {
                 (Vec2::X * s * 0.04, k * 0.16 - 0.10)
             }
             Bit::Star => (Vec2::ZERO, self.spin + self.t * 3.0 * self.v.x.signum()),
-            // On the ground it lies.
-            Bit::Feather if self.v == Vec2::ZERO => (Vec2::ZERO, 1.35),
             Bit::Feather => {
-                // Like the weight of a clock, lowest in the middle.
+                // Like the weight of a clock, lowest in the middle. From wherever it was in that it lies down.
                 let (s, _) = self.wave(2.9);
-                (Vec2::new(s * 0.24, s * s * 0.09), 1.35 - s * 0.62)
+                let k = self.down.map_or(1.0, |d| smooth(0.25, 0.0, self.t - d));
+                (Vec2::new(s * 0.24, s * s * 0.09) * k, 1.35 - s * 0.62 * k)
             }
             Bit::Confetti(_) => {
                 let (s, k) = self.wave(5.0);
@@ -762,32 +789,45 @@ fn feather(c: &mut Canvas, mid: Vec2, r: f32, coat: &Coat, a: f32, own: impl Fn(
 
 impl Fx {
     /// All that the shadow depends on, besides the duck's outline.
-    pub fn under(pose: &Pose, cam: &Cam) -> [f32; 15] {
-        let (at, [f, g]) = (cam.at(Vec3::ZERO), pose.foot.map(|f| f.at));
-        [at.x, at.y, cam.unit, cam.at(Vec3::Z).y, pose.at.x, pose.at.y, pose.yaw, pose.squash, pose.size, f.x, f.y, f.z, g.x, g.y, g.z]
+    pub fn under(pose: &Pose, cam: &Cam, much: f32) -> [f32; 16] {
+        let (at, [f, g]) = (cam.at(Vec3::ZERO), pose.foot.map(|f| [f.at.x, f.at.y, ahead(&f)]));
+        [at.x, at.y, cam.unit, cam.at(Vec3::Z).y, pose.at.x, pose.at.y, pose.yaw, pose.squash, pose.size, f[0], f[1], f[2], g[0], g[1], g[2], much]
     }
 
-    /// The soft shade on whatever it stands on; not where the duck itself is. The higher it is, the paler and smaller.
-    pub fn shadow(&self, c: &mut Canvas, body: &Canvas, pose: &Pose, cam: &Cam) {
+    /// The soft shade on whatever it stands on; not where the duck itself is. The higher it is, the paler and smaller. (`much`: so much
+    /// of it is there, 0 to 1.)
+    pub fn shadow(&self, c: &mut Canvas, body: &Canvas, pose: &Pose, cam: &Cam, much: f32) {
         let up = pose.at.y.max(0.0);
         let far = 1.0 / (1.0 + 1.7 * up);
         let wide = lerp(0.55, 1.0, far) * (1.0 + 0.6 * (1.0 - pose.squash));
         let unit = cam.unit * pose.size;
-        shade(c, body, cam.at(Vec3::new(pose.at.x, 0.0, 0.0)), Vec2::new(0.80, 0.165) * wide * unit, 0.21 * far);
+        // The more we look down on the ground, the more we see of what lies on it, and the further down its toes reach over that. The
+        // shade has to look out before them. (Usually it is deeper than what lies on the ground is, or it would be a line. `down`: so
+        // much more than usually we look down.)
+        let sin = -cam.ahead().y;
+        let down = (sin - TILT.sin()).max(0.0);
+        shade(c, body, cam.at(Vec3::new(pose.at.x, 0.0, 0.0)), Vec2::new(0.80, (0.80 * sin).max(0.165)) * wide * unit, 0.21 * far * much);
         // Right under each foot it is darker, wherever the duck is turned to, as long as the foot is on the ground. (Squeezed
         // flat it stands with its feet further apart.)
         let (turn, apart) = (Quat::from_rotation_y(pose.yaw), 1.0 / pose.squash.max(0.1).sqrt());
         for (f, side) in pose.foot.iter().zip([1.0, -1.0]) {
-            let lift = (up + f.at.y.max(0.0) * pose.size) * 7.0;
-            let [ahead, _] = astride(pose.yaw, side);
-            let sole = |z: f32| turn * Vec3::new(side * 0.25 + f.at.x, 0.0, z + f.at.z + ahead);
+            let high = f.at.y.max(0.0);
+            let lift = (up + high * pose.size) * 7.0;
+            let [stride, _] = astride(pose.yaw, side);
+            let sole = |z: f32| turn * Vec3::new(side * 0.25 + f.at.x, 0.0, z + ahead(f) + stride);
             let under = |p: Vec3| cam.at(Vec3::X * pose.at.x + p * (apart * pose.size));
-            shade(c, body, under(sole(0.10)), Vec2::new(0.24 * apart, 0.062) * unit, 0.20 * (-lift).exp());
+            shade(c, body, under(sole(0.10)), Vec2::new(0.24 * apart, 0.062 + 0.28 * down) * unit, 0.20 * much * (-lift).exp());
             // A narrow dark line where the edge of the sole that is nearest to us touches the ground: so it stands there, and
             // does not float.
-            shade(c, body, under(sole(0.12) + Vec3::Z * 0.15), Vec2::new(0.21 * apart, 0.030) * unit, 0.30 * (-5.0 * lift).exp());
+            shade(c, body, under(sole(0.12) + Vec3::Z * (0.15 + 0.16 * down)), Vec2::new(0.21 * apart, 0.030 + 0.06 * down) * unit, 0.30 * much * (-5.0 * lift).exp());
         }
     }
+}
+
+/// So much further to the front than at rest is the ground under a foot: one that is lifted comes to the front. (But one that shows us its
+/// sole, for the duck sits, looks as if it lay on the ground where it would be without that.)
+fn ahead(foot: &Foot) -> f32 {
+    foot.at.z + foot.at.y.max(0.0) * STEP * upright(foot.pitch)
 }
 
 /// A flat, round, soft shade; `body` is not painted over.
@@ -815,7 +855,7 @@ pub(crate) fn shade(c: &mut Canvas, body: &Canvas, mid: Vec2, half: Vec2, dark: 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::acts::by_name;
+    use crate::acts::{by_name, Act, Ctx, Flow};
     use crate::bubble::Bubble;
     use crate::pet::{Area, Pet};
     use crate::util::Now;
@@ -837,6 +877,29 @@ mod tests {
             }
         }
         assert!(rings >= (0.9 * SPLASH * 60.0) as usize, "a ring for {rings} pictures only");
+    }
+
+    /// It sails down, swinging, and comes to lie: in no picture is it all at once somewhere else, or turned in another way.
+    #[test]
+    fn down_that_has_come_down_lies_still() {
+        for seed in 0..40 {
+            let mut f = Fx::default();
+            f.pop(Bit::Feather, Vec2::new(0.1, 0.22), &mut Rng::new(seed));
+            let (mut was, mut rests) = (None::<(Vec2, f32)>, 0);
+            while f.lively() {
+                f.step(1.0 / 60.0);
+                let Some(s) = f.specks.first() else { break };
+                let (off, turn) = s.sway();
+                let now = (s.at + off, turn);
+                if let Some(was) = was {
+                    let (far, by) = (now.0.distance(was.0), (now.1 - was.1).abs());
+                    assert!(far < 0.03 && by < 0.08, "seed {seed}: {far:.3} further and {by:.2} round in one picture, after {:.2} s", s.t);
+                    rests += (far == 0.0) as usize;
+                }
+                was = Some(now);
+            }
+            assert!(rests >= 20, "seed {seed}: it lay there for {rests} pictures only");
+        }
     }
 
     #[test]
@@ -1195,6 +1258,26 @@ mod tests {
         }
     }
 
+    /// The scene they come from is over, and its picture was larger. What still flies up there keeps the sky, what is out on one side keeps
+    /// that side; dust at its feet keeps nothing, and neither does anything that has passed.
+    #[test]
+    fn what_still_flies_keeps_the_side_it_flies_on() {
+        let (had, now) = (Room { left: 3.2, right: 3.4, up: 4.6, down: 0.7 }, Room::default());
+        for (bit, at, keeps) in [
+            (Bit::Heart, Vec2::new(0.0, 3.3), [0.0, 0.0, had.up, 0.0]),
+            (Bit::Star, Vec2::new(-2.4, 1.2), [had.left, 0.0, 0.0, 0.0]),
+            (Bit::Confetti(0xFF0000), Vec2::new(2.2, 3.4), [0.0, had.right, had.up, 0.0]),
+            (Bit::Puff, Vec2::new(0.3, 0.1), [0.0; 4]),
+        ] {
+            let mut f = Fx::default();
+            f.pop(bit, at, &mut Rng::new(2));
+            let kept = |f: &Fx| { let r = f.holds(had, now); [r.left, r.right, r.up, r.down] };
+            assert_eq!(kept(&f), keeps, "{bit:?} at {at}");
+            while f.lively() { f.step(1.0 / 60.0) }
+            assert_eq!(kept(&f), [0.0; 4], "{bit:?} has passed");
+        }
+    }
+
     #[test]
     fn the_shade_gets_paler_and_smaller_with_height() {
         let body = Canvas::new(300, 100);
@@ -1202,11 +1285,68 @@ mod tests {
         let mut last = u32::MAX;
         for y in [0.0, 0.3, 1.0, 2.0] {
             let mut c = Canvas::new(300, 100);
-            Fx::default().shadow(&mut c, &body, &Pose { at: Vec2::new(0.0, y), ..Pose::default() }, &cam);
+            Fx::default().shadow(&mut c, &body, &Pose { at: Vec2::new(0.0, y), ..Pose::default() }, &cam, 1.0);
             let sum = c.px.iter().map(|p| p[3] as u32).sum();
             assert!(sum > 0 && sum < last);
             last = sum;
         }
+    }
+
+    /// The ground is dark right under a foot. One that is lifted is out there before the belly; but one that shows us its sole, for the
+    /// duck sits, lies on the ground, and its shade is not somewhere before that.
+    #[test]
+    fn a_foot_is_right_above_its_shade() {
+        let (body, cam) = (Canvas::new(400, 200), Cam::new(200.0, 100.0, 100.0, TILT));
+        // The row of the picture that is in the middle of what its feet add to the shade.
+        let row = |foot: Foot| {
+            let [with, without] = [foot, Foot { at: foot.at + Vec3::X * 50.0, ..foot }].map(|f| {
+                let mut c = Canvas::new(400, 200);
+                Fx::default().shadow(&mut c, &body, &Pose { foot: [f; 2], ..Pose::default() }, &cam, 1.0);
+                c
+            });
+            let dark = |k: usize| with.px[k][3] as f32 - without.px[k][3] as f32;
+            let all = 0..with.px.len();
+            all.clone().map(|k| dark(k) * (k / 400) as f32).sum::<f32>() / all.map(dark).sum::<f32>()
+        };
+        let sole = Foot { at: Vec3::new(0.17, 0.15, 0.46), pitch: 1.25, ..Foot::default() };
+        let sits = row(sole) - row(Foot { at: sole.at * Vec3::new(1.0, 0.0, 1.0), ..sole });
+        let steps = row(Foot { at: Vec3::Y * 0.10, ..Foot::default() }) - row(Foot::default());
+        assert!(sits.abs() < 2.0 && steps > 2.0, "sitting its shade is {sits:.1} pixels before its foot, and that of a lifted foot {steps:.1} further than when it stands");
+    }
+
+    /// It stands there, and we look down on it by so much.
+    struct Seen(f32);
+    impl Act for Seen {
+        fn name(&self) -> &'static str {
+            "seen"
+        }
+        fn step(&mut self, _: &mut Ctx) -> Flow {
+            Flow::Stay
+        }
+        fn tilt(&self) -> f32 {
+            self.0
+        }
+    }
+
+    /// Before its toes the ground is dark, however far we look down on it: it stands there, and is not stuck to the glass.
+    #[test]
+    fn its_toes_stand_on_their_shade_from_wherever_we_look() {
+        let dark = |tilt: f32| {
+            let (mut p, now) = pet();
+            p.play(Box::new(Seen(tilt)), 0.0);
+            (0..30).for_each(|_| p.tick(1.0 / 60.0, now));
+            p.frame();
+            let feet = p.feet().map(|q| q - p.corner());
+            let f = p.frame();
+            feet.map(|q| {
+                let column = |c: &Canvas, y: usize| c.px[y * c.w + q.x as usize][3] as f32;
+                let toe = (0..f.body.h).rev().find(|y| column(f.body, *y) > 128.0).unwrap();
+                (1..=4).map(|d| column(f.air, toe + d)).sum::<f32>() / 4.0
+            })
+        };
+        let usual = dark(TILT);
+        let all = [0.15, 0.21, 0.30, 0.40, 0.45, 0.50].map(|tilt| (tilt, dark(tilt)));
+        assert!(all.iter().all(|(_, now)| (0..2).all(|i| now[i] > 0.6 * usual[i])), "the shade before its toes is usually {usual:.1?}, and seen from higher up {all:.1?}");
     }
 
     #[test]

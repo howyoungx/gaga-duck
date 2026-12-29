@@ -1,9 +1,10 @@
 //! A round of water in the desktop: the duck dives into it.
 use super::Ctx;
 use crate::canvas::{put, tone, Block, Canvas};
+use crate::pose::Pose;
 use crate::rig::Cam;
 use crate::synth::Sound::{self, *};
-use crate::util::{lerp, smooth};
+use crate::util::{bump, lerp, smooth};
 use glam::{vec2, Vec2, Vec3, Vec4};
 use std::cell::RefCell;
 
@@ -15,6 +16,8 @@ const LOW: f32 = 0.05;
 /// So much of the screen it needs on both sides of its middle, and below the feet of a duck in it.
 const ACROSS: f32 = WIDE + 0.02;
 const BELOW: f32 = LOW + FLAT * WIDE + 0.02;
+/// So high the duck leaps out of it when it is cut short.
+const LEAP: f32 = 0.45;
 /// What goes into it as close together as this makes one ring in it.
 const CLOSE: f32 = 0.25;
 
@@ -47,7 +50,8 @@ struct Seen {
     dry: Vec<u8>,
     /// From where to where in the picture the duck goes into it. And something else: where, and half as wide as that is.
     dips: Vec<[f32; 2]>,
-    other: Option<(Vec2, f32)>,
+    /// And how much of that is to be seen on the water, 0 to 1.
+    other: Option<(Vec2, f32, f32)>,
     /// For every column of the picture: below this it is under water.
     down: Vec<f32>,
     /// Cut short, the duck has come up again.
@@ -69,13 +73,26 @@ impl Pond {
         c.pose.at += self.off * smooth(0.70, 0.85, t) * smooth(5.22, 5.05, t);
     }
 
-    /// Cut short, it waits until the duck has come up; then it closes.
+    /// Cut short, it waits until the duck has come up (see `out`), but not for longer than that takes; then it closes.
     pub fn pack(&mut self, dt: f32) -> bool {
-        const WAITS: f32 = 0.18;
+        const WAITS: f32 = 0.32;
         self.gone += dt;
-        self.deep &= self.gone < WAITS;
-        self.open -= if self.gone < WAITS { 0.0 } else { dt / 0.15 };
+        self.deep &= self.gone < WAITS && !self.seen.get_mut().up;
+        self.open -= if self.deep { 0.0 } else { dt / 0.15 };
         self.open > 0.0
+    }
+
+    /// Cut short with its head in the water, the duck comes out of that as it does at the end of a dive (see `gesture::pose`): its
+    /// middle stays over the spot, and it leaps, so the head is over the water before it swings out beyond the rim. It is on its way
+    /// from one pose to another, so far (0 to 1), and `p` is the one between the two.
+    pub fn out(from: &Pose, to: &Pose, k: f32, p: &mut Pose) {
+        let dives = smooth(-1.3, -2.2, from.pitch);
+        if dives > 0.0 {
+            let beside = |p: &Pose| 0.7 * p.yaw.sin() * p.pitch.sin();
+            p.at += vec2(beside(p) - lerp(beside(from), beside(to), k), LEAP * bump(k)) * dives;
+            // (Once it is upright it makes no difference about what it has turned.)
+            p.pivot = lerp(p.pivot, from.pivot, dives * smooth(1.0, 0.6, k));
+        }
     }
 
     /// Drops fly up on both sides of a duck that goes in or comes out.
@@ -89,8 +106,8 @@ impl Pond {
     }
 
     /// Takes away what is under water, for `Act::front`: the picture of the duck ends in a curve there, as something round
-    /// does. `other`: the spot where something else goes in, and half as wide as that is.
-    pub fn front(&self, c: &mut Canvas, cam: &Cam, other: Option<(Vec3, f32)>) {
+    /// does. `other`: the spot where something else goes in, half as wide as that is, and how much of a brim it has there (0 to 1).
+    pub fn front(&self, c: &mut Canvas, cam: &Cam, other: Option<(Vec3, f32, f32)>) {
         let Seen { part, dry, dips, other: seen, down, up } = &mut *self.seen.borrow_mut();
         dry.clear();
         if self.open <= 0.0 {
@@ -98,11 +115,16 @@ impl Pond {
         }
         let (at, u, w, h) = (self.at(cam), cam.unit, c.w, c.h);
         let (mid, r) = self.oval(cam);
+        // What it is cut short for may bring things of its own: beyond the rim there is nothing that could hide those.
+        let beyond = |x: usize| self.gone > 0.0 && (x as f32 + 0.5 - mid.x).abs() > r.x;
         dips.clear();
         if self.deep && !*up {
             // It goes in where it is as low as the water: in one place, or in several.
             let row = (at.y.max(0.0) as usize).min(h - 1) * w;
             for x in 0..w {
+                if beyond(x) {
+                    continue;
+                }
                 let a = c.px[row + x][3] as f32 / 255.0;
                 let (from, to) = (x as f32 + 1.0 - a, x as f32 + a);
                 match dips.last_mut() {
@@ -112,18 +134,13 @@ impl Pond {
                 }
             }
             dips.retain(|d| d[1] > d[0]);
-            // Cut short, it swings out of the water to one side. Beyond the rim there is nothing that could hide it: as soon as
-            // some of it is there, it has come up.
-            *up = self.gone > 0.0 && dips.iter().flatten().any(|x| ((vec2(*x, at.y) - mid) / r).length() > 1.0);
-            if *up {
-                dips.clear();
-            }
         }
-        *seen = other.map(|(spot, half)| (cam.at(spot), half * u));
+        *seen = other.map(|(spot, half, brim)| (cam.at(spot), half * u, brim));
 
         down.clear();
         down.resize(w, if self.deep && !*up { at.y } else { f32::MAX });
-        let all = dips.iter().map(|d| (vec2((d[0] + d[1]) * 0.5, at.y), (d[1] - d[0]) * 0.5)).chain(*seen);
+        down.iter_mut().enumerate().filter(|(x, _)| beyond(*x)).for_each(|(_, y)| *y = f32::MAX);
+        let all = dips.iter().map(|d| (vec2((d[0] + d[1]) * 0.5, at.y), (d[1] - d[0]) * 0.5)).chain(seen.map(|(q, half, _)| (q, half)));
         for (q, half) in all {
             let (from, to) = ((q.x - half).max(0.0) as usize, (q.x + half).ceil().max(0.0) as usize);
             for x in from..to.min(w) {
@@ -133,6 +150,11 @@ impl Pond {
             }
         }
         let top = down.iter().fold(h as f32, |m, y| m.min(*y)).max(0.0) as usize;
+        // Cut short, it has come up as soon as next to nothing of it is lower than the water.
+        if self.gone > 0.0 && self.deep && !*up {
+            let low = |x: usize, y: f32| c.px[..].get((y + 0.05 * u) as usize * w + x).is_some_and(|p| p[3] > 128);
+            *up = !down.iter().enumerate().any(|(x, y)| *y < f32::MAX && low(x, *y));
+        }
         if top < h {
             let px = c.on([0, top, w, h]);
             for y in top..h {
@@ -210,10 +232,10 @@ impl Pond {
                     }
                 }
                 // Around what goes in there is a shade on the water, and a brim of foam.
-                for (m, half) in seen.dips.iter().map(ring).chain(seen.other) {
+                for (m, half, k) in seen.dips.iter().map(ring).map(|(m, half)| (m, half, 1.0)).chain(seen.other) {
                     let (d, _) = out(q - m, vec2(half, FLAT * half));
-                    lay(line, 0.40 * smooth(0.05 * u, 0.0, d));
-                    lay(foam, 0.95 * stroke(d - 1.6 * pen, 1.3 * pen));
+                    lay(line, 0.40 * k * smooth(0.05 * u, 0.0, d));
+                    lay(foam, 0.95 * k * stroke(d - 1.6 * pen, 1.3 * pen));
                 }
                 // Its edge: a dark line, and light on the water beside it.
                 lay(foam, 0.75 * stroke(d + 3.4 * pen, 0.9 * pen));
@@ -367,15 +389,16 @@ mod tests {
         assert!(torn.is_empty(), "{} pictures in which something of the duck is missing or has moved, such as {:?}", torn.len(), torn.iter().step_by(torn.len() / 24 + 1).collect::<Vec<_>>());
     }
 
-    /// Cut short in the water it swings out of that and comes up beside it. Where there is no water nothing of it is hidden.
+    /// Cut short with its head in the water it leaps out of that where it has gone in: whatever is hidden of it lies behind the water,
+    /// comes to be seen bit by bit, and all of that before the water closes.
     #[test]
-    fn cut_short_it_is_whole_beside_the_water() {
+    fn cut_short_it_comes_out_of_the_water() {
         let noon = Now { unix: 1.8e9, hour: 12, month: 6, day: 15, weekday: 1, ..Now::default() };
         let mut bad = vec![];
-        let mut beside = 0;
+        let mut most = 0.0f32;
         for (kind, name, seed, size, cut, what) in [
             ("gesture", "upend", 1, 1, 2.0, 42), ("gesture", "upend", 2, 0, 1.4, 1), ("gesture", "upend", 3, 2, 3.5, 6), ("gesture", "upend", 4, 1, 4.3, 41),
-            ("big", "fish", 5, 1, 2.2, 1), ("big", "fish", 6, 0, 3.6, 43),
+            ("big", "fish", 5, 1, 2.2, 1), ("big", "fish", 6, 0, 3.6, 43), ("big", "fish", 7, 2, 4.74, 165), ("big", "fish", 7, 1, 1.0, 160),
         ] {
             // Both do the same, but to one of them the pond is taken away.
             let mut two = [(); 2].map(|_| {
@@ -387,7 +410,8 @@ mod tests {
                 p.play(acts::by_name(kind, name).unwrap(), 0.0);
                 p
             });
-            for i in 1..=(60.0 * cut) as i32 + 24 {
+            let mut last = None;
+            for i in 1..=(60.0 * cut) as i32 + 36 {
                 for p in &mut two {
                     p.tick(1.0 / 60.0, noon.later(i as f64 / 60.0));
                     if i == (60.0 * cut) as i32 {
@@ -396,27 +420,38 @@ mod tests {
                 }
                 two[1].rest = None;
                 if two[0].rest.is_none() {
+                    // (Gone for good: from now on they look the same.)
+                    if last.is_some_and(|n| n > 0.02) {
+                        bad.push((name, seed, what, i as f32 / 60.0 - cut, format!("the water is gone, and {last:?} of it was still under that")));
+                    }
+                    last = None;
                     continue;
                 }
                 let (spot, u) = (two[0].spot, two[0].unit());
-                // Three rows of it: just above the water, and below that.
                 let [wet, dry] = two.each_mut().map(|p| {
                     let f = p.frame();
-                    let at = |x: i32, y: f32| f.body.px[((spot.y + y * u) as i32 - f.y) as usize * f.body.w + (x - f.x) as usize][3];
-                    let far = (1.7 * u) as i32;
-                    (-far..far).map(|x| [-0.02, 0.03, 0.06].map(|y| at(spot.x as i32 + x, y))).collect::<Vec<_>>()
+                    let far = (1.9 * u) as i32;
+                    let row = |y: i32| {
+                        let row = &f.body.px[(spot.y as i32 + y - f.y) as usize * f.body.w..][..f.body.w];
+                        (-far..far).map(|x| row.get((spot.x as i32 + x - f.x) as usize).map_or(0, |p| p[3])).collect::<Vec<_>>()
+                    };
+                    let down = (spot.y as i32 - f.y + (1.2 * u) as i32).min(f.body.h as i32) - (spot.y as i32 - f.y);
+                    (-(0.1 * u) as i32..down).map(row).collect::<Vec<_>>()
                 });
-                let n = wet.iter().zip(&dry).enumerate().filter(|(x, (a, b))| {
-                    let far = (*x as f32 - 1.7 * u).abs() / u;
-                    beside += (far > WIDE && b[1] > 128) as i32;
-                    far > WIDE && a[0] > 128 && (1..3).any(|k| b[k] > 128 && a[k] < 60)
-                }).count();
-                if n > 0 {
-                    bad.push((name, seed, what, i as f32 / 60.0 - cut, n));
+                let hidden: Vec<_> = wet.iter().zip(&dry).flat_map(|(a, b)| a.iter().zip(b).enumerate().filter(|(_, (a, b))| **b > 128 && **a < 60)).map(|(x, _)| x as f32 / u - 1.9).collect();
+                let n = hidden.len() as f32 / (u * u);
+                let beside = hidden.iter().filter(|x| x.abs() > WIDE + 0.02).count();
+                if beside > 0 {
+                    bad.push((name, seed, what, i as f32 / 60.0 - cut, format!("{beside} pixels of it are hidden where there is no water")));
                 }
+                most = most.max(n);
+                if let Some(was) = last.filter(|was| was - n > 0.30) {
+                    bad.push((name, seed, what, i as f32 / 60.0 - cut, format!("in one picture so much of it is there: {:.2}", was - n)));
+                }
+                last = Some(n);
             }
         }
-        assert!(beside > 100, "only {beside} columns of it came up beside the water");
-        assert!(bad.is_empty(), "{} pictures in which it ends where there is no water, such as {:?}", bad.len(), bad.iter().step_by(bad.len() / 12 + 1).collect::<Vec<_>>());
+        assert!(most > 0.8, "only {most} of it was under the water");
+        assert!(bad.is_empty(), "{} times something is wrong, such as {:#?}", bad.len(), bad.iter().step_by(bad.len() / 12 + 1).collect::<Vec<_>>());
     }
 }

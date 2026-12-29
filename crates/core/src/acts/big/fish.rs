@@ -95,11 +95,12 @@ impl Fish {
             (sized(Affine3A::from_rotation_translation(turn, vec3(0.62 * s, 0.50 * out - 0.40, 0.40) + off.extend(0.0)), LARGE), off.y)
         })
     }
-    /// Where it goes into the water, and half as wide as that is.
-    fn dips(&self) -> Option<(Vec3, f32)> {
+    /// Where it goes into the water, half as wide as that is, and how much of a brim it has there: next to none while it is just coming up.
+    fn dips(&self) -> Option<(Vec3, f32, f32)> {
         let (place, water) = self.leaps()?;
         let p = place.translation;
-        (p.y < water + 0.4).then_some((vec3(p.x, water, p.z), 0.24))
+        let up = p.y - water;
+        (up < 0.4).then_some((vec3(p.x, water, p.z), 0.24, smooth(0.40, 0.22, up.abs())))
     }
 }
 

@@ -5,8 +5,11 @@ use crate::props::tub::SKIRT;
 /// What an ending has to remember, and other scenes that need a word on the side.
 #[derive(Default)]
 pub struct Tale {
-    /// It has talked back with the tub on its head: from there it takes it.
+    /// It has talked back with the tub on its head: from there it takes it. How that sits there, as long as it is on; and how far up in
+    /// there the duck is drawn.
     pub from: Option<Vat>,
+    pub lid: Option<super::aside::Lid>,
+    pub under: Option<f32>,
     /// It is under water, and people have it by its tuft since they pressed here; so many seconds after it began to sink they had pulled
     /// it out.
     pub grip: Option<Vec2>,

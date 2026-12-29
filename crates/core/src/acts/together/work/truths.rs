@@ -230,7 +230,7 @@ impl Work {
         let p = &mut *c.pose;
         let hit = t - 0.72;
         face(p, &mien::SURPRISED, 0.0, 1.0, hold(hit + 0.10, 0.30, 0.04, 0.10));
-        p.squash -= 0.10 * hold(hit, 0.16, 0.02, 0.12);
+        p.squash -= 0.10 * hold(hit, 0.16, 0.05, 0.10);
         face(p, &mien::CRAVING, -0.9, -0.55, hold(t - 0.98, if eats { 0.62 } else { 0.40 }, 0.08, 0.08));
         p.head += vec3(-0.06, -0.34, 0.0) * hold(t - 0.98, 0.60, 0.12, 0.12);
         if eats {
@@ -243,12 +243,12 @@ impl Work {
         let bang = t - 1.52;
         face(p, &mien::STARTLED, 0.0, 1.0, hold(t - 1.38, 0.90, 0.05, 0.12));
         p.head.x += 0.10 * hold(t - 1.38, 0.90, 0.1, 0.1);
-        p.squash -= 0.10 * hold(bang, 0.16, 0.02, 0.12);
+        p.squash -= 0.10 * hold(bang, 0.16, 0.05, 0.10);
         let sits = Rig::place(p, vec3(-0.05, 1.98, 0.10));
         let beak = Rig::place(p, vec3(0.0, 1.00, 1.05));
         if bang < 0.0 && t > 1.30 {
             let k = part(1.30, 1.52, t);
-            self.rains.push((vec3(-0.05, lerp(2.55, sits.y, k * k), 0.10), 4.0 * k, 1.0));
+            self.rains.push((vec3(-0.05, lerp(2.55, sits.y, k * k), 0.10), 4.0 * k, smooth(0.0, 0.4, k)));
         }
         if bang >= 0.0 && t < 2.62 {
             // It wears that for a moment. Then it tosses its head.
@@ -549,7 +549,7 @@ impl Work {
         self.heap.get_or_insert(0.0);
         let mut hits = 0.0;
         for (i, (at, _, side)) in DROPS.into_iter().enumerate() {
-            hits += hold(t - at - 0.20, 0.16, 0.02, 0.12);
+            hits += hold(t - at - 0.20, 0.16, 0.05, 0.10);
             if self.sounds(c, at + 0.20, Sound::Bonk, 1.0 + 0.10 * (at * 5.0), 0.45) {
                 c.soft.kick(Node::Head, vec3(0.6 * side, -1.6, 0.0));
             }
@@ -584,7 +584,7 @@ impl Work {
             let mid = vec3(x, 0.0, 0.14).lerp(rests.with_y(0.0), 0.86 * off + 0.14 * again);
             let rolls = if i > 2 { smooth(1.0, 1.45, s) } else { 0.0 };
             let turn = lerp(side * 5.0 * s.min(1.10), side * 1.45, smooth(0.60, 1.10, s)) - 2.0 * side * rolls;
-            self.rains.push((mid.with_y(y) + Vec3::X * 0.20 * rolls, turn, 1.0 - rolls));
+            self.rains.push((mid.with_y(y) + Vec3::X * 0.20 * rolls, turn, smooth(-0.02, 0.08, s) * (1.0 - rolls)));
         }
     }
 

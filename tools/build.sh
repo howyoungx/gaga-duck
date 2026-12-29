@@ -6,6 +6,12 @@ cd "$(dirname "$0")/.."
 for t in cargo cc x86_64-w64-mingw32-clang python3; do
   command -v "$t" >/dev/null || { echo "$t is missing: README.md, 自己编, says where to get it" >&2; exit 1; }
 done
+# Can the page's scripts be read at all? (Two pieces of work put together may both call something by the same name: then none of it runs.)
+if command -v node >/dev/null; then
+  for f in site/*.js; do
+    node --check --input-type=module <"$f" || { echo "$f cannot be read" >&2; exit 1; }
+  done
+fi
 # (Not made small at the price of speed: that saves a tenth of what goes over the line, but every picture takes a seventh
 # longer, and it is there only after twice the time.)
 # Both at once: each in a folder of its own, or one would wait for the other.

@@ -42,18 +42,27 @@ pub fn lerp(a: f32, b: f32, t: f32) -> f32 {
     a + (b - a) * t
 }
 
-/// 0 below `a`, 1 above `b`, gently in between. Works backwards too (`a` > `b`).
+/// 0 below `a`, 1 above `b`, gently in between. Works backwards too (`a` > `b`). (It stands in 1500 places: with a copy of it in every
+/// one of them the program on the page is 100 KB larger, and no picture is there any sooner.)
+#[inline(never)]
 pub fn smooth(a: f32, b: f32, x: f32) -> f32 {
+    smooth_inlined(a, b, x)
+}
+/// The same for what asks at every dot of the duck, in every picture: there a copy pays.
+#[inline(always)]
+pub fn smooth_inlined(a: f32, b: f32, x: f32) -> f32 {
     let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
 }
 
 /// Where `x` is between `a` and `b`, 0 to 1.
+#[inline(never)]
 pub fn part(a: f32, b: f32, x: f32) -> f32 {
     ((x - a) / (b - a)).clamp(0.0, 1.0)
 }
 
 /// Shoots a little past the goal and comes back.
+#[inline(never)]
 pub fn back_out(t: f32) -> f32 {
     let t = t.clamp(0.0, 1.0) - 1.0;
     1.0 + t * t * (2.70158 * t + 1.70158)

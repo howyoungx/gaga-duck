@@ -9,7 +9,7 @@ use crate::raster::{encode4, hex, room_for, Kept, Raster, Spot, Vert};
 use crate::reach::{Arm, Hose, Reach};
 use crate::shape::{bends, blur, cling, finger, gradient, occlusions, wrap, wrap_limb, Field};
 use crate::soft::{Node, Soft, Touched, NODES, SCALP, TIP};
-use crate::util::smooth;
+use crate::util::smooth_inlined as smooth;
 use glam::{Affine3A, EulerRot, Mat3, Mat3A, Quat, Vec2, Vec3, Vec3A};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use std::rc::Rc;
@@ -88,6 +88,8 @@ pub struct Cam {
     /// So much nearer to us is everything it sees than it looks: a scene that stands behind the duck keeps its size, and
     /// is still hidden by it.
     pub near: f32,
+    /// So many pixels to the right of the duck and below it is what it looks at: that has been left behind (see `beside`).
+    left: Vec2,
     /// How far it looks down, in radians. 0.1 is the usual; 0.45 looks onto a bed.
     tilt: f32,
     sin: f32,
@@ -100,7 +102,21 @@ pub(crate) const FAR: f32 = 11.0;
 impl Cam {
     pub fn new(x: f32, y: f32, unit: f32, tilt: f32) -> Self {
         let (sin, cos) = tilt.sin_cos();
-        Cam { x, y, unit, near: 0.0, tilt, sin, cos }
+        Cam { x, y, unit, near: 0.0, left: Vec2::ZERO, tilt, sin, cos }
+    }
+    /// The same camera, but right before something that stands so far to the right of the duck. What is nearer to us is seen larger,
+    /// and that much further from the middle of the view. So what stays on the desktop while the duck goes away and comes back has
+    /// a middle of its own: before that of the duck it would slide along, and jump as soon as the duck is somewhere else.
+    pub fn before(&self, x: f32) -> Self {
+        Cam { x: self.x + x * self.unit, ..*self }
+    }
+    /// The same, before what has been left behind, so many pixels to the right of the duck and below it.
+    pub fn beside(&self, by: Vec2) -> Self {
+        Cam { x: self.x + by.x, y: self.y + by.y, left: self.left + by, ..*self }
+    }
+    /// For what it wears: that goes along with it even when the rest has been left behind. (The head goes up into its hat, else.)
+    pub fn worn(&self) -> Self {
+        self.beside(-self.left)
     }
     /// Away from us, on the stage.
     pub fn ahead(&self) -> Vec3 { Vec3::new(0.0, -self.sin, -self.cos) }
@@ -136,7 +152,7 @@ impl Cam {
 /// How a prop is painted: its corners' colours under the studio light, or a picture.
 #[derive(Clone)]
 pub struct Paint {
-    /// 0 soft like cloth and plumage, 1 satin like wood and beaks, 2 glossy like glass.
+    /// 0 soft like cloth and plumage, 1 satin like wood and beaks, 2 glossy like glass. (3: see `HOLE`.)
     pub gloss: u8,
     /// Mixed into the light, for a glow of its own. 0: only lit from outside.
     pub glow: f32,
@@ -153,6 +169,8 @@ impl Paint {
     pub const GENTLE: Paint = Paint { gloss: 0, glow: 0.0, skin: None, baked: false, gentle: true };
     pub const SATIN: Paint = Paint { gloss: 1, glow: 0.0, skin: None, baked: false, gentle: false };
     pub const GLOSSY: Paint = Paint { gloss: 2, glow: 0.0, skin: None, baked: false, gentle: false };
+    /// The picture below shows it already: it only hides what is behind it, and what is seen there is that picture.
+    pub const HOLE: Paint = Paint { gloss: 3, glow: 0.0, skin: None, baked: false, gentle: false };
     pub fn picture(t: Rc<Texture>, baked: bool) -> Paint {
         Paint { gloss: 0, glow: 0.0, skin: Some(t), baked, gentle: false }
     }
@@ -173,7 +191,8 @@ struct Look<'a> {
 struct Bound {
     part: Part,
     mesh: Mesh,
-    /// How much a corner goes with the head (1) and not with the body (0). On a wing: how close it is to the shoulder.
+    /// How much a corner goes with the head (1) and not with the body (0). On a wing: how close it is to the shoulder. On a foot:
+    /// see `footward`.
     head: Vec<f32>,
     /// For each soft part the corners that go with it, and how much. Most go with none.
     pulls: [Vec<(u32, f32)>; NODES],
@@ -440,8 +459,9 @@ impl Shown {
     }
 }
 
-/// Into how many steps the bend of the neck is cut.
+/// Into how many steps the bend of the neck is cut, and that of a leg.
 const BENDS: usize = 25;
+const SLICES: usize = 12;
 
 /// The duck's joints for this moment.
 #[derive(Clone, Copy)]
@@ -470,6 +490,15 @@ impl Default for Frame {
     }
 }
 
+/// How a foot is moved, and its leg.
+struct Step {
+    /// How far the foot is moved from where it stands at rest, and how it is turned in its ankle; the same for the root of its leg.
+    bones: [(Vec3, Quat); 2],
+    /// How much that leg goes up behind the belly; how much the foot is before it, and the leg goes straight away from us.
+    behind: f32,
+    before: f32,
+}
+
 /// So much further to the front a foot is than it is lifted.
 pub const STEP: f32 = 3.6;
 
@@ -480,6 +509,24 @@ pub fn astride(yaw: f32, m: f32) -> [f32; 2] {
     let ours = -yaw.sin() * m;
     let k = smooth(0.55, 0.95, ours.abs());
     if ours > 0.0 { [-0.055 * k, 0.35 * k] } else { [0.055 * k, 0.0] }
+}
+
+/// Does a foot stand or hang (1), or does it show us its sole, for the duck sits (0)?
+pub fn upright(pitch: f32) -> f32 {
+    smooth(1.15, 0.80, pitch)
+}
+
+/// The other end of a leg, at rest (see `look::foot`).
+const HOCK: Vec3 = Vec3::new(look::ANKLE.x - 0.010, 0.18, -0.03);
+/// The tips of its toes.
+const TIPS: [Vec3; 3] = [Vec3::new(0.13, 0.04, 0.30), Vec3::new(0.33, 0.04, 0.34), Vec3::new(0.49, 0.04, 0.21)];
+
+/// So much nearer to us than it is a leg is drawn that goes straight away from us (see `Rig::bend`).
+const SHORT: f32 = 0.30;
+
+/// Where a foot turns, at rest. `m`: 1 on the right of the picture, -1 on the left.
+fn ankle(m: f32) -> Vec3 {
+    look::ANKLE * Vec3::new(m, 1.0, 1.0)
 }
 
 impl Frame {
@@ -558,16 +605,80 @@ impl Frame {
                 let tucked = 0.22 * smooth(0.25, 0.50, -self.us.x * m) * smooth(0.10, 0.30, self.us.z) * rest;
                 self.body * about(o, Quat::from_euler(EulerRot::ZXY, (w.raise + 0.35 * smooth(0.5, 1.3, w.raise) - tucked) * m, back - w.swing, twist * m))
             }
-            Part::FootL | Part::FootR => {
-                let w = pose.foot[i];
-                let o = Vec3::new(look::ANKLE.x * m, look::ANKLE.y, look::ANKLE.z);
-                // The fat belly is in the way: a foot that is lifted comes out in front of it.
-                let at = w.at + Vec3::Z * (w.at.y.max(0.0) * STEP);
-                let [ahead, out] = astride(pose.yaw, m);
-                self.feet * Affine3A::from_translation(at + Vec3::Z * ahead) * about(o, Quat::from_euler(EulerRot::YXZ, (w.yaw + out) * m, -w.pitch, 0.0))
-            }
+            Part::FootL | Part::FootR => self.foot(i, self.step(pose, i).bones[0]),
             _ => return None,
         })
+    }
+    /// 0: the foot on the right of the picture.
+    fn step(&self, pose: &Pose, i: usize) -> Step {
+        let (w, m, on) = (pose.foot[i], [1.0, -1.0][i], pose.planted[i]);
+        let [ahead, out] = astride(pose.yaw, m);
+        // The fat belly is in the way: a foot that is lifted comes out in front of it.
+        let high = w.at.y.max(0.0);
+        let at = w.at + Vec3::Z * (high * STEP + ahead);
+        let turned = Quat::from_euler(EulerRot::YXZ, (w.yaw + out) * m, -w.pitch, 0.0);
+        // (One that shows us its sole hides its leg. And what cannot be seen is not done at all: standing there it looks as if it had no bones.)
+        let much = smooth(0.0, 0.07, high).max(on) * upright(w.pitch);
+        if much < 1e-4 {
+            return Step { bones: [(at, turned); 2], behind: 0.0, before: 0.0 };
+        }
+        let [o, hock] = [ankle(m), HOCK * Vec3::new(m, 1.0, 1.0)];
+        let leg = turned * (hock - o);
+        let us = (self.root.matrix3 * self.feet.matrix3).inverse() * Vec3A::new(0.0, TILT, 1.0);
+        // Where that is when the middle of the belly is 0 and it ends at 1, and the way back from there to where it is no more than
+        // `most`. (Not for what is much further away than `reach`.)
+        let inside = self.body.inverse() * self.feet;
+        let of = |p: Vec3| (inside.transform_point3(p) - look::TRUNK[0]) / look::TRUNK[1];
+        let back = |q: Vec3, most: f32, reach: f32| {
+            let v = inside.inverse().transform_vector3((q.clamp_length_max(most) - q) * look::TRUNK[1]);
+            v * smooth(2.0 * reach, reach, v.length())
+        };
+        let to_us = (Vec3::from(inside.matrix3 * us) / look::TRUNK[1]).normalize();
+        // Whatever side we look from, a foot that is lifted well stays at the belly, and one that is let down leaves it little by little: it
+        // must not drop in the last moment. (On this side of it, the further it comes in the nearer to us, or its heel would sink into the
+        // round belly.) What stands on something up there is not pulled at all, and its leg is as long as it has to be.
+        let pull = (1.0 - on) * (high / 0.15).min(1.0).powi(2) * smooth(1.10, 0.40, w.pitch);
+        let q = of(o + at);
+        let deep = q.dot(to_us);
+        let before = smooth(0.3, 0.7, deep);
+        let inward = back(q - to_us * deep, 1.0 - 0.1 * before, 0.35) * (much * pull);
+        let nearer = Vec3::from(us.normalize()) * inward.length() * 1.2 * smooth(0.0, 0.3, deep);
+        let at = at + inward + nearer;
+        // If it is before the belly now, its leg goes straight away from us, and all that is seen of it is the round top of the foot. Else its
+        // leg goes into the belly, and is taken along by one that swings back under the tail.
+        let q = of(o + at - nearer);
+        let before = before * smooth(1.25, 1.0, (q - to_us * q.dot(to_us)).length());
+        let want = (leg - nearer + back(of(o + at - nearer + leg), 0.74, 0.15 + 0.35 * (1.0 - pull)) * much).lerp(Vec3::from(us) * -0.30, before * much);
+        let bent = turned.slerp(Quat::from_rotation_arc(leg.normalize(), want.normalize()) * turned, before.max(1.0 - pull) * much);
+        let behind = smooth(0.0, 0.02, high).max(on) * upright(w.pitch) * (1.0 - before);
+        Step { bones: [(at, turned), (at + want - bent * (hock - o), bent)], behind, before: much * before }
+    }
+    /// How one of the two moves: a foot, or the root of its leg.
+    fn foot(&self, i: usize, (at, turned): (Vec3, Quat)) -> Affine3A {
+        self.feet * Affine3A::from_translation(at) * about(ankle([1.0, -1.0][i]), turned)
+    }
+    /// How a slice of a leg moves that goes with the foot by `h`, and else with the root. From one to the other the middle of the leg goes
+    /// straight, and every slice is turned a little further than the last: so it is as thick as ever, however sharply it bends.
+    fn leg(&self, i: usize, bones: [(Vec3, Quat); 2], h: f32) -> Affine3A {
+        let [foot, root] = bones.map(|b| self.foot(i, b));
+        if foot == root {
+            return foot;
+        }
+        let m = [1.0, -1.0][i];
+        let [o, hock] = [ankle(m), HOCK * Vec3::new(m, 1.0, 1.0)];
+        let turned = self.feet.matrix3 * Mat3A::from_quat(bones[1].1.slerp(bones[0].1, h));
+        let mid = root.transform_point3(hock).lerp(foot.transform_point3(o), h);
+        Affine3A { matrix3: turned, translation: Vec3A::from(mid) - turned * Vec3A::from(hock.lerp(o, h)) }
+    }
+    /// How flesh moves that goes with the last of the bones of its piece by `h`, and else with the first (see `Bound::head`).
+    fn bone(&self, pose: &Pose, part: Part, h: f32) -> Affine3A {
+        match part {
+            Part::FootL | Part::FootR => {
+                let i = (part == Part::FootR) as usize;
+                self.leg(i, self.step(pose, i).bones, h)
+            }
+            _ => self.limb(pose, part).unwrap_or_else(|| self.nape(h)),
+        }
     }
     /// Where a spot of the skin at rest is on the stage.
     fn place(&self, rest: Vec3) -> Vec3 {
@@ -579,6 +690,11 @@ impl Frame {
 fn headward(p: Vec3) -> f32 {
     // The tail stands up as high as the neck, but it does not turn with the head.
     smooth(look::NECK_BAND[0], look::NECK_BAND[1], p.y) * (1.0 - 1.5 * tail(p)).max(0.0)
+}
+
+/// How much a spot of a foot goes with that (1) and not with the root of its leg (0).
+fn footward(p: Vec3) -> f32 {
+    smooth(0.236, look::ANKLE.y - 0.010, p.y)
 }
 
 /// Both are the same thing, or nothing.
@@ -856,7 +972,7 @@ impl Bound {
             Part::Skin => headward(*p),
             Part::BeakTop | Part::BeakLow | Part::Tuft => 1.0,
             _ if wing => shoulder(*p),
-            _ => 0.0,
+            _ => footward(*p),
         }).collect();
         let air = m.pos.iter().map(|p| match part {
             Part::Skin => airy(*p),
@@ -918,6 +1034,7 @@ impl Bound {
     fn along(&self) -> (&[f32], usize) {
         match self.part {
             Part::Skin => (&self.head, BENDS - 1),
+            Part::FootL | Part::FootR => (&self.head, SLICES),
             _ => (&self.head, 0),
         }
     }
@@ -1481,8 +1598,8 @@ impl Rig {
         f.root.transform_point3(p * f.squash)
     }
 
-    /// What has to stand in the pose for a foot that is to be moved just so far: `limb` lets a lifted one come out in front
-    /// of the belly by itself.
+    /// What has to stand in the pose for a foot that is to be moved just so far: by itself a lifted one comes out in front of
+    /// the belly (see `Frame::step`).
     pub fn just(at: Vec3) -> Vec3 {
         at - Vec3::Z * (at.y.max(0.0) * STEP)
     }
@@ -1559,7 +1676,6 @@ impl Rig {
         let (mut first, mut still) = (0, vec![]);
         for b in &self.parts {
             let hinge = hinge(b.part, pose, self.curl);
-            let joint = f.limb(pose, b.part).unwrap_or(hinge);
             let limb = matches!(b.part, Part::WingL | Part::WingR | Part::FootL | Part::FootR);
             // The bones that move it: a corner lies somewhere between the first and the last.
             let (along, last) = b.along();
@@ -1567,9 +1683,8 @@ impl Rig {
                 let x = i as f32 / last.max(1) as f32;
                 match b.part {
                     _ if i > last => Affine3A::IDENTITY,
-                    _ if limb => joint,
-                    Part::Skin => f.nape(x),
-                    _ => f.head * joint,
+                    _ if limb || b.part == Part::Skin => f.bone(pose, b.part, x),
+                    _ => f.head * hinge,
                 }
             });
             let hose = match b.part {
@@ -1600,7 +1715,7 @@ impl Rig {
                 // Some of its corners, and where they would be seen if no fingers drew at it.
                 still.extend((first - verts.len()..first).zip(verts.iter()).filter(|(_, v)| free(b.part, v.rest) >= 1.0).step_by(verts.len() / 40 + 1).map(|(i, v)| {
                     let own = f32x4::from(v.pos) - four(fingers.give(Vec3::from_slice(&v.rest)).into());
-                    let (m, p) = (bones[0], own.to_array());
+                    let (m, p) = (bones[last], own.to_array());
                     (b.part, i, cam.project(m[0] * splat(p[0]) + m[1] * splat(p[1]) + m[2] * splat(p[2]) + m[3])[..3].try_into().unwrap_or_default())
                 }));
             }
@@ -1660,6 +1775,32 @@ impl Rig {
         for (part, over) in LIMBS.into_iter().zip(self.over).filter(|o| o.1 > 0.0) {
             let from: usize = self.parts[..part as usize].iter().map(|b| b.mesh.pos.len()).sum();
             self.verts[from..][..self.parts[part as usize].mesh.pos.len()].iter_mut().for_each(|v| v.pos[2] += over * free(part, v.rest));
+        }
+        // The belly hangs over the legs: its line lies before them (see `outline`), and also before the leg of a foot that is lifted or
+        // kicked out. So from the ankle upwards that is further away from us than it is; everything at one place of the picture by the
+        // same, or the lines behind it would shine through. (Not if one of its toes is up there as well.)
+        for (i, foot) in [Part::FootL, Part::FootR].into_iter().enumerate() {
+            let Step { bones, behind, before } = f.step(pose, i);
+            let from: usize = self.parts[..foot as usize].iter().map(|b| b.mesh.pos.len()).sum();
+            // (A leg that goes straight away from us goes into the belly: that must not cut off the round top of its foot.)
+            for (v, h) in self.verts[from..].iter_mut().zip(&self.parts[foot as usize].head) {
+                v.pos[2] += SHORT * before * (1.0 - h);
+            }
+            if behind == 0.0 {
+                continue;
+            }
+            let [own, root] = bones.map(|b| stage * f.foot(i, b));
+            let seen = |m: Affine3A, p: Vec3| {
+                let p = cam.project(four(m.transform_point3a((p * Vec3::new([1.0, -1.0][i], 1.0, 1.0)).into())));
+                Vec2::new(p[0], p[1]) / cam.unit
+            };
+            let (ankle, hock) = (seen(own, look::ANKLE), seen(root, HOCK));
+            let up = (hock - ankle).normalize_or_zero();
+            let high = TIPS.map(|p| (seen(own, p) - ankle).dot(up)).into_iter().fold(f32::MIN, f32::max);
+            let back = 0.25 * behind * smooth(0.01, 0.03, hock.distance(ankle)) * smooth(0.02, -0.06, high);
+            for v in &mut self.verts[from..][..self.parts[foot as usize].mesh.pos.len()] {
+                v.pos[2] -= back * smooth(-0.03, 0.04, (Vec2::new(v.pos[0], v.pos[1]) / cam.unit - ankle).dot(up));
+            }
         }
         let unit = f32x4::from([cam.unit, cam.unit, 1.0, 0.0]);
         let mut verts = self.verts.iter_mut();
@@ -2575,6 +2716,11 @@ impl Rig {
             Look { col, dab, ball, glow, baked }
         };
         r.line = duck.then_some(LINE);
+        r.holes = [0; 4];
+        for k in (0..self.paints.len()).filter(|k| self.paints[*k].gloss == Paint::HOLE.gloss) {
+            let m = PROPS as usize + k;
+            r.holes[m / 64] |= 1 << (m % 64);
+        }
         r.draw(&self.verts, idx, mats, gentle, kept, out, &|s| {
             let looks = s.each_ref().map(look);
             let light = Ball::look(looks.each_ref().map(|l| l.ball), s.each_ref().map(|s| s.nrm));
@@ -2778,7 +2924,7 @@ impl Rig {
         let all = self.parts.iter().map(|b| (other(b), near(b), b));
         let (_, (_, i), b) = all.min_by(|a, b| a.0.cmp(&b.0).then(a.1 .0.total_cmp(&b.1 .0))).expect("a duck has parts");
         let f = Frame::of(pose, Some(soft));
-        let m = f.limb(pose, b.part).unwrap_or_else(|| f.nape(b.head[i]));
+        let m = f.bone(pose, b.part, b.head[i]);
         let full = if b.part == Part::Skin && pose.belly > 0.0 { b.mesh.nrm[i] * stuffed(pose.belly, spot) } else { Vec3::ZERO };
         // By itself it is where its own joint has turned it.
         let turned = hinge(b.part, pose, self.curl).transform_point3(spot) - spot;
@@ -3383,6 +3529,14 @@ impl Rig {
         Raster::new(w, h).draw(&verts, &idx, &mats, &[], None, &mut out, &crate::raster::each(|s| who(s.mat, Vec3::from_slice(&s.rest), paint(s.mat))));
         out
     }
+    /// Does this foot (0: the one on the right) hang on the belly in the picture just made? Then skin is seen right beside it or
+    /// above it. (Nor does a foot float that is not seen at all.)
+    pub(crate) fn hangs(&self, w: usize, h: usize, i: usize) -> bool {
+        let own = Part::FootL as u8 + i as u8;
+        let who = self.fronts(w, h, |m, _, _| [m == own, m == SKIN, false].map(|b| b as u8 as f32));
+        let foot: Vec<usize> = (0..who.len()).filter(|k| who[*k][0] > 127).collect();
+        foot.is_empty() || foot.iter().any(|k| [k - 1, k - 2, k + 1, k + 2, k - w, k - 2 * w].into_iter().any(|k| who[k][1] > 127))
+    }
 }
 
 #[cfg(test)]
@@ -3487,7 +3641,8 @@ mod tests {
                 let (part, way, swing) = rig.way(&p, &soft, spot, None);
                 let right = cam.see(way.transform_point3(spot + swing + soft.on(part).give(spot)));
                 let over = LIMBS.iter().position(|l| *l == part).map_or(0.0, |i| rig.over[i] * free(part, rig.verts[i].rest));
-                let right = Vec3::from_slice(&right) + Vec3::Z * (lifted(part, rig.lies) + over);
+                let leg = (part == Part::FootL) as u8 as f32 * SHORT * Frame::of(&p, Some(&soft)).step(&p, 0).before * (1.0 - footward(spot));
+                let right = Vec3::from_slice(&right) + Vec3::Z * (lifted(part, rig.lies) + over + leg);
                 let off = right.distance(Vec3::from_slice(&rig.verts[i].pos));
                 assert!(off < 0.02, "{part:?} at {spot} is {off} pixels off");
             }
@@ -4027,6 +4182,136 @@ mod tests {
             }).collect();
             let jump = all.windows(2).map(|n| n[0].abs_diff(n[1])).max().unwrap();
             assert!(jump < 40, "{jump} pixels of it come and go: {all:?}");
+        }
+    }
+
+    /// A foot that is lifted comes out in front of the belly, and nothing but the foot: its leg still grows out of the belly, so nobody
+    /// sees how that ends, and the foot hangs on it, from wherever we look.
+    #[test]
+    fn a_lifted_foot_hangs_on_its_leg() {
+        let (mut rig, (w, h), mut bad) = (Rig::new(), (340, 300), vec![]);
+        for (yaw, i) in [-1.2, -0.6, 0.0, 0.6, 1.2].into_iter().flat_map(|y| [(y, 0), (y, 1)]) {
+            for (lift, ahead, pitch) in [(0.05, 0.0, 0.0), (0.10, 0.10, 0.40), (0.17, -0.02, -0.30), (0.20, 0.10, 0.55), (0.24, 0.0, 0.0), (0.30, -1.0, -0.90)] {
+                let mut pose = Pose { yaw, ..Pose::default() };
+                pose.foot[i] = crate::pose::Foot { at: Vec3::new(0.0, lift, ahead), pitch, ..Default::default() };
+                shot(&mut rig, &pose, 100.0, (w, h));
+                let own = Part::FootL as u8 + i as u8;
+                let root = rig.fronts(w, h, |m, at, _| [(m == own && buried(Part::FootL, at)) as u8 as f32; 3]).iter().filter(|c| c[0] > 127).count();
+                let hangs = rig.hangs(w, h, i);
+                if root > 0 || !hangs {
+                    bad.push(format!("foot {i}, turned by {yaw}, lifted by {lift}, {ahead} ahead: {root} pixels of the root of its leg; it hangs on the belly: {hangs}"));
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{} {bad:#?}", bad.len());
+    }
+
+    /// The top of a lifted foot is round, from wherever we look: no thin tip of its leg sticks out of the belly beside it.
+    #[test]
+    fn a_lifted_foot_is_round_on_top() {
+        let (mut rig, (w, h), mut bad) = (Rig::new(), (680usize, 600usize), vec![]);
+        // (A pen that is so thick does not get into a tip.)
+        const PEN: isize = 5;
+        let pen: Vec<isize> = (-PEN..=PEN).flat_map(|y| (-PEN..=PEN).map(move |x| (x, y))).filter(|(x, y)| x * x + y * y <= PEN * PEN).map(|(x, y)| y * w as isize + x).collect();
+        // (The one beyond the belly looks out from behind that, and ends where that begins.)
+        for (yaw, i) in [(-1.2, 0), (-0.95, 0), (-0.75, 0), (-0.5, 0), (0.0, 0), (0.0, 1), (0.5, 1), (0.75, 1), (0.95, 1), (1.2, 1)] {
+            for much in [0.4, 0.55, 0.7, 0.85, 1.0] {
+                let mut pose = Pose { yaw, ..Pose::default() };
+                pose.foot[i] = crate::pose::Foot { at: Vec3::new(0.0, 0.20, 0.06) * much, pitch: -0.35 * much, ..Default::default() };
+                shot(&mut rig, &pose, 200.0, (w, h));
+                let own = Part::FootL as u8 + i as u8;
+                let who = rig.fronts(w, h, |m, _, _| [m == own, m == SKIN, false].map(|b| b as u8 as f32));
+                let mine = |k: isize| who.get(k as usize).is_some_and(|c| c[0] > 127);
+                let mut drawn = vec![false; w * h];
+                (0..drawn.len() as isize).filter(|k| pen.iter().all(|d| mine(k + d))).for_each(|k| pen.iter().for_each(|d| drawn[(k + d) as usize] = true));
+                // (Its toes are thin where they look out from behind the other foot: only what lies at the belly counts.)
+                let thin = (0..drawn.len()).filter(|k| mine(*k as isize) && !drawn[*k] && pen.iter().any(|d| who.get((*k as isize + d) as usize).is_some_and(|c| c[1] > 127))).count();
+                if thin > 30 {
+                    bad.push(format!("foot {i}, turned by {yaw}, {much} of the way up: {thin} pixels of it are thin"));
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{} {bad:#?}", bad.len());
+    }
+
+    /// Lifted before the belly, a foot shows us its round top: that is an arc, and not cut off straight where its leg goes into the belly.
+    #[test]
+    fn the_belly_does_not_cut_off_a_foot() {
+        let (mut rig, (w, h), mut bad) = (Rig::new(), (680usize, 600usize), vec![]);
+        for (i, m) in [1.0, -1.0].into_iter().enumerate() {
+            for (up, pitch) in [(0.14, -0.47), (0.15, -0.50), (0.17, -0.55), (0.20, -0.60)] {
+                for roll in [0.0, -0.05 * m] {
+                    let mut pose = Pose { roll, ..Pose::default() };
+                    pose.foot[i] = crate::pose::Foot { at: Vec3::Y * up, pitch, ..Default::default() };
+                    let (_, who) = shot(&mut rig, &pose, 200.0, (w, h));
+                    // The upper edge of it, column by column, and there its highest spot.
+                    let own = (Part::FootL as usize + i) as u8 + 1;
+                    let edge: Vec<Option<f32>> = (0..w).map(|x| (0..h - 6).find(|y| (0..6).all(|k| who[(y + k) * w + x] == own)).map(|y| y as f32)).collect();
+                    let top = (0..w).filter(|x| edge[*x].is_some()).min_by(|a, b| edge[*a].partial_cmp(&edge[*b]).unwrap()).unwrap();
+                    // How far the middle of nine hundredths of a duck unit is above the line from one end of them to the other, where that is
+                    // least: 0.020 on a ball as thick as a foot is there, 0 on a straight edge.
+                    let arc = |x: usize| Some((edge[x - 9]? + edge[x + 9]?) * 0.5 - edge[x]?);
+                    let flat = (top - 8..=top + 8).filter_map(arc).fold(f32::MAX, f32::min) / 200.0;
+                    if flat < 0.0035 {
+                        bad.push(format!("foot {i}, {up} up, rolled by {roll}: its top is an arc of {flat:.3}"));
+                    }
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{} {bad:#?}", bad.len());
+    }
+
+    /// It stretches a leg out behind it: the line around its belly runs before that, and nothing of it lies on the belly.
+    #[test]
+    fn a_leg_that_is_stretched_comes_out_under_the_belly() {
+        let (mut rig, (w, h), mut bad) = (Rig::new(), (680, 600), vec![]);
+        let skin: Rc<[u32]> = (0..).zip(&rig.mats).filter(|(_, m)| **m == SKIN).map(|(t, _)| t).collect();
+        for (side, i) in [(1.0, 0), (-1.0, 1)] {
+            for n in 0..45 {
+                let (mut pose, t) = (Pose::default(), n as f32 * 0.1);
+                crate::acts::gesture::pose("legwing", &mut pose, t, side);
+                if pose.foot[i].at.y < 0.02 {
+                    continue;
+                }
+                let (_, who) = shot(&mut rig, &pose, 200.0, (w, h));
+                rig.seen = Some(skin.clone());
+                let belly = rig.fronts(w, h, |_, _, _| [1.0; 3]);
+                let before = (0..who.len()).filter(|k| who[*k] == (Part::FootL as usize + i) as u8 + 1 && belly[*k][0] > 127).count();
+                if before > 10 {
+                    bad.push(format!("foot {i}, {t:.1} s: {before} pixels of it lie on the belly"));
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{} {bad:#?}", bad.len());
+    }
+
+    /// On one leg it has pulled the other foot up under the edge of its belly: there is air under that one, and the belly before it.
+    #[test]
+    fn on_one_leg_the_other_foot_is_under_its_belly() {
+        let (mut rig, (w, h)) = (Rig::new(), (340, 300));
+        let skin: Rc<[u32]> = (0..).zip(&rig.mats).filter(|(_, m)| **m == SKIN).map(|(t, _)| t).collect();
+        for (side, i) in [(1.0, 0), (-1.0, 1)] {
+            let mut pose = Pose::default();
+            crate::acts::gesture::pose("oneleg", &mut pose, 1.2, side);
+            let (_, who) = shot(&mut rig, &pose, 100.0, (w, h));
+            let up = rig.sole(1 - i).y - rig.sole(i).y;
+            rig.seen = Some(skin.clone());
+            let belly = rig.fronts(w, h, |_, _, _| [1.0; 3]);
+            let own = |k: &usize| who[*k] == (Part::FootL as usize + i) as u8 + 1;
+            let (seen, before) = ((0..who.len()).filter(own).count(), (0..who.len()).filter(own).filter(|k| belly[*k][0] > 127).count());
+            assert!(up > 8.0 && seen > 200 && before == 0, "foot {i} is {up:.1} pixels up; {before} of the {seen} pixels that are seen of it lie on the belly");
+        }
+    }
+
+    /// As long as its feet are on the ground its legs are stiff: whoever just stands there looks as if they had no bones.
+    #[test]
+    fn a_leg_bends_only_under_the_belly() {
+        for (at, pitch, yaw) in [(Vec3::ZERO, 0.0, 0.0), (Vec3::new(0.1, 0.0, 0.4), 0.7, 0.9), (Vec3::new(-0.05, -0.1, -0.3), -0.4, 2.4)] {
+            let pose = Pose { yaw, foot: [crate::pose::Foot { at, pitch, ..Default::default() }; 2], ..Pose::default() };
+            let f = Frame::of(&pose, None);
+            for part in [Part::FootL, Part::FootR] {
+                assert!([0.0, 1.0].into_iter().all(|h| Some(f.bone(&pose, part, h)) == f.limb(&pose, part)), "{part:?} at {at}, turned by {yaw}");
+            }
         }
     }
 

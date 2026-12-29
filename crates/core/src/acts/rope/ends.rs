@@ -358,7 +358,7 @@ impl Rope {
             let fit = 0.55 + 0.45 * ((t - 1.0) * 1.7 + who as f32).sin();
             let much = smooth(hit + 0.55, hit + 0.75, t) * lerp(1.0, fit, smooth(2.2, 3.2, t));
             if much > 0.0 {
-                *k = k.mix(&chicks::laugh(who, x, t, much), smooth(hit + 0.5, hit + 0.65, t));
+                *k = k.mix(&chicks::laugh(who, x, t, much), smooth(hit + 0.55, hit + 0.70, t));
             }
         }
     }
@@ -419,8 +419,9 @@ impl Rope {
         p.head.z = 0.35 * p.roll;
         if t > DONE {
             let who = if s < 0.45 { 0.0 } else { side(((s * 0.9) as usize) % 2) };
-            p.head.y = 0.30 * who * smooth(0.45, 0.7, s);
-            p.face.look = [who, -0.2];
+            glide(&mut self.glance, who, 0.045, c.dt);
+            p.head.y = 0.30 * self.glance;
+            p.face.look = [self.glance, -0.2];
             p.face.smile = -0.7;
             if s > 0.45 {
                 p.face.eye = [Eye { upper: 0.55, ..Eye::OPEN }; 2];
@@ -645,8 +646,8 @@ impl Rope {
             let bar = w.rem_euclid(3.6);
             if w > 0.0 {
                 let k = smooth(0.0, 0.2, w);
-                p.head = Vec3::new(0.20, 0.30, 0.10 * (w * TAU * 1.04).sin()) * k;
-                p.face.look = [0.8 * k, 0.7 * k];
+                p.head = p.head.lerp(Vec3::new(0.20, 0.30, 0.10 * (w * TAU * 1.04).sin()), k);
+                p.face.look = [lerp(p.face.look[0], 0.8, k), 0.7 * k];
                 for e in &mut p.face.eye {
                     e.upper = lerp(1.0, 0.68, k);
                 }
@@ -853,21 +854,25 @@ impl Rope {
             if on > 0.0 {
                 let turns = on * (1.0 - shows);
                 p.face.smile = lerp(0.0, 0.9, on);
-                p.face.eye[1].upper = lerp(1.0, 0.45, turns);
+                p.face.eye[1].upper = lerp(lerp(1.08, 1.0, on), 0.45, turns);
                 mien::SMUG.on(p, shows);
                 // (Its beak smiles below the moustache, where nobody sees it: so its eyes have to.)
                 for e in &mut p.face.eye {
                     (e.upper, e.lower) = (e.upper + 0.20 * shows, e.lower - 0.22 * shows);
                 }
-                p.face.look = [0.2 * turns, 0.1 * turns];
+                p.face.look = [0.2 * turns, lerp(-1.0, 0.1 * turns, on)];
                 if (2.70..3.02).contains(&q) {
                     p.face.eye[1] = Eye::HAPPY;
                 }
                 p.life = 0.5 * on;
-                p.head = Vec3::new(0.10, -0.28, 0.10) * turns + Vec3::new(0.10, 0.04, -0.08) * shows;
+                p.head = p.head * (1.0 - on) + Vec3::new(0.10, -0.28, 0.10) * turns + Vec3::new(0.10, 0.04, -0.08) * shows;
                 p.wing[1] = Wing { raise: (1.22 + 0.09 * (t * TWIRLS).sin()) * holds, swing: (0.62 + 0.09 * (t * TWIRLS).cos()) * holds, twist: 0.0 };
                 p.lean.x = 0.05 * on;
             }
+            // (Out of the first fright it comes quickly, but not with a jerk.)
+            let mut was = *p;
+            startled(&mut was, 1.0);
+            *p = was.mix(p, smooth(0.0, 0.10, s));
             self.twirl = holds;
             let kick = |at: f32, much: f32| much * ring(s - at, 4.0, 8.0);
             let twitch = |at: f32, much: f32| if s > PROUD { much * ring(q - at, 4.0, 9.0) } else { 0.0 };
@@ -1228,10 +1233,13 @@ impl Girth {
         rig.spots(cam, &mut |p| {
             let p = own.transform_point3(p);
             let band = p.y / BAND;
-            if (0.0..(BANDS - 1) as f32).contains(&band) {
-                for row in &mut far[band as usize..band as usize + 2] {
-                    for (f, w) in row.iter_mut().zip(&ways) {
-                        *f = f.max(p.x * w.x + p.z * w.y);
+            // It counts for the bands above and below it. (And little by little for the next one: else the rope would jump whenever the tip
+            // of a wing or of a foot gets from one to the other.)
+            for k in [-1.0, 0.0, 1.0, 2.0].map(|k| band.floor() + k) {
+                let much = smooth(1.4, 1.0, (band - k).abs());
+                if much > 0.0 && (0.0..BANDS as f32).contains(&k) {
+                    for (f, w) in far[k as usize].iter_mut().zip(&ways) {
+                        *f = f.max((p.x * w.x + p.z * w.y) * much);
                     }
                 }
             }

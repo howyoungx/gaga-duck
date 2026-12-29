@@ -33,7 +33,8 @@ SCENES = {
     'belly':   ('cbdff0', 560, 500, 46, -0.3, 3.45, 'idle zoom=1.95 drag=0.35:0.1,0.5>0.65:0.02,0.62>0.95:0.05,0.6 point=1.15:0,1.3'),
     'wing':    ('f0e2c4', 560, 500, 46, -0.3, 3.25, 'idle zoom=1.95 drag=0.35:0.72,0.5>0.65:0.98,0.62>0.85:1.0,0.64 point=1.05:0,1.3'),
     'foot':    ('bfe0de', 560, 500, 46, -0.3, 3.25, 'idle zoom=1.95 drag=0.35:0.27,0.08>0.65:0.52,0.02>0.85:0.55,0.02 point=1.05:0,1.3'),
-    'feed':    ('cbdfc0', 560, 500, 48, -0.3, 7.0, 'feed with=0 zoom=1.65 lead=0:2.2,1.9>0.55:1.35,1.9>0.9:1.3,1.15>1.25:1.3,1.2>1.8:2.2,1.6 point=5.5:0,1.3'),
+    # (With this seed it says thank you in its own way.)
+    'feed':    ('cbdfc0', 560, 500, 46, -0.3, 7.0, 'feed with=0 seed=9 zoom=1.5 lead=0:2.2,1.9>0.55:1.35,1.9>0.9:1.3,1.15>1.25:1.3,1.2>1.8:2.2,1.6 point=5.5:0,1.3'),
     # Every press is right on time (crates/core/src/acts/rope/rules.rs), and the one at 4.457 shows off: so the rope turns gold.
     'rope':    ('f0e2c4', 800, 560, 92, 2.5, 7.0, 'rope touch zoom=1.257 tap=1.9:1.05,0.75 tap=2.727:1.05,0.75 tap=3.527:1.05,0.75 tap=4.327:1.05,0.75 tap=4.457:1.05,0.75 tap=5.127:1.05,0.75 tap=5.885:1.05,0.75 tap=6.633:1.05,0.75 tap=7.382:1.05,0.75 tap=8.13:1.05,0.75'),
     # Nobody holds the pointer: it plays by itself. The bubble gum, and the ribbon for ten in a row.
@@ -50,6 +51,9 @@ SCENES = {
     'work':    ('f0e2c4', 800, 560, 52, 0.4, 9.3, 'do with=work,none+给左脚放假+face did=work:2,9,1 born=1 zoom=1.6 tap=2.6:0.1,0.62 tap=6.25:0.05,1.40'),
     # Foam at its cheeks makes a lion of it, foam at its chin an old man.
     'bath':    ('bfe0de', 800, 560, 52, 4.0, 14.0, f'do with=bath,tower+stays+sinks did=bath:3,5,0 born=1 seed=2 zoom=1.6 lead={rubs(4.7, 6.7, 0.66, 1.15, 0.18)} lead={rubs(9.3, 11.55, 0, 0.95, 0.3)}'),
+    # The crayon dots two eyes and leaves the mouth to a finger; and the mouth speaks at once. "The one upstairs is bragging." "Who
+    # is that down there?" "The one downstairs."
+    'paint':   ('cbdfc0', 800, 560, 46, 0.3, 13.2, 'do with=belly,hush born=1 seed=1 zoom=1.42 drag=2.6:-0.31,0.53>2.7:-0.23,0.46>2.8:-0.15,0.41>2.9:-0.08,0.38>3.0:0,0.37>3.1:0.08,0.38>3.2:0.15,0.42>3.3:0.23,0.47>3.4:0.31,0.55'),
     # The hand goes, and its head goes with it.
     'stuck':   ('bfe0de', 560, 500, 46, -0.3, 2.7, 'daily with=stuck,pops seed=9 zoom=1.6 hover=-0.2:0.25,1.9>0.05:0.3,1.92>0.5:1.2,2.05>0.8:1.45,2.2 point=1.6:0,1.3'),
     # It says no and turns its back, and its tail wags. Then its feet have set off, and the chicks come with the rope. One jump.
@@ -76,7 +80,7 @@ SCENES = {
     'upend':     ('bfe0de', 480, 500, 60, -0.3, 6.6, 'big with=upend zoom=1.65'),
 }
 # What stands there until the clip plays, or instead of it, is its first picture; here it is that of a better moment (seconds).
-POSTER = {'cheek': 1.4, 'lift': 1.1, 'beak': 3.9, 'belly': 0.9, 'wing': 0.8, 'foot': 0.8, 'feed': 1.93, 'gym': 5.95, 'read': 7.4, 'hide': 2.66, 'work': 8.75, 'bath': 9.25, 'stuck': 0.4, 'balk': 0.9, 'flower': 14.3, 'bubbles': 13.6, 'snow': 11.0, 'upend': 2.6, 'night': 18.6}
+POSTER = {'cheek': 1.4, 'lift': 1.1, 'beak': 3.9, 'belly': 0.9, 'wing': 0.8, 'foot': 0.8, 'feed': 1.93, 'gym': 5.95, 'read': 7.4, 'hide': 2.66, 'work': 8.75, 'bath': 9.25, 'paint': 8.4, 'stuck': 0.4, 'balk': 0.9, 'flower': 14.3, 'bubbles': 13.6, 'snow': 11.0, 'upend': 2.6, 'night': 18.6}
 # So far beside its spot is the middle of the picture (duck units); or when it is where, for a camera that goes along.
 ASIDE = {
     'low': 0.03, 'edge': -0.68, 'flower': 0.24, 'bubbles': -0.25,

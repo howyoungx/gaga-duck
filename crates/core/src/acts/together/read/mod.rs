@@ -61,6 +61,7 @@ pub const DEED: Deed = Deed {
     ],
     ends: &["hat", "rise", "page"],
     rare: &["owl"],
+    low: 0.50,
     balks: &[("read.roof", || Box::new(balks::Balk::new(balks::How::Roof))), ("read.out", || Box::new(balks::Balk::new(balks::How::Out))), ("read.cover", || Box::new(balks::Balk::new(balks::How::Cover)))],
     seen: yawns,
     mark: Some((1200.0, || Box::new(after::Ribbon::default()))),
@@ -571,7 +572,7 @@ impl Act for Read {
     }
     fn pack(&mut self, dt: f32) -> bool {
         self.packs += dt;
-        self.packs < 0.32 && self.show.book.is_some()
+        self.both.packs(dt) | (self.packs < 0.32 && self.show.book.is_some())
     }
     fn reach(&self) -> [Reach; 2] {
         // The wings lie on its edges; or one of them is needed somewhere else.
@@ -614,9 +615,7 @@ impl Act for Read {
         self.both.cross()
     }
     fn front(&self, c: &mut Canvas, cam: &Cam) {
-        if self.packs == 0.0 {
-            self.both.front(c, cam);
-        }
+        self.both.front(c, cam);
     }
     #[optimize(size)]
     fn ground(&self, c: &mut Canvas, body: &Canvas, cam: &Cam) {
@@ -664,28 +663,40 @@ impl Read {
     #[optimize(size)]
     fn draw_ribbon(&self, rig: &mut Rig, b: &Book, gone: f32, cam: &Cam) {
         let line = b.marker();
-        let Some([there, out]) = self.show.band else {
+        let Some([mut there, mut out]) = self.show.band else {
             return popup::ribbon(rig, &line, 0.9 * after::HALF * gone, cam);
         };
+        // Cut short it slips off the tuft, and is gone with the book that it still marks; or else it has come out of that, and goes on to
+        // where it is worn from now on.
+        let slips = smooth(0.0, 0.20, self.packs);
+        if out > 0.0 { out = lerp(out, 1.0, slips) } else { there *= 1.0 - slips }
         if out >= 1.0 {
             return;
         }
         // From its stem down to the book, tight; and then its lower end flies up as well, before its face.
         let stem = spot(&rig.hook(rig::Hook::Crown), after::KNOT - rig.hook_rest(rig::Hook::Crown));
         let (to, low) = (line[6].lerp(stem, there), line[0].lerp(stem - Vec3::Y * 0.45 + Vec3::Z * 0.45, back_out(out)));
-        // Down the side of its head and its belly, on the skin: a ribbon through its cheek is none.
+        // Down the side of its head and its belly, on the skin: a ribbon through its cheek is none. (Always the side that the book has it
+        // on, however far somebody bends its head over to the other one.)
         let skin: Vec<Vec3> = rig.now(rig::Part::Skin, cam).collect();
-        let wide = if self.end == End::Owl { 0.12 } else { 0.52 } * (low.x - stem.x).signum() * there * (1.0 - out);
-        let line: [Vec3; 10] = std::array::from_fn(|i| {
+        let wide = if self.end == End::Owl { 0.12 * self.side } else { 0.52 } * there * (1.0 - out);
+        // Until it is caught it hangs out of the book as ever, and from there on it is drawn tight.
+        let tight = smooth(0.0, 0.25, there);
+        let mut line: [Vec3; 10] = std::array::from_fn(|i| {
             let u = i as f32 / 9.0;
             let mut p = to.lerp(low, u) + Vec3::X * (0.03 * (TAU * u + 9.0 * self.u).sin() * bump(u) + wide * bump(u.sqrt()));
             if i > 0 {
                 let front = skin.iter().filter(|q| q.truncate().distance_squared(p.truncate()) < 0.014).fold(p.z, |z, q| z.max(q.z + 0.035));
                 p.z = lerp(p.z, front, 1.0 - out);
             }
-            p
+            let (k, along) = (((9 - i) * 6 / 9).min(5), (9 - i) as f32 * 6.0 / 9.0);
+            line[k].lerp(line[k + 1], along - k as f32).lerp(p, tight)
         });
-        popup::ribbon(rig, &line, after::HALF * (1.0 - 0.7 * out), cam);
+        // (The end with the two points is the one that is loose.)
+        if tight < 0.5 {
+            line.reverse();
+        }
+        popup::ribbon(rig, &line, after::HALF * lerp(0.9 * gone, 1.0, tight) * (1.0 - 0.7 * out), cam);
     }
     /// The pages, and what is on them. `down`: how much of what stands up is still up; `gone`: of all of it.
     #[optimize(size)]

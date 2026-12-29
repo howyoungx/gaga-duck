@@ -81,8 +81,8 @@ struct Hood {
     size: f32,
     /// How far it is still above its place.
     lift: f32,
-    /// Its eyes are shut.
-    blinks: bool,
+    /// How far its eyes are shut.
+    blinks: f32,
     roll: f32,
 }
 /// The middle of the head that it swallows; and how far back it sits on that: its upper lip is on the crown, and the lower one on the
@@ -108,6 +108,7 @@ impl Show {
     #[optimize(size)]
     pub fn draw(&self, rig: &mut Rig, k: f32, off: f32, cam: &Cam) {
         if let Some(h) = self.hood {
+            let cam = &if h.on > 0.5 { cam.worn() } else { *cam };
             let turn = turned(h.turn, 0.0, h.roll);
             // It is pressed flat with what is in it, but only half as much.
             let (hard, soft) = (rig.hook(Hook::Crown), rig.snug(Hook::Crown));
@@ -248,6 +249,9 @@ impl Read {
             let (_, r, n) = b.place.to_scale_rotation_translation();
             b.place = put(Vec3::splat(LARGE), q.slerp(r, down), m.lerp(n, down) + vec3(0.0, 0.0, 0.38) * bump(down));
             b.place.translation.y = b.place.translation.y.max(lies.place.translation.y);
+            // (The owl on it shuts its eyes before somebody sits down on them.)
+            let shut = smooth(0.0, 0.35, down);
+            b.shut = [if down < 1.0 { shut } else { ON_IT }, shut];
             b
         } else {
             Book { place, open, times, look: Vec2::ZERO, shut: [0.0; 2] }
@@ -388,7 +392,7 @@ impl Read {
             turn: lerp(0.5 * PI, WORN, plop),
             size: lerp(0.22, 1.0, smooth(0.0, 0.85, rises)),
             lift: 0.16 * (1.0 - plop) - 0.10 * bump(part(0.0, 0.16, lands)),
-            blinks: (2.02..2.22).contains(&u),
+            blinks: hold(u - 1.99, 0.26, 0.06, 0.08),
             roll: 0.05 * osc(lands, 3.0) * smooth(0.5, 0.0, lands) * smooth(0.0, 0.02, lands),
         };
         if rises < 1.0 {
@@ -597,14 +601,19 @@ impl Read {
         let up = smooth(0.08, STANDS, u);
         let (s, steps) = (-self.side, part(TIPTOE, TIPTOE + 1.65, u));
         let lies = self.lying(CLOSED, times);
-        let (_, q, m) = lies.place.to_scale_rotation_translation();
+        let (_, q, _) = lies.place.to_scale_rotation_translation();
         let open = lerp(CLOSED, 0.34, smooth(0.25, STANDS + 0.10, u));
         let turn = q.slerp(turned(-0.16, PI, 0.0), up);
-        let mid = m.lerp(vec3(0.18 * self.side, 0.40, 1.00), up);
+        let mid = spot(&lies.place, Vec3::Z * (0.5 * BOOK.x * CLOSED.sin())).lerp(vec3(0.18 * self.side, 0.40, 1.00), up);
         let dozes = k!(u; 1.35 0, 1.70 0.62, 1.85 0.62, 1.98 0.10, 2.35 1);
         let look = [k!(u; 0.7 0, 0.85 -1, 1.1 -1, 1.25 0) * 0.9, 0.0];
-        let mut b = Book { place: Book::at(mid, turn, LARGE, open), open, times, look: Vec2::from(look), shut: [dozes, (dozes * 1.15).min(1.0)] };
-        b.place.translation.y = b.place.translation.y.max(0.40);
+        // (Lying there it had them shut, and one of them on the ground: see `lying`. It opens them when it is on its feet.)
+        let wakes = smooth(0.35, 0.75, up);
+        let shut = [dozes, (dozes * 1.15).min(1.0)].map(|k| lerp(1.0, k, wakes));
+        let mut b = Book { place: Book::at(mid, turn, LARGE, open), open, times, look: Vec2::from(look), shut: [if up < 0.25 { ON_IT } else { shut[0] }, shut[1]] };
+        // (No corner of it goes through the ground while it gets up.)
+        let (ground, [low, _]) = (lies.place.translation.y * (1.0 - up), ends_of(&b));
+        b.place.translation.y += (ground - low.y).max(0.0) * smooth(1.0, 0.8, up);
         self.show.book = Some(b);
         seat(p, 1.0 - smooth(0.05, 0.35, u));
         p.at.y += HIGH * (1.0 - up) + 0.16 * bump(part(0.05, 0.40, u));
@@ -638,7 +647,10 @@ impl Read {
                 p.foot[foot].pitch -= 0.35 * bump(v);
             }
             p.squash += 0.05 * bump(v);
-            wings(p, 0.55, -0.15);
+            let out = smooth(0.0, 0.08, steps);
+            for w in &mut p.wing {
+                (w.raise, w.swing) = (lerp(w.raise, 0.55, out), lerp(w.swing, -0.15, out));
+            }
             p.wing[0].raise += 0.10 * osc(n, 0.5);
             face(p, &mien::KEEN, -0.7 * s, -0.4, hold(u - TIPTOE - 0.55, 0.7, 0.1, 0.1));
         }
@@ -685,12 +697,11 @@ impl Read {
         if owl {
             self.show.band = Some([1.0; 2]);
             mien::SMILE.on(p, 1.0);
-            // There it stands from now on. (As long as the book is seen, that is where all of it is measured from.)
-            if k > 0.01 {
-                p.at.x += self.gone;
-            } else {
-                c.walk.x += std::mem::take(&mut self.gone);
-            }
+            // There it stands from now on. (As long as the book is seen, all of it is measured from where it was; and as everything looks a
+            // little different from elsewhere, it goes over to the new place by and by.)
+            let [now, before] = [u, was].map(|u| smooth(0.30, 0.62, u));
+            p.at.x += self.gone * (1.0 - now);
+            c.walk.x += self.gone * (now - before);
             return;
         }
         // It bends down to it, to that side; up it comes with the ribbon, which does not want to; and then that does.

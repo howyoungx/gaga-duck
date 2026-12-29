@@ -1127,7 +1127,7 @@ class Deed(namedtuple("Deed", "name words cross")):
 
 
 TOGETHER = [Deed("gym", "健身", (1.35, 2.05)), Deed("read", "读书", (1.30, 1.95)), Deed("hide", "捉迷藏", (1.30, 1.95)),
-            Deed("work", "上班", (1.30, 1.95)), Deed("bath", "洗澡", (1.35, 2.05))][: len(DEEDS) + 3 * MORE]
+            Deed("work", "上班", (1.30, 1.95)), Deed("bath", "洗澡", (1.35, 2.05)), Deed("belly", "画肚皮", (1.55, 2.45))][: len(DEEDS) + 4 * MORE]
 ROWS = {
     "": (["心情", "感觉", "", "喂它", "一起玩", *DEEDS, *["一起做"] * MORE, "举个牌", "哄它睡"], ["退出", "隐藏", "", "怎么玩", "设置"]),
     "睡着": (["心情", "感觉", "", "叫醒它", "喂它"], ["退出", "隐藏", "", "怎么玩", "设置"]),
@@ -3122,14 +3122,20 @@ def stuck():
     call()
     f, old = duck.look(), duck.pid
     # Only the thread that has the windows stands still, as if it were caught in a loop that never ends. (One that was just
-    # waiting for something to do is not stuck, says Wine: then it has to be caught at another moment, best while it waves.)
-    thread = w.OpenThread(2, 0, w.GetWindowThreadProcessId(duck.hub, None))
+    # waiting for something to do is not stuck, says Windows: it has to be caught at work, best while it waves.)
+    thread = w.OpenThread(2 | 0x800, 0, w.GetWindowThreadProcessId(duck.hub, None))
+    one, two = C.c_ulonglong(), C.c_ulonglong()
+
+    def works():
+        return w.QueryThreadCycleTime(thread, C.byref(one)) and w.QueryThreadCycleTime(thread, C.byref(two)) and two.value > one.value
+
     caught = False
-    for i in range(12 if WINE else 1):
+    for i in range(12 if WINE else 5):
         call()
+        until(works, 2, 0)
         w.SuspendThread(thread)
         caught = until(lambda: w.IsHungAppWindow(duck.hub), 7, 0.1)
-        if caught or not WINE:
+        if caught:
             break
         w.ResumeThread(thread)
         time.sleep(0.05 * i)
@@ -3140,7 +3146,7 @@ def stuck():
     if not box:
         w.ResumeThread(thread)
         w.CloseHandle(thread)
-        return book.check(False if caught or not WINE else None, "它卡住以后再双击一次：25 秒里没有问要不要重新叫醒")
+        return book.check(False if caught else None, "它卡住以后再双击一次：25 秒里没有问要不要重新叫醒")
     took = now() - t
     time.sleep(0.5)
     shoot(box.at.grow(12)).save("stuck", "它卡住以后再双击一次，这样问")
@@ -3261,7 +3267,12 @@ def deed(d):
         time.sleep(3)
         g = duck.look(8)
         f.x, f.y = g.x, g.y
-        left_ = fills(shoot(around(f, 3.3, 3.3, 3.8, 0.8)).px())
+        # (It may still have something to say to them.)
+        until(lambda: fills(shoot(around(f, 3.3, 3.3, 3.8, 0.8)).px()) < 1.3 * usual, 6, 0.1)
+        there = shoot(around(f, 3.3, 3.3, 3.8, 0.8))
+        left_ = fills(there.px())
+        if left_ >= 1.3 * usual:
+            large(there, f"do-{d.name}-back", f"{d.words}：做到一半藏起来，叫回来以后")
         book.check(left_ < 1.3 * usual, f"叫回来，它空着手站着（不是桌面的像素有 {left_ / usual:.2f} 只鸭子那么多）")
         meter.say(f"「{d.words}」的时候", 30)
 
@@ -3270,6 +3281,52 @@ def deed(d):
 
 for d in TOGETHER:
     step(f"do_{d.name}", f"「{d.words}」：从菜单叫它，戳它，点叉收场；再叫一次，做到一半藏起来", 45, when="do")(deed(d))
+
+
+@step("mouth", "「画肚皮」：拿鼠标在它肚子上画一张嘴，看那张嘴说话", 45, when="do")
+def mouth():
+    if "画肚皮" not in [d.words for d in TOGETHER]:
+        return book.note("这一版还没有「画肚皮」")
+    call()
+    time.sleep(2)
+    f, meter = duck.look(), Meter()
+    f.u = zoom()
+    f.spot = lambda dx, dy: (round(f.x + dx * f.u), round(f.y - dy * f.u))
+    box = around(f, 3.3, 3.3, 3.8, 0.8)
+    usual = len((p := shoot(box)).px()) // 4 - mask(p.px(), [v - 4 for v in STAGE], [v + 4 for v in STAGE]).count(1)
+    open_menu()
+    choose("一起做", "画肚皮")
+    move(*f.spot(0.45, 0.35))
+    # It may let them wait for three seconds; then it comes near, and by now it waits for their hand. From one corner of the mouth to the
+    # other, as people draw: a hundred places in a second.
+    n, t = 100, 6.5
+    path = [f.spot(-0.42 + 0.84 * i / n, 0.42 + 0.20 * (2 * i / n - 1) ** 2) for i in range(n + 1)]
+    acts = [*way(t - 0.6, 0.4, f.spot(0.45, 0.35), path[0]), (t, down), *((t + 0.02 + 0.012 * i, lambda q=q: move(*q)) for i, q in enumerate(path)), (t + 0.012 * n + 0.08, up)]
+    film = Film(box, 26, acts, every=0.12)
+    film.strip("mouth", "画肚皮：6.5 秒起拿鼠标画一张嘴，之后手不动，看它们俩说话", 48, cols=8, scale=0.4)
+    before = [s for s in film.shots if s[1] < t][-1]
+    after = next((s for s in film.shots if s[1] > t + 0.012 * n + 0.16), film.shots[-1])
+    large(Pic(film.box.w, film.box.h, after[2]), "mouth-line", "画肚皮：刚画完的那一张")
+
+    def dark(px, q):
+        r = Rect(q[0] - 3, q[1] - 3, q[0] + 4, q[1] + 4)
+        return mask(cut(px, film.box, r), (60, 30, 15), (150, 110, 90)).count(1) > 6
+
+    on = path[4:-4:8]
+    drawn, there = sum(dark(after[2], q) for q in on), sum(dark(before[2], q) for q in on)
+    book.check(drawn >= 0.8 * len(on) > there + 2, f"画的线就在鼠标走过的地方（{len(on)} 处里 {drawn} 处有，画之前 {there} 处）")
+    # Its belly speaks with that mouth: that opens and shuts, and nothing else changes so much down there.
+    a, b = f.spot(-0.42, 0.62), f.spot(0.42, 0.18)
+    low = Rect(a[0], a[1], b[0], b[1])
+    talks = [s for s in film.shots if s[1] > t + 3 and changed(cut(s[2], film.box, low), cut(after[2], film.box, low)) > 0.06 * low.w * low.h]
+    book.check(len(talks) > 10, f"画好以后那张嘴动了（{len(talks)} 张里和刚画完时不一样）")
+    # It is over when it is as small again as it was, and says nothing any more.
+    aside()
+    small = lambda: len((p := shoot(box)).px()) // 4 - mask(p.px(), [v - 4 for v in STAGE], [v + 4 for v in STAGE]).count(1) < 1.12 * usual
+    over = until(lambda: small() and (time.sleep(0.8) or small()), 30, 0.3)
+    large(shoot(around(f, 1.4, 1.4, 2.6, 0.4)), "mouth-after", "画肚皮：演完以后，画的脸还留在肚子上")
+    book.check(bool(over), "说完了，它自己收场，变回原来大小" if over else "半分多钟了还没有收场")
+    meter.say("「画肚皮」的时候", 30)
 
 
 @step("sign", "举个牌「去吃饭了」，复制成图片，看剪贴板里有什么", 35, when="play")
@@ -3632,6 +3689,7 @@ def taps():
                 felt, through = twelve(part, gap)
                 time.sleep(1.5)
             rows.append((part, gap, felt, through))
+        f = duck.look(8)
         large(shoot(around(f, 2.4, 2.4, 2.7, 0.4)), "taps", "它底下垫着一扇浅蓝的窗，刚连点完")
         # Does it hear at all? (Only now: in Wine a click brings that window up over the duck.)
         since = now()
@@ -3662,7 +3720,7 @@ def midnight():
     book.write()
     # The nearest one: with a date that is far off, the computer could not talk to anybody meanwhile.
     last = time.gmtime().tm_year - (time.gmtime().tm_yday < 183)
-    lead, clock, true = 13, None, time.time() - time.perf_counter()
+    lead, clock, true = 18, None, time.time() - time.perf_counter()
     if not WINE:
         # They would put it right behind our back.
         for service in ("w32time", "vmictimesync"):
@@ -3693,15 +3751,19 @@ def midnight():
         brow = 4 * film.box.w * max(0, f.spot(0, 2.5)[1] - film.box.t)
         all_of_it = [(s[1] - zero, s[2][brow:]) for s in film.shots]
         old = [px for t, px in all_of_it if -3 < t < -0.1]
-        usual = sorted(changed(px, old[-1]) for px in old)[len(old) // 2]
-        much = [(t, changed(px, old[-1])) for t, px in all_of_it if t > 0.3]
-        n = max(m for _, m in much)
-        begins = next((t for t, m in much if m > 3 * usual and m > 3000), None)
         after = saved().get("torn")
         if clock:
             book.check(after != torn, "零点一过，日历的最后一页撕下来了，存档里也记着" if after != torn else "过了零点，那一页没有撕")
         else:
             book.check(None, "这里的钟拨不了，用时光机的「假装要跨年了」看了同一幕：真的走过零点没测成")
+        if not old:
+            # That computer was so busy that the film only began in the new year.
+            book.check(None, f"这台电脑正忙，零点后 {all_of_it[0][0]:.1f} 秒才拍到第一张：零点前后没得比，只能看图")
+            return
+        usual = sorted(changed(px, old[-1]) for px in old)[len(old) // 2]
+        much = [(t, changed(px, old[-1])) for t, px in all_of_it if t > 0.3]
+        n = max(m for _, m in much)
+        begins = next((t for t, m in much if m > 3 * usual and m > 3000), None)
         book.check(n > 3 * usual and n > 3000, f"零点以后画面热闹起来：最多有 {n} 个像素和零点前不一样（零点前三秒里平常是 {usual} 个）")
         book.check(begins is not None and begins < 4, f"零点后 {begins:.1f} 秒它就动身去撕（要 4 秒以内：人在，手又没在打字）" if begins else "零点以后它没有动身")
     finally:

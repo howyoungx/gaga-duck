@@ -33,11 +33,15 @@ impl Stop {
     /// there is no pointer at all, and 0 for nobody.
     pub fn step(&mut self, c: &Ctx, at: Vec2, near: f32) {
         self.t += c.dt;
-        self.at = Some(at);
+        // It does not jump: it goes where it is, and only then it comes up in its new place.
+        let moves = self.shown > 0.02 && self.at.is_some_and(|q| q.distance(at) > 2.0 * HALF);
+        if !moves {
+            self.at = Some(at);
+        }
         self.near = NEAR.max(PIXELS * c.area.scale / c.unit);
         self.open = near > 0.0;
         let hand = c.hand.pointer.map(|p| (p - c.spot) / c.unit).map(|p| Vec2::new(p.x, -p.y));
-        let seen = self.open && (near.is_infinite() || c.means == Means::Touch || hand.is_some_and(|p| p.distance(at) < near));
+        let seen = self.open && !moves && (near.is_infinite() || c.means == Means::Touch || hand.is_some_and(|p| p.distance(at) < near));
         glide(&mut self.shown, if seen && self.t > WAITS { 1.0 } else { 0.0 }, 0.06, c.dt);
     }
     /// Where it is, if it can be pressed.
@@ -47,6 +51,11 @@ impl Stop {
     /// That press is for it. (It need not have come up by then: the Esc key presses it from wherever the pointer is.)
     pub fn hit(&self, at: Vec2) -> bool {
         self.open && self.place().is_some_and(|q| q.distance(at) < self.near)
+    }
+    /// What it ends is over, or has been cut short: then it goes too, and not from one picture to the next. True: it still shows.
+    pub fn packs(&mut self, dt: f32) -> bool {
+        glide(&mut self.shown, 0.0, 0.05, dt);
+        self.shown > 0.02
     }
     pub fn draw(&self, c: &mut Canvas, cam: &Cam) {
         let Some(at) = self.at.filter(|_| self.shown > 0.02) else { return };

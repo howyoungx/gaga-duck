@@ -406,6 +406,9 @@ pub struct Kit {
     seen: [[OnceCell<Rc<[u32]>>; 2]; 6],
     /// The pillow just around the head: only there it can hide any of it. The rest is on the still picture.
     rest: Vec<Thing>,
+    /// The foot half of its near side: a corner of the quilt hangs down behind that. (Nothing that moves is ever behind the other half while
+    /// somebody sleeps in it.) The photograph shows it, in whatever light: so it is no more than a hole.
+    side: Option<Mesh>,
     /// For each corner of that, and of the whole pillow: the corner of the head beside it, and how far it goes with that, 0 to 1.
     beside: [OnceCell<Vec<(u32, f32)>>; 2],
     /// The patchwork with fewer corners, for the usual size.
@@ -526,6 +529,7 @@ impl Kit {
             near: 0..0,
             seen: Default::default(),
             rest: vec![],
+            side: None,
             beside: Default::default(),
             small: None,
             ease: vec![],
@@ -571,6 +575,9 @@ impl Kit {
             let (upper, tip) = (t.m.pos.len() as u32 / 2, kit.cap.last().map_or(Vec3::ZERO, |c| c.1.m.pos.iter().sum::<Vec3>() / c.1.m.pos.len() as f32));
             let near: Vec<bool> = t.m.pos.iter().map(|p| (-0.06..0.12).contains(&skull(*p)) || p.distance(tip) < 0.24).collect();
             kit.rest = vec![t.only(t.m.idx.chunks_exact(3).filter(|k| k[0] < upper && k.iter().any(|i| near[*i as usize])).flatten().copied().collect())];
+            kit.side = kit.back.iter().find(|t| t.name == "rail" && t.m.pos[0].x < 0.0).map(|t| {
+                blank(&t.only(t.m.idx.chunks_exact(3).filter(|k| k.iter().all(|i| t.m.pos[*i as usize].z > 0.0)).flatten().copied().collect()).m)
+            });
             kit.small = Some(kit.soft[QUILT].only(quilt::fewer()));
             kit.ease = kit.soft[QUILT..].iter().chain(&kit.small).chain(&wing).map(|t| t.m.pos.iter().map(|p| Moment::ease(*p)).collect()).collect();
         }
@@ -779,13 +786,15 @@ impl Kit {
                 b.m.col = self.lit(&b);
                 rig.add(&b.m, &at, self.paint(t), cam);
             }
-            for t in self.back.iter().filter(|t| matches!(t.name, "mattress" | "rail")) {
-                // (Its side stays in the shade.)
-                let mut b = if t.name == "rail" { t.clone() } else { Thing { sees: lift(t), ..t.clone() } };
+            for t in self.back.iter().filter(|t| t.name == "mattress") {
+                let mut b = Thing { sees: lift(t), ..t.clone() };
                 b.m.col = self.lit(&b);
-                if t.name != "rail" { now.soft(&mut b.m.pos) }
+                now.soft(&mut b.m.pos);
                 rig.add(&b.m, &at, self.paint(t), cam);
             }
+            // (Its sides stay in the shade, as they are on the photograph.)
+            for t in self.back.iter().filter(|t| t.name == "rail") { rig.add(&blank(&t.m), &at, Paint::HOLE, cam) }
+            self.lamp(rig, cam);
             let sheet = self.sheet(rig, cam, now, 1.0, |p| at.inverse().transform_point3(p));
             let rim = (now.bite > 0.0).then(|| Rim::of(rig, |p| at.inverse().transform_point3(p)));
             for (mut t, old) in cover(&sheet, smooth(0.0, 0.25, now.pull), true).into_iter().zip(&self.soft[QUILT..]) {
@@ -809,6 +818,7 @@ impl Kit {
                 let aside = now.lies.as_deref().map(|lies| Mesh { pos: self.aside(rig, cam, &t.m, false, lies, &home, home.transform_vector3(cam.ahead())), ..t.m.clone() });
                 rig.add(aside.as_ref().unwrap_or(&t.m), &at, self.paint(t), cam);
             }
+            if let Some(m) = &self.side { rig.add(m, &at, Paint::HOLE, cam) }
             let mut w = self.work.borrow_mut();
             let few = self.small.as_ref().filter(|_| cam.unit < 135.0);
             for (k, t) in self.soft[QUILT..].iter().enumerate() {
@@ -827,6 +837,13 @@ impl Kit {
             }
         }
         self.wear(rig, None, &rig.snug(Hook::Crown), now.skull.as_deref(), cam, 0.8 * now.turned, Vec3::ZERO, |p| at.inverse().transform_point3(p));
+    }
+    /// Stool and lamp stand before its near side, and before what is drawn anew on it: there the photograph they are on has to be seen. (A
+    /// little further away from us than they are: whoever gets in and out, or hangs its cap out of the bed, is before them.)
+    fn lamp(&self, rig: &mut Rig, cam: &Cam) {
+        let mut cam = *cam;
+        cam.near -= 0.25;
+        for t in self.back.iter().filter(|t| matches!(t.name, "stool" | "lamp")) { rig.add(&blank(&t.m), &place(), Paint::HOLE, &cam) }
     }
     /// The pillow while fingers draw at its head, or have just let it go: however that swings, the pillow stays behind it.
     /// `m`: all of it, or (not `whole`) the piece just around the head. `lies`: see `Moment`. `home`: from the stage to the bed's
@@ -1039,7 +1056,7 @@ impl Kit {
         let mut seen: Vec<*const Texture> = vec![];
         let cloth: usize = all().filter_map(|t| t.tex.as_ref()).filter(|t| !seen.contains(&Rc::as_ptr(t)) && { seen.push(Rc::as_ptr(t)); true }).map(|t| t.bytes()).sum();
         let mesh = |m: &Mesh| (m.pos.capacity() + m.nrm.capacity() + m.col.capacity()) * 12 + m.uv.capacity() * 8 + m.idx.capacity() * 4;
-        let corners: usize = all().map(|t| mesh(&t.m) + (t.dye.capacity() + t.sees.capacity() + t.tone.iter().map(|c| c.capacity()).sum::<usize>()) * 12).sum::<usize>() + self.cap.iter().map(|c| mesh(&c.0)).sum::<usize>();
+        let corners: usize = all().map(|t| mesh(&t.m) + (t.dye.capacity() + t.sees.capacity() + t.tone.iter().map(|c| c.capacity()).sum::<usize>()) * 12).sum::<usize>() + self.cap.iter().map(|c| &c.0).chain(&self.side).map(mesh).sum::<usize>();
         let shot: usize = [Some(&self.shot), self.extra.get().map(|e| &e.shot)].into_iter().flatten().map(|s| s.borrow().as_ref().map_or(0, |s| s.still.lits.iter().flatten().chain(s.still.mixed.iter().map(|m| &m.1)).flatten().chain([&s.shadow, &s.halo]).map(|s| s.bytes()).sum())).sum();
         let b = self.balls.borrow();
         let balls = (b.lits.iter().flatten().count() + b.mixed.iter().count()) * 3 * std::mem::size_of::<[[i16; 4]; 128 * 129]>();
@@ -1082,6 +1099,11 @@ fn touch(soft: &mut [Thing], wing: &Thing, head: impl Fn(Vec3) -> f32) {
             *s = [s[0] * (1.0 - 0.60 * near) * (1.0 - 0.62 * wing), s[1] * (1.0 - 0.45 * near) * (1.0 - 0.85 * wing), s[2] * (1.0 - 0.45 * near) * (1.0 - 0.85 * wing)];
         }
     }
+}
+
+/// A shape that is only a hole for the photograph: it needs no colours.
+fn blank(m: &Mesh) -> Mesh {
+    Mesh { col: vec![Vec3::ZERO; m.pos.len()], uv: vec![], ..m.clone() }
 }
 
 /// The colours of a thing in one light of the room.

@@ -535,28 +535,29 @@ fn whatever_the_night_brings_fingers_let_go() {
     }
 }
 
+/// How much of a bubble there is at its nose (pixels, no further away than that).
+fn bubble(l: &mut Life, r: f32) -> usize {
+    let (at, r) = (on(l, -0.40, 1.42), r * l.p.unit());
+    let f = l.p.frame();
+    let at = at - Vec2::new(f.x as f32, f.y as f32);
+    (0..f.air.w * f.air.h).filter(|i| f.air.px[*i][3] > 0 && Vec2::new((i % f.air.w) as f32, (i / f.air.w) as f32).distance(at) < r).count()
+}
+
 /// Uncovered for ten minutes it sits up and covers itself. With that the bubble at its beak bursts, and is not simply gone.
 #[test]
 fn covering_itself_up_it_bursts_its_bubble() {
-    // How much of a bubble there is.
-    let bubble = |l: &mut Life| {
-        let (at, r) = (on(l, -0.40, 1.42), 0.22 * l.p.unit());
-        let f = l.p.frame();
-        let at = at - Vec2::new(f.x as f32, f.y as f32);
-        (0..f.air.w * f.air.h).filter(|i| f.air.px[*i][3] > 0 && Vec2::new((i % f.air.w) as f32, (i / f.air.w) as f32).distance(at) < r).count()
-    };
     let (mut burst, mut bad) = (0, vec![]);
     for seed in 1..=5 {
         let mut l = asleep(23, 30);
         l.p.rng = Rng::new(seed);
         l.p.play(by_name("sleep", "kicks").unwrap(), 0.0);
         l.go(597.0);
-        let (mut was, lay) = (bubble(&mut l), l.p.pose().pitch);
+        let (mut was, lay) = (bubble(&mut l, 0.22), l.p.pose().pitch);
         let mut sits = false;
         for i in 0..300 {
             l.step(FRAME);
             sits |= (l.p.pose().pitch - lay).abs() > 0.3;
-            let now = bubble(&mut l);
+            let now = bubble(&mut l, 0.22);
             if was > 60 && now < was / 2 {
                 burst += 1;
                 if water(&mut l)[0] == 0 { bad.push(format!("{seed}: after {:.1} s a bubble of {was} pixels is gone, and there are no drops", i as f64 * FRAME)) }
@@ -828,4 +829,76 @@ fn it_does_not_nag_people_to_go_to_bed() {
     l.quick(6.0 * HOUR, 1.0);
     assert!(l.said.is_empty(), "{:?}", l.said);
     assert!(l.p.asleep());
+}
+
+/// All that is seen of it, and of its bed: colours times alpha, on the desktop.
+fn picture(l: &mut Life) -> (Vec2, usize, Vec<[u8; 4]>) {
+    let f = l.p.frame();
+    let mut px = f.body.px.to_vec();
+    for (q, o) in px.iter_mut().zip(&f.air.px) {
+        *q = std::array::from_fn(|c| o[c].saturating_add((q[c] as u32 * (255 - o[3] as u32) / 255) as u8));
+    }
+    (Vec2::new(f.x as f32, f.y as f32), f.body.w, px)
+}
+
+/// Woken from the menu, neither the letters that rise from its beak nor the bubble at its nose are gone from one picture to the next. And
+/// that bubble bursts: it is not away for one picture and there again in the next one.
+#[test]
+fn woken_its_sleep_goes_slowly() {
+    let mut bubbles = 0;
+    for after in [14.0, 16.0, 18.0, 20.0, 22.0, 24.0] {
+        let mut l = asleep(23, 50);
+        secs(&mut l, after);
+        let all = |l: &mut Life| picture(l).2.iter().map(|p| p[3] as u32).sum::<u32>() as f32 / 255.0;
+        let nose = |l: &mut Life| bubble(l, 0.30);
+        let (mut was, mut noses) = (all(&mut l), vec![nose(&mut l)]);
+        l.p.command(id::UP);
+        for k in 0..12 {
+            l.step(1.0 / 60.0);
+            let now = all(&mut l);
+            assert!((now - was).abs() < 300.0, "{after}: in picture {k} after that {:.0} pixels are gone at once", was - now);
+            was = now;
+            noses.push(nose(&mut l));
+        }
+        if noses[0] > 60 {
+            bubbles += 1;
+            assert!(noses.windows(3).all(|w| w[1] as f32 > 0.5 * w[0].min(w[2]) as f32), "{after}: it is gone, and there again: {noses:?}");
+        }
+    }
+    assert!(bubbles > 0, "it never had a bubble");
+}
+
+/// Called away on its way to bed: the quilt has lain there turned down, and so it is put away. It does not draw itself up first. (In the
+/// first picture after that all looks nearly as if nobody had called it. The quilt alone would be ten thousand pixels.)
+#[test]
+fn called_away_from_its_bed_the_quilt_stays_as_it_lies() {
+    for before in [3.6, 4.8, 6.0, 7.2] {
+        let mut steps = 0;
+        let [now, else_] = [true, false].map(|called| {
+            let mut l = desk();
+            // (The bed is there as soon as somebody looks.)
+            secs(&mut l, before - 0.5);
+            for _ in 0..15 {
+                l.step(FRAME);
+                l.p.frame();
+            }
+            if called {
+                l.p.command(id::EAT + 1);
+            }
+            while if called { l.p.doing() == "sleep" } else { steps > 0 } {
+                l.step(1.0 / 60.0);
+                steps = if called { steps + 1 } else { steps - 1 };
+                assert!(steps < 30, "it does not come");
+            }
+            picture(&mut l)
+        });
+        let by = (else_.0 - now.0).as_ivec2();
+        let other = now.2.iter().enumerate().filter(|(i, p)| {
+            let (x, y) = ((i % now.1) as i32 - by.x, (i / now.1) as i32 - by.y);
+            let q = if x >= 0 && x < else_.1 as i32 && y >= 0 { else_.2.get(y as usize * else_.1 + x as usize).copied().unwrap_or_default() } else { [0; 4] };
+            (0..4).any(|c| p[c].abs_diff(q[c]) > 80)
+        }).count();
+        println!("after {before} s: {other}");
+        assert!(other < 7500, "called away after {before} s, {other} pixels are others at once");
+    }
 }

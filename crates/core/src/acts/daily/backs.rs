@@ -164,6 +164,7 @@ impl Backs {
                 p.yaw = -s * lerp(0.98, YAW, k);
                 p.head *= k;
                 p.at.y = 0.11 * bump(part(0.0, HOP, t));
+                *p = self.from.mix(p, smooth(0.0, 0.10, t));
                 if t >= HOP {
                     c.soft.bounce(-0.8);
                     self.turn(if left { Leg::Over } else { Leg::Backs });
@@ -195,8 +196,8 @@ impl Backs {
                 p.hips.y += 0.02 * push;
                 p.squash -= 0.03 * bump(part(MOVES * 0.8, 1.0, x));
                 // Its tail blinks: now on this side, now on the other.
-                p.tail.x = 1.15 * to * smooth(0.0, 0.12, x);
-                p.tail.y = 0.75;
+                p.tail.x = 1.15 * to * lerp(if n == 0 { 0.0 } else { -1.0 }, 1.0, smooth(0.0, 0.12, x));
+                p.tail.y = lerp(p.tail.y, 0.75, smooth(0.0, 0.10, t));
                 // Now and then its eyes go where it goes.
                 if n % 2 == 1 {
                     p.face.look = [s * 0.95, 0.0];
@@ -229,6 +230,7 @@ impl Backs {
                     p.face.eye[i] = p.face.eye[i].mix(mien::SMUG.face.eye[i], peeks);
                     p.face.look = [s * 0.95, 0.1];
                 }
+                *p = self.from.mix(p, smooth(0.0, GLIDES, t));
                 if left || t > WAITS {
                     self.alone = left;
                     self.turn(Leg::Over);

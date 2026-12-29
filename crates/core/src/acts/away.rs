@@ -44,6 +44,8 @@ struct Tale {
     words: &'static str,
     t: f32,
     len: f32,
+    /// So much of it is left: something else comes, and it goes within these seconds.
+    stays: f32,
     /// Its middle, from the spot, and half its width (duck units).
     at: Vec2,
     half: f32,
@@ -51,6 +53,7 @@ struct Tale {
 /// The size of its letters, and how far they and their rim reach from the middle of the line (1/96 inch).
 const TALE: f32 = 14.0;
 const RIM: Vec2 = Vec2::new(4.0, 14.0);
+const GOES: f32 = 0.10;
 
 pub struct Away {
     camp: Camp,
@@ -58,9 +61,11 @@ pub struct Away {
     /// It is put away for this one.
     next: Option<Thing>,
     call: Option<Call>,
-    sent: Option<Sent>,
+    sent: Vec<Sent>,
     visit: Option<Visit>,
     tale: Option<Tale>,
+    /// What had to make room for another one: that call, and those words.
+    left: (Option<Call>, Option<Tale>),
     /// Where the finger took hold of what, and whether it carries the camp by now.
     held: Option<(Hold, Vec2, bool)>,
     /// When the next small sign of life is due; from when on somebody may come for the food (unix seconds).
@@ -87,9 +92,10 @@ impl Away {
             sheet: None,
             next: None,
             call: None,
-            sent: None,
+            sent: Vec::new(),
             visit: None,
             tale: None,
+            left: (None, None),
             held: None,
             due: 0.0,
             hungry: 0.0,
@@ -100,20 +106,27 @@ impl Away {
     }
 
     fn tell(&mut self, words: &'static str) {
-        self.tale = Some(Tale { words, t: 0.0, len: 2.2 + 0.17 * words.chars().count() as f32, at: Vec2::ZERO, half: 0.0 });
+        self.hush();
+        self.tale = Some(Tale { words, t: 0.0, len: 2.2 + 0.17 * words.chars().count() as f32, stays: 1.0, at: Vec2::ZERO, half: 0.0 });
+    }
+    fn hush(&mut self) {
+        self.left.1 = self.tale.take().or(self.left.1.take());
     }
 
     /// People did something from the menu.
     fn answer(&mut self, w: Wish, say: Option<Say>, c: &mut Ctx) {
         // Whatever it is, it is to be seen: the sheet is put away.
         self.close();
-        self.tale = None;
+        self.hush();
         match (w, say) {
             (Wish::Call, Some(say)) => {
                 c.bubble.hush();
                 let call = Call::new(say, self.last, c, &self.camp);
                 self.last = call.words;
-                self.call = Some(call);
+                if let Some(mut old) = self.call.replace(call) {
+                    old.leaves();
+                    self.left.0 = Some(old);
+                }
             }
             (Wish::Write(k), _) => {
                 if let Some(t) = &mut c.memory.trip {
@@ -121,7 +134,7 @@ impl Away {
                 }
                 // The sheet without a word flies; the others take turns.
                 let flies = k as usize == LETTERS.len() - 1 || c.bags.draw("sent", 2, c.rng) == 1;
-                self.sent = Some(Sent::new(flies, call::side(c, &self.camp).0));
+                self.sent.push(Sent::new(flies, call::side(c, &self.camp).0));
             }
             (Wish::Snack, _) => self.hungry = c.now.unix + c.rng.range(60.0, 120.0) as f64,
             (Wish::Lamp, _) => {
@@ -213,7 +226,7 @@ impl Away {
         if self.sheet.is_none() {
             if let (Some(m), Some(trip)) = (self.next.take(), &mut c.memory.trip) {
                 if let Some(place) = self.camp.place(m) {
-                    self.tale = None;
+                    self.left.1 = self.tale.take().or(self.left.1.take());
                     let seen = match m {
                         Thing::Postcard => pond::CARD,
                         Thing::Aunt => pond::AUNT,
@@ -386,7 +399,7 @@ impl Act for Away {
         true
     }
     fn shows_duck(&self) -> bool {
-        self.call.as_ref().is_some_and(|c| c.duck())
+        self.left.0.iter().chain(&self.call).any(|c| c.duck())
     }
     fn casts(&self) -> bool {
         false
@@ -407,7 +420,7 @@ impl Act for Away {
         self.call.as_ref().map_or(0.0, |c| c.voice())
     }
     fn pace(&self) -> f32 {
-        let quick = self.sheet.as_ref().is_some_and(|s| s.lively()) || self.held.is_some() || self.sent.is_some() || self.call.as_ref().is_some_and(|c| c.lively());
+        let quick = self.sheet.as_ref().is_some_and(|s| s.lively()) || self.held.is_some() || !self.sent.is_empty() || self.left.0.is_some() || self.left.1.is_some() || self.call.as_ref().is_some_and(|c| c.lively());
         let soft = self.camp.lively() || self.tale.as_ref().is_some_and(|t| t.t < 0.4 || t.len - t.t < 0.7) || (self.camp.open > 0.0 && self.camp.open < 1.0);
         if quick { 60.0 } else if soft { 30.0 } else { self.visit.as_ref().map_or(4.0, |v| v.pace()) }
     }
@@ -419,7 +432,7 @@ impl Act for Away {
             // comes home to.
             self.close();
             self.waits += c.dt;
-            let begun = self.tale.is_some() || self.call.is_some() || self.sent.is_some() || self.held.is_some();
+            let begun = self.tale.is_some() || self.call.is_some() || !self.sent.is_empty() || self.held.is_some() || self.left.0.is_some() || self.left.1.is_some();
             if c.memory.trip.is_none() || self.sheet.is_none() && (!begun || self.waits > PATIENCE) {
                 *c.home = c.spot;
                 return Flow::Then(Box::new(Back::with(std::mem::replace(&mut self.camp, Camp::new()))));
@@ -434,6 +447,9 @@ impl Act for Away {
         self.mail(c);
         self.eat(c);
         self.live(c);
+        if let Some(mut call) = self.left.0.take() {
+            self.left.0 = call.step(c, &mut self.camp).then_some(call);
+        }
         if let Some(mut call) = self.call.take() {
             let tale = call.tale().is_some();
             let goes_on = call.step(c, &mut self.camp);
@@ -442,7 +458,7 @@ impl Act for Away {
             }
             self.call = goes_on.then_some(call);
         }
-        if let Some(s) = &mut self.sent {
+        for s in &mut self.sent {
             s.t += c.dt;
             if !c.world.hush {
                 if s.folds(c.dt) {
@@ -452,18 +468,22 @@ impl Act for Away {
                     c.sound(Sound::Pop, 0.75, 0.16);
                 }
             }
-            self.sent = self.sent.take().filter(|s| !s.over());
         }
+        self.sent.retain(|s| !s.over());
         if let Some(t) = &mut self.tale {
             t.t += c.dt;
             self.tale = self.tale.take().filter(|t| t.t < t.len);
         }
+        if let Some(t) = &mut self.left.1 {
+            t.stays -= c.dt / GOES;
+            self.left.1 = self.left.1.take().filter(|t| t.stays > 0.0);
+        }
         self.room = roomy(self.camp.room());
         let mut grow = |r: Room| self.room = Room { left: self.room.left.max(r.left), right: self.room.right.max(r.right), up: self.room.up.max(r.up), down: self.room.down.max(r.down) };
-        if let Some(call) = &self.call {
+        for call in self.left.0.iter().chain(&self.call) {
             grow(call.room(&self.camp));
         }
-        if self.sent.is_some() {
+        if !self.sent.is_empty() {
             grow(roomy(self.camp.round(2.7, 2.2)));
         }
         if let Some(s) = &self.sheet {
@@ -471,7 +491,7 @@ impl Act for Away {
             let more = 26.0 * self.camp.inch;
             grow(roomy(Room { left: s.half.x - s.mid.x + more, right: s.half.x + s.mid.x + more, up: s.half.y + s.mid.y + more, down: s.half.y - s.mid.y + more }));
         }
-        if let Some(t) = &self.tale {
+        for t in self.left.1.iter().chain(&self.tale) {
             let half = t.half + RIM.x * self.camp.inch;
             grow(roomy(Room { left: half - t.at.x, right: half + t.at.x, up: t.at.y + RIM.y * self.camp.inch, down: 0.0 }));
         }
@@ -480,10 +500,10 @@ impl Act for Away {
 
     fn props(&self, rig: &mut Rig, cam: &Cam) {
         self.camp.props(rig, cam);
-        if let Some(c) = &self.call {
+        for c in self.left.0.iter().chain(&self.call) {
             c.props(&self.camp, rig, cam);
         }
-        if let Some(s) = &self.sent {
+        for s in &self.sent {
             s.props(&self.camp, rig, cam);
         }
         if let Some(v) = &self.visit {
@@ -492,7 +512,7 @@ impl Act for Away {
     }
     fn front(&self, c: &mut Canvas, cam: &Cam) {
         self.camp.front(c, cam);
-        if let Some(call) = &self.call {
+        for call in self.left.0.iter().chain(&self.call) {
             call.front(&self.camp, c, cam);
         }
         if let Some(s) = &self.sheet {
@@ -502,18 +522,18 @@ impl Act for Away {
     }
     fn air(&self, c: &mut Canvas, cam: &Cam) {
         self.camp.air(c, cam);
-        if let Some(call) = &self.call {
+        for call in self.left.0.iter().chain(&self.call) {
             call.air(&self.camp, c, cam);
         }
-        if let Some(s) = &self.sent {
+        for s in &self.sent {
             s.air(&self.camp, c, cam);
         }
         if let Some(v) = &self.visit {
             v.air(&self.camp, c, cam);
         }
-        if let Some(t) = &self.tale {
+        for t in self.left.1.iter().chain(&self.tale) {
             // Pale letters with a dark brown rim: they can be read on any wallpaper.
-            let a = hold(t.t, t.len, 0.35, 0.6);
+            let a = hold(t.t, t.len, 0.35, 0.6) * t.stays;
             let mid = Vec2::new(cam.x + t.at.x * cam.unit, cam.y - t.at.y * cam.unit).round();
             text::write_rimmed(c, mid, (TALE * self.camp.inch * cam.unit).round(), ink(0xFFF8E8, a), ink(0x64452B, 0.95 * a), t.words);
         }

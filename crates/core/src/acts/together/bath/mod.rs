@@ -58,6 +58,7 @@ pub const DEED: Deed = Deed {
     ],
     ends: &["skirt", "fluff", "tower"],
     rare: &["double"],
+    low: 0.35,
     balks: &[("bath.lid", || aside::balk(aside::Way::Lid)), ("bath.hangs", || aside::balk(aside::Way::Hangs)), ("bath.washed", || aside::balk(aside::Way::Washed))],
     seen: aside::seen,
     mark: Some((20.0 * 60.0, || Box::<aside::Fresh>::default())),
@@ -355,15 +356,15 @@ impl Bath {
         self.hops = makes_room(c, [REACHES; 2]);
         // It has talked back with the tub: that is still there.
         match aside::left(c) {
-            Some((aside::Way::Hangs, vat)) => {
+            Some((aside::Way::Hangs, vat, _)) => {
                 (self.vat, self.long) = (vat, true);
                 self.go(At::Jump, 0.0);
                 self.u = LANDS - 0.02;
             }
-            Some((_, vat)) => {
+            Some((_, vat, lid)) => {
                 self.vat = vat;
                 self.old = None;
-                self.tale.from = Some(vat);
+                (self.tale.from, self.tale.lid) = (Some(vat), lid);
             }
             None => {}
         }
@@ -380,6 +381,9 @@ impl Bath {
 
     #[optimize(size)]
     fn fetches(&mut self, c: &mut Ctx) {
+        if aside::answers(self, c) {
+            return;
+        }
         let (t, s) = (self.u, self.side);
         const COMES: [f32; 2] = [0.22, 0.95];
         let k = part(COMES[0], COMES[1], t);
@@ -399,7 +403,8 @@ impl Bath {
         let p = &mut *c.pose;
         // It reaches behind itself, leans into it, and looks at them: this is going to be good.
         let pulls = hold(t, lands, 0.14, 0.18);
-        face(p, &mien::SMUG, 0.2 * s, 0.05, smooth(0.0, 0.12, t));
+        // (With the tub on its head it has just pulled a face, and goes straight from that to this one.)
+        face(p, &mien::SMUG, 0.2 * s, 0.05, if self.tale.from.is_some() { 1.0 } else { smooth(0.0, 0.12, t) });
         p.yaw = -0.45 * s * pulls;
         p.head.y = 0.35 * s * pulls;
         p.squash *= 1.0 - 0.07 * hold(t, 0.30, 0.10, 0.12);
@@ -579,7 +584,7 @@ impl Bath {
             if self.poked {
                 c.sound(Sound::Pop, 0.8, 0.5);
             }
-            self.go(At::Falls, 0.0);
+            self.go(At::Falls, 0.10);
         }
     }
     /// There it is.
@@ -591,8 +596,9 @@ impl Bath {
         const CAP: f32 = 0.20;
         self.cap = part(0.0, CAP, t - HITS);
         if let Some(l) = &mut self.lump {
-            let k = part(0.0, HITS, t);
-            l.at.y = lerp(l.at.y, HANGS - 0.62 * k * k, 0.8);
+            // (Down from wherever it hung.)
+            let (k, was) = (part(0.0, HITS, t), part(0.0, HITS, t - self.dt));
+            l.at.y = lerp(l.at.y, HANGS - 0.62, ((k * k - was * was) / (1.0 - was * was).max(1e-3)).min(1.0));
             l.half = vec2(lerp(0.45, 0.42, k), lerp(0.275, 0.33, k));
             if self.cap > 0.0 {
                 let flat = smooth(0.0, 0.35, self.cap);
@@ -1733,12 +1739,17 @@ impl Act for Bath {
     #[optimize(size)]
     fn pack(&mut self, dt: f32) -> bool {
         self.gone += dt;
+        let cross = self.both.packs(dt);
+        if let Some(under) = &mut self.tale.under {
+            aside::pops(&mut self.vat, under, self.gone, dt);
+            return cross | (self.vat.size > 0.0);
+        }
         self.vat.size = self.vat.size.min(1.0 - smooth(0.04, 0.20, self.gone));
         // (What it wears comes down while it gets smaller: it stands on the ground when it is gone.)
         glide(&mut self.vat.at.y, 0.0, 0.03, dt);
         // It gets up first: until then what is under the ground is not seen.
         self.cut = lerp(self.cut.max(0.0), 0.0, smooth(0.0, 0.18, self.gone));
-        self.gone < 0.30
+        cross | (self.gone < 0.30)
     }
     #[optimize(size)]
     fn wants(&self, at: Vec2, on: Option<Region>) -> bool {
@@ -1798,7 +1809,14 @@ impl Act for Bath {
             above(rig, self.cut, (self.pose.at.y > -0.12).then_some(self.vat.at), cam);
         }
         let place = self.vat.place();
-        if self.worn {
+        if let Some(under) = self.tale.under {
+            // (Its head is still in it, and takes it along wherever it goes.)
+            let cam = &cam.worn();
+            aside::roofed(rig, &self.vat, under, cam);
+            if self.vat.size > 0.02 {
+                self.tub.draw(rig, &place, false, cam);
+            }
+        } else if self.worn {
             ends::skirt(self, rig, cam);
         } else if self.vat.size > 0.02 {
             let inside = self.vat.at == Vec3::ZERO && self.cut > f32::MIN;

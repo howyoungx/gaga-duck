@@ -20,9 +20,15 @@ struct Robot {
     /// Its presses arrive so many seconds after the moment they were meant for.
     late: f64,
     plays: bool,
-    /// Where it presses, in its picture, y down; or it does so with the space bar.
+    /// Where it presses, in its picture, y down, and how far beside that every press but the first is; or it does so with the space bar.
     at: Vec2,
+    sways: f32,
     bar: bool,
+    /// It looks first whether there is anything of ours. So many presses there have been since then, and so many of them were none for
+    /// us: whatever lies behind has got them.
+    looks: bool,
+    presses: usize,
+    lost: usize,
     due: Vec<f64>,
     heard: Vec<(f64, Cue)>,
     asks: Vec<Ask>,
@@ -38,14 +44,25 @@ impl Robot {
         // Somebody has just used its menu: it is heard.
         pet.command(0);
         pet.play(acts::by_name("rope", "game").unwrap(), 0.3);
-        Robot { pet, t: 0.0, late: 0.03, plays: true, at: Vec2::new(0.4, -0.5), bar: false, due: vec![], heard: vec![], asks: vec![] }
+        Robot { pet, t: 0.0, late: 0.03, plays: true, at: Vec2::new(0.4, -0.5), sways: 0.0, bar: false, looks: false, presses: 0, lost: 0, due: vec![], heard: vec![], asks: vec![] }
     }
     fn click(&mut self) {
         if self.bar {
             self.pet.pointer(Pointer::Key);
             return;
         }
-        self.press(self.at.x, self.at.y);
+        let at = self.at + Vec2::from_angle(self.presses as f32 * 2.4) * if self.presses > 0 { self.sways } else { 0.0 };
+        if self.looks {
+            self.presses += 1;
+            if !catches(self, at.x, at.y) {
+                self.lost += 1;
+                return;
+            }
+            if self.pet.means != Means::Touch {
+                self.point(at.x, at.y);
+            }
+        }
+        self.press(at.x, at.y);
     }
     fn press(&mut self, x: f32, y: f32) {
         let at = self.pet.spot + Vec2::new(x, y) * self.pet.unit();
@@ -1030,6 +1047,143 @@ fn a_hand_that_goes_on_pressing_hits_nothing_behind_them() {
     assert!(catches(&mut r, CROSS.x, CROSS.y) && !catches(&mut r, x, y), "after the cross");
     r.run(1.2);
     assert!(!catches(&mut r, CROSS.x, CROSS.y), "they have gone, and the desktop is still not free");
+}
+
+/// Where something is to be seen in a part of its picture, looked at every `by` of its units: from `lo` to `hi`, y down.
+fn solid(r: &mut Robot, lo: Vec2, hi: Vec2, by: f32) -> Vec<Vec2> {
+    let (spot, u) = (r.pet.spot, r.pet.unit());
+    let f = r.pet.frame();
+    let [across, down] = ((hi - lo) / by).to_array().map(|n| n as usize);
+    let all = (0..=down).flat_map(|y| (0..=across).map(move |x| lo + Vec2::new(x as f32, y as f32) * by));
+    all.filter(|p| {
+        let at = spot + *p * u - Vec2::new(f.x as f32, f.y as f32);
+        at.min_element() >= 0.0 && (at.x as usize) < f.body.w && (at.y as usize) < f.body.h && f.body.px[at.y as usize * f.body.w + at.x as usize][3] == 255
+    }).collect()
+}
+
+/// The sign and the board tell people to press, and so they do, wherever that is on them, or out at the edge of a chick; and there they
+/// go on, in the beat of the rope, with a mouse or with a finger, and never quite on the same spot. The sign is gone as soon as the rope
+/// goes round, and the chick turns with it; but every one of those presses is ours, and every one is a jump.
+#[test]
+fn whoever_begins_on_the_sign_or_on_the_board_goes_on_there() {
+    // (Every one is heard. The first one after a trip sets the rope going, and is not counted.)
+    let hops = |r: &Robot| r.times(Sound::DuangFoot);
+    let sign = [Vec2::new(0.6, -1.9), Vec2::new(2.1, -0.95)];
+    let things = [
+        ("the sign", "点一下，跳一下", 0, 1.4, sign, 0.2),
+        ("the sign after a trip", "没事没事，再点一下", 6, 1.5, sign, 0.2),
+        ("the board", "点一下再来", 9, 6.0, [Vec2::new(-1.2, -3.85), Vec2::new(1.75, -1.9)], 0.3),
+        ("a chick", "点一下，跳一下", 0, 1.4, [Vec2::new(-2.4, -0.7), Vec2::new(-1.8, -0.1)], 0.1),
+    ];
+    for (means, size) in [(Means::Desk, 1), (Means::Touch, 1), (Means::Desk, 0), (Means::Touch, 2)] {
+        for (what, says, jumps, secs, [lo, hi], by) in things {
+            let begin = || {
+                let mut r = Robot::new(110 + jumps as u64);
+                (r.pet.means, r.pet.settings.size) = (means, size);
+                if jumps > 0 {
+                    r.run(1.3);
+                    r.click();
+                    r.until("a few", 12.0, |r| r.pet.memory.jumps == jumps);
+                    r.rest();
+                    r.until("a trip", 3.0, |r| r.times(Sound::Trip) == 1);
+                }
+                r.run(secs);
+                r
+            };
+            let mut r = begin();
+            assert_eq!(r.pet.written()[0], says);
+            let all = solid(&mut r, lo, hi, by);
+            assert!(all.len() > 9, "{what} is not there: {all:?}");
+            // (Every place at its usual size; every third for the small duck and for the large one.)
+            for at in all.into_iter().step_by(if size == 1 { 1 } else { 3 }) {
+                let mut r = begin();
+                let (jumps, trips) = (hops(&r), r.times(Sound::Trip));
+                (r.at, r.sways, r.looks, r.plays) = (at, 0.09, true, true);
+                if means != Means::Touch {
+                    r.point(at.x, at.y);
+                }
+                r.run(0.2);
+                r.click();
+                let from = r.t;
+                while r.presses < 6 {
+                    r.step(1.0 / 60.0);
+                    assert!(r.t < from + 7.0, "{what} at {at:.1}, {means:?}, size {size}: it does not go on");
+                }
+                r.rest();
+                r.run(0.3);
+                let is = (r.lost, hops(&r) - jumps, r.times(Sound::Trip) - trips);
+                assert_eq!(is, (0, 6, 0), "{what} at {at:.1}, {means:?}, size {size}: so many of six presses went through, so many jumps, so many trips");
+            }
+        }
+    }
+}
+
+/// How much of the light wood of a sign is to be seen, in square duck units.
+fn wood(p: &mut Pet) -> f32 {
+    let u = p.unit();
+    let is = |p: &&[u8; 4]| {
+        let [r, g, b, a] = p.map(u32::from);
+        a == 255 && (200..=250).contains(&r) && (72 * r..86 * r).contains(&(100 * g)) && (44 * r..62 * r).contains(&(100 * b))
+    };
+    p.frame().body.px.iter().filter(is).count() as f32 / (u * u)
+}
+
+/// It stands there with a sign: the first one, the one after a trip, or the one for somebody who has left.
+fn with_a_sign(which: usize) -> Robot {
+    let mut r = Robot::new(120);
+    r.point(0.4, -0.5);
+    r.run(1.4);
+    if which > 0 {
+        r.click();
+        r.until("six", 8.0, |r| r.pet.memory.jumps == 6);
+        r.rest();
+        if which == 1 {
+            r.until("a trip", 3.0, |r| r.times(Sound::Trip) == 1);
+        } else {
+            r.point(-5.0, -1.0);
+        }
+        r.run(1.5);
+    }
+    assert_eq!(r.pet.written()[0], ["点一下，跳一下", "没事没事，再点一下", "等你回来"][which]);
+    r
+}
+
+/// Something else is chosen while a chick holds the sign up: it runs behind the duck with it. From one picture to the next there is a
+/// little less of it, until nothing is left; it is not gone all at once.
+#[test]
+fn the_sign_is_taken_along_when_something_else_is_chosen() {
+    for which in 0..3 {
+        for next in [id::EAT, id::CATCH, id::BED] {
+            let mut r = with_a_sign(which);
+            let mut all = vec![wood(&mut r.pet)];
+            r.pet.command(next);
+            for _ in 0..18 {
+                r.step(1.0 / 60.0);
+                all.push(wood(&mut r.pet));
+            }
+            let least = all.iter().copied().fold(f32::MAX, f32::min);
+            let most = all.windows(2).map(|w| w[0] - w[1]).fold(0.0, f32::max) / (all[0] - least);
+            println!("sign {which}, then {next}: {all:.2?}");
+            assert!(all[0] - least > 0.2, "sign {which}, then {next}: it was not there: {all:.2?}");
+            assert!(most < 0.24, "sign {which}, then {next}: {:.0} % of it is gone in one picture: {all:.2?}", 100.0 * most);
+        }
+    }
+}
+
+/// The cross ends it while the sign still says what to do. Nobody has to do anything any more: so that goes first, and only then the
+/// chicks take their bow.
+#[test]
+fn the_sign_is_put_away_before_the_chicks_take_a_bow() {
+    for which in 0..3 {
+        let mut r = with_a_sign(which);
+        r.press(CROSS.x, CROSS.y);
+        let from = r.t;
+        for _ in 0..90 {
+            r.step(1.0 / 60.0);
+            let sign = r.pet.written()[0];
+            assert!(sign.is_empty() || r.t - from < 0.21, "{:.2} s after the cross a chick bows with a sign that says {sign}", r.t - from);
+        }
+    }
 }
 
 /// Whoever goes away in the middle of it loses nothing by that: wherever the hand goes, and in whatever moment, the rope stops, and

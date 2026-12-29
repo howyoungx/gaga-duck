@@ -1,6 +1,7 @@
 //! What is left on it for a while when they have done something together: people see that something has happened, and that it was the
 //! two of them. It is small, it comes off by itself, and nothing has to be done about it.
 use super::DEEDS;
+use crate::acts::Keeps;
 use crate::fx::Fx;
 use crate::hand::Hold;
 use crate::pet::{Ask, Pet};
@@ -33,6 +34,10 @@ pub trait Mark {
     fn over(&self, _at: Vec2) -> bool {
         false
     }
+    /// It has something to add as soon as the beak has done: what the duck has for people, a present, say, waits for that.
+    fn waits(&self) -> bool {
+        false
+    }
     /// Pictures a second it needs while the duck keeps still. (While that moves it is drawn along with it.)
     fn pace(&self) -> f32 {
         0.0
@@ -57,24 +62,49 @@ pub struct Near<'a> {
     pub let_go: Option<Region>,
     /// They have just pressed the thing itself.
     pub pressed: bool,
-    /// Seconds since its bubble was seen last: whoever has something to add does not talk over it.
+    /// Seconds since what its beak has said could be read, and since it was busy with a meal, a pinch or a present, for then it may have
+    /// more to say: whoever has something to add does not talk over it.
     pub silent: f32,
-    /// It has just had something to eat; it has just talked back (balk.rs).
+    /// It has just had something to eat, and is done with that; it has just talked back (balk.rs).
     pub fed: bool,
     pub sassed: bool,
+    /// What is said now is heard: people want it to talk, and what it does just now leaves room for that (`Act::mute`). Else nothing that
+    /// speaks may move.
+    pub heard: bool,
+    /// Whatever has left it on it may have been broken off just now: here there is still time for half a sentence. Where it only stands
+    /// there, that is, is carried, or goes on to something else they do together: not on its way to bed, not in a goodbye, not with a meal
+    /// before it or on the stage of a game; and not when something else has only just been said.
+    pub hurries: bool,
     /// Put it here, and its belly says it, on that side of it (`Ctx::mutter`). (Not where people do not want to hear anything.)
     pub mutters: Option<(&'static str, f32)>,
+    /// That is such a half one: all of it is there at once, and it goes as soon as it can have been read.
+    pub brief: bool,
     pub bags: &'a mut Bags,
     pub soft: &'a mut Soft,
     pub fx: &'a mut Fx,
     pub cues: &'a mut Vec<Cue>,
     pub rng: &'a mut Rng,
+    /// What the deed has left for it (`Ctx::keeps`). None after a new start: nothing of that is ever written down.
+    pub keeps: &'a mut Keeps,
 }
 
 /// Seconds to put it on, and to take it off; and how long before its time is over its posture and its flesh begin to forget it.
 const ON: f32 = 0.30;
 const OFF: f32 = 0.20;
 const FADES: f64 = 300.0;
+/// So long a sentence stands there before the next one takes its place, whoever says the one or the other.
+const READ: f32 = 2.2;
+const BRIEF: f32 = 1.5;
+/// What this deed leaves on it is painted on its skin. That is in nobody's way, whatever it does next: it goes along to bed, and into a
+/// game. (The deed itself begins with a clean skin.) But it says nothing there: it is not about that.
+const PAINTED: &str = "belly";
+/// Turned so far away from people (radians) it shows them no belly any more.
+const TURNED: f32 = 0.8;
+
+/// There is no room for that on it now.
+fn barred(p: &Pet, deed: usize) -> bool {
+    p.act.bare() && (p.act.name() == PAINTED || DEEDS.get(deed).is_none_or(|d| d.name != PAINTED))
+}
 
 pub struct Worn {
     deed: usize,
@@ -109,6 +139,9 @@ impl Worn {
     pub fn firm(&self) -> f32 {
         self.what.firm() * self.on * self.left
     }
+    pub fn waits(&self) -> bool {
+        self.what.waits()
+    }
     pub fn pace(&self) -> f32 {
         if self.on < 1.0 { crate::pace::USUAL } else { self.what.pace() }
     }
@@ -137,11 +170,15 @@ pub fn tend(p: &mut Pet, dt: f32) {
     if p.memory.mark.is_some_and(|m| m.1 <= now) {
         p.memory.mark = None;
     }
-    let wants = p.memory.mark.map(|m| m.0).filter(|_| p.act.shows_duck() && !p.act.asleep() && !p.act.bare());
+    // (What its belly was just saying hangs beside a mouth that nobody sees now. In the deed itself it also speaks over its back.)
+    if p.pose.yaw.abs() > TURNED && p.act.name() != PAINTED {
+        p.bubble.turned_away();
+    }
+    let wants = p.memory.mark.map(|m| m.0).filter(|k| p.act.shows_duck() && !p.act.asleep() && !barred(p, *k));
     if p.worn.is_none() {
         p.worn = wants.and_then(|k| Some(Worn::new(k, (DEEDS.get(k)?.mark?.1)(), p)));
     }
-    let (meal, sass, talks) = (ate(p), sasses(p), p.bubble.words().is_some());
+    let (meal, sass, talks) = (ate(p), sasses(p), p.bubble.stood().is_some_and(|t| t < READ));
     let (area, unit) = (p.area(), p.unit());
     let pointer = p.hand.pointer.map(|q| Vec2::new(q.x - p.spot.x, p.spot.y - q.y) / unit);
     let free = [area.x + area.w - p.spot.x, p.spot.x - area.x].map(|far| far / unit);
@@ -161,21 +198,31 @@ pub fn tend(p: &mut Pet, dt: f32) {
     let taken = hold.filter(|_| !w.held).map(|h| h.region).or(let_go.filter(|_| !w.held));
     (w.held, w.count) = (hold.is_some(), p.memory.touched);
     let pressed = std::mem::take(&mut w.pressed);
-    w.silent = if talks { 0.0 } else { w.silent + dt };
-    let (fed, sassed) = (std::mem::replace(&mut w.ate, meal) < meal, !std::mem::replace(&mut w.sasses, sass) && sass);
-    let (left, silent, pose) = (w.left, w.silent, &p.pose);
+    let eats = p.act.name() == "feed";
+    w.silent = if talks || eats || matches!(p.act.name(), "react" | "give") { 0.0 } else { w.silent + dt };
+    let (fed, sassed) = (!eats && std::mem::replace(&mut w.ate, meal) < meal, !std::mem::replace(&mut w.sasses, sass) && sass);
+    let (left, silent, pose, heard) = (w.left, w.silent, &p.pose, stays && p.settings.talk && !p.act.mute() && !p.act.bare());
+    let time = matches!(p.act.name(), "idle" | "carry") || super::find(p.act.name()).is_some();
+    let hurries = stays && p.settings.talk && time && p.bubble.stood().is_none_or(|t| t > BRIEF);
     let step = p.memory.deeds.get(w.deed).map_or(0, |d| d.step);
     let mut near = Near {
-        dt, left, step, pose, pointer, free, hold, taken, let_go, pressed, silent, fed, sassed, mutters: None,
-        soft: &mut p.soft, fx: &mut p.fx, cues: &mut p.cues, rng: &mut p.rng, bags: &mut p.bags,
+        dt, left, step, pose, pointer, free, hold, taken, let_go, pressed, silent, fed, sassed, heard, hurries, mutters: None, brief: false,
+        soft: &mut p.soft, fx: &mut p.fx, cues: &mut p.cues, rng: &mut p.rng, bags: &mut p.bags, keeps: &mut p.keeps,
     };
-    let (on, mutters) = (w.what.step(&mut near), near.mutters);
+    let (on, mutters, brief) = (w.what.step(&mut near), near.mutters, near.brief);
     if !on && stays {
         p.memory.mark = None;
         p.ask(Ask::Save);
     }
-    if let Some((words, side)) = mutters.filter(|_| stays && p.settings.talk && !p.act.mute()) {
+    if let Some((words, side)) = mutters.filter(|_| heard || brief && hurries) {
         p.mutter(words, side);
+        if brief {
+            p.bubble.at_once();
+            p.bubble.wait(BRIEF);
+            p.bubble.hush();
+        } else {
+            p.bubble.wait(READ);
+        }
     }
 }
 

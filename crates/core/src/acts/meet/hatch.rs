@@ -164,9 +164,14 @@ impl Egg {
         self.out.is_none_or(|o| o < BURST)
     }
 
+    /// How tall its shell is just now, pressed flat or drawn out. 1: as it stands there.
+    fn tall(&self) -> f32 {
+        (1.0 + self.flat.x).clamp(0.6, 1.4)
+    }
+
     /// From the egg's own axes to the stage: it rolls on its round bottom.
     fn place(&self) -> Affine3A {
-        let s = (1.0 + self.flat.x).clamp(0.6, 1.4);
+        let s = self.tall();
         let up = Vec3::Y * WAIST;
         Affine3A::from_translation(vec3(-WAIST * self.roll.x, self.y, WAIST * self.nod.x))
             * Affine3A::from_scale(vec3(1.0 / s.sqrt(), s, 1.0 / s.sqrt()) * back_out(self.t / 0.24) * self.rests())
@@ -301,11 +306,13 @@ impl Egg {
         c.sound(Sound::Peep, 0.82, gain);
     }
 
-    /// What can be seen of it through the gap: so small that its eyes are where the gap is.
+    /// What can be seen of it through the gap: so small that its eyes are where the gap is. It is pressed flat along with its
+    /// shell, or the tip of its curl would come out through the top.
     fn peeping(&self, p: &mut Pose) {
-        let t = self.t;
-        p.at = vec2(-WAIST * self.roll.x, 0.10);
-        p.size = (RIM + 0.075 - p.at.y) / look::EYE[1];
+        let (t, s, low) = (self.t, self.tall(), 0.10);
+        p.at = vec2(-WAIST * self.roll.x, low * s);
+        p.size = (RIM + 0.075 - low) / look::EYE[1];
+        p.squash = s;
         tuck(p, 1.0);
         // Its wings lie close to it, or their tips would look out on both sides.
         wings(p, -0.22, 0.0);
@@ -707,7 +714,7 @@ impl Act for Egg {
                         at = Affine3A::from_rotation_translation(Quat::from_mat3a(&on.matrix3).slerp(Quat::IDENTITY, 1.0 - u) * over, mid);
                     }
                     self.hat.set(Some(at));
-                    egg::cap(rig, &(at * Affine3A::from_scale(Vec3::splat(self.rests()))), cam);
+                    egg::cap(rig, &(at * Affine3A::from_scale(Vec3::splat(self.rests()))), &cam.worn());
                 }
             }
             _ if self.peek > 0.0 => {
@@ -933,5 +940,69 @@ mod tests {
                 assert!(lost == 0, "side {side}, {t:.2} s: a shadow without a shell, {lost} pixels wide");
             }
         }
+    }
+
+    /// Somebody presses it while it peeps out: its shell goes flat, and so does it in there. Nothing of it is to be seen but through
+    /// the gap.
+    #[test]
+    fn it_stays_in_its_shell_when_that_is_pressed() {
+        let now = Now { unix: 1.8e9, hour: 15, minute: 0, month: 1, day: 18, weekday: 1 };
+        let (mut seen, mut bad) = (0, vec![]);
+        for press in (186..=240).step_by(6) {
+            let mut p = Pet::new(7, now);
+            p.play(Box::new(Egg::new()), 0.0);
+            // (The finger is gone after a tenth of a second; then the shell shuts, and gives way.)
+            for i in 1..=press + 12 {
+                let at = p.spot - Vec2::Y * 0.6 * p.unit();
+                if i == press {
+                    p.pointer(Pointer::Move(at));
+                    p.pointer(Pointer::Down(at));
+                } else if i == press + 6 {
+                    p.pointer(Pointer::Up(at));
+                }
+                p.tick(1.0 / 60.0, now.later(i as f64 / 60.0));
+                if i < press || !p.act.shows_duck() {
+                    continue;
+                }
+                seen += 1;
+                let (w, h) = { let f = p.frame(); (f.body.w, f.body.h) };
+                let who = p.rig.fronts(w, h, |_, _, paint| [if paint.is_some() { 0.5 } else { 1.0 }; 3]);
+                // In every column the first thing from above is shell, and so is the last one.
+                let bare = |x: &usize| { let mut c = who.iter().skip(*x).step_by(w).filter(|c| c[0] > 100); [c.next(), c.last()].into_iter().flatten().any(|c| c[0] > 200) };
+                let out = (0..w).filter(bare).count();
+                if out > 0 {
+                    bad.push(format!("pressed after {:.2} s, {} pictures later it looks out of its shell in {out} columns", press as f32 / 60.0, i - press));
+                }
+            }
+        }
+        assert!(seen >= 60 && bad.is_empty(), "of {seen} pictures: {bad:#?}");
+    }
+
+    /// The first step of its life: the foot that it kicks up hangs on its belly by its leg, in every picture.
+    #[test]
+    fn its_first_step_is_taken_by_feet_on_legs() {
+        let now = Now { unix: 1.8e9, hour: 15, minute: 0, month: 1, day: 18, weekday: 1 };
+        let (mut seen, mut bad) = (0, vec![]);
+        for side in [1.0, -1.0] {
+            let mut p = Pet::new(7, now);
+            p.play(Box::new(Egg::new()), 0.0);
+            for i in 1.. {
+                p.pointer(Pointer::Move(p.spot + vec2(side * 3.0, -1.0) * p.unit()));
+                p.tick(1.0 / 60.0, now.later(i as f64 / 60.0));
+                if p.doing() != "egg" {
+                    break;
+                }
+                if !p.act.casts() || p.pose().foot.iter().all(|f| f.at.y < 0.01) {
+                    continue;
+                }
+                let (w, h) = { let f = p.frame(); (f.body.w, f.body.h) };
+                p.rig.strip();
+                seen += 1;
+                if let Some(foot) = (0..2).find(|f| !p.rig.hangs(w, h, *f)) {
+                    bad.push(format!("foot {foot} floats {:.2} s after it began, on its way to side {side}", i as f32 / 60.0));
+                }
+            }
+        }
+        assert!(seen > 100 && bad.is_empty(), "in {} of {seen} pictures: {bad:#?}", bad.len());
     }
 }

@@ -225,7 +225,7 @@ impl Act for Balk {
                 // It comes from behind, and there it goes again: over the head, not through it.
                 place.translation += glam::Vec3A::new(0.0, 0.30 * (1.0 - part(0.04, 0.24, t)) + 0.34 * up - 1.6 * smooth(2.16, 2.46, t), -1.25 * off);
                 let b = sized(Book { place, open: 0.56 + 0.10 * k!(t; 0.20 0, 0.27 1, 0.40 -0.5, 0.55 0), times: self.times, look: Vec2::ZERO, shut: [0.0; 2] });
-                b.draw(rig, cam);
+                b.draw(rig, &cam.worn());
                 // The loose page hangs over one eye. When the roof goes, it sails to the ground.
                 let hangs = back_out(part(1.50, 1.68, t));
                 let sails = part(2.04, 2.52, t);

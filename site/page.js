@@ -15,7 +15,7 @@ const still = window.matchMedia('(prefers-reduced-motion: reduce)')
 const touch = window.matchMedia('(hover: none)')
 
 /// Numbers of the menu, see crates/core/src/menu.rs.
-const DO = { hide: 1, show: 4, up: 7, rope: 8, snacks: 9, mute: 24, loud: 26, hours: 100, days: 101, evening: 102, morning: 103, now: 104, home: 105, eve: 106, deeds: 160 }
+const DO = { hide: 1, show: 4, up: 7, rope: 8, snacks: 9, mute: 24, loud: 26, meal: 40, hours: 100, days: 101, evening: 102, morning: 103, now: 104, home: 105, eve: 106, deeds: 160 }
 
 const store = {
   get(k) { try { return localStorage.getItem(k) ?? '' } catch { return '' } },
@@ -66,8 +66,9 @@ window.addEventListener('resize', () => { if (about?.getBoundingClientRect().bot
 const stage = $('.stage'), bar = $('.bar'), chips = $('.chips'), main = $('main'), hello = $('.hello'), egg = $('.egg')
 /// What it stands on: on a phone the row of buttons, otherwise the whole bar.
 const ledge = () => getComputedStyle(bar).display === 'contents' ? chips : bar
-/// A game is on: so far had people scrolled when it began. All who play are to be in the window then, wherever people scroll
-/// to: they do not move with the page (see the style sheet), and the buttons may be out of sight.
+/// A game is on: so far had people scrolled when it began, or less far since. All who play are to be in the window then, wherever
+/// people scroll to: they do not move with the page (see the style sheet), and the buttons may be out of sight. Only when people scroll
+/// back they come down to those (see `sink`).
 let playing = null
 const ground = () => {
   const top = ledge().getBoundingClientRect().top + 3
@@ -75,9 +76,16 @@ const ground = () => {
   return clamp(top + window.scrollY - playing, Math.min(490, window.innerWidth * 0.8, window.innerHeight + 3 - ledge().offsetHeight), window.innerHeight)
 }
 /// Where people choose how it feels (see pick.js) nothing is to lie over the card, on a phone: there its desktop begins below
-/// that, and one that has been set to be big (1.34 times, `UNITS` in pet.rs) is no bigger than the room there.
+/// that, and one that has been set to be big (1.34 times, `UNITS` in pet.rs) is no bigger than the room there. The same goes for the
+/// button for the download while it has its bath: for a while all the water is above its head then, and what it says about that is not to
+/// be higher still.
 let card = null
-const roof = () => card && under() && playing === null ? card.getBoundingClientRect().bottom + 4 - stage.getBoundingClientRect().top : 0
+const roof = () => {
+  const over = under() && playing === null && (card ?? (duck?.act === 'bath' && $('.cta', hello)))
+  return over ? over.getBoundingClientRect().bottom + 4 - stage.getBoundingClientRect().top : 0
+}
+// (When they do something together that button goes up, see the style sheet: here it has arrived.)
+$('.get', hello).addEventListener('transitionend', e => { if (duck && e.propertyName === 'translate') duck.fit() })
 const bulk = () => card && under() && /^size 2$/m.test(duck?.memory ?? store.get('gaga')) ? 1.34 : 1
 const slim = () => window.innerWidth < 900
 /// A telephone held sideways, or a window as low as that: the duck does not stand under the words but beside them.
@@ -93,13 +101,22 @@ const usual = a => {
   const big = Math.min(clamp(Math.min(window.innerWidth / 1440, window.innerHeight / 900) * 1.62, 1.15, 2.1), Math.max(least, whole))
   return mix(big, clamp(big * 0.66, 0.9, 1.2), a)
 }
+/// Where the line about the download ends.
+const written = () => {
+  const line = document.createRange()
+  line.selectNodeContents($('.fine', hello))
+  return line.getBoundingClientRect().right
+}
 const zoom = () => {
   if (playing === null) return usual(apart)
   // In a game it stays as large as it is; or gets smaller where that keeps all of them just below the words: the rope goes up to 2.45
-  // units (the count and the board over it may lie on the words: anybody can read them there), and snacks come from 4.4. (Any
+  // units (the count and the board over it may lie on the words: anybody can read them there), and snacks fly up to 4.05. (Any
   // smaller than that nobody could read what is written there.)
-  const high = duck?.act === 'catch' ? 440 : 245
-  return under() ? clamp((ground() - hello.offsetTop - hello.offsetHeight + playing) / high, 0.27, usual(apart)) : usual(apart)
+  const snacks = duck?.act === 'catch', size = usual(apart)
+  if (under()) return clamp((ground() - hello.offsetTop - hello.offsetHeight + playing) / (snacks ? 405 : 245), 0.27, size)
+  // Beside the words the snacks take 8.7 units, and are not to come down on the line about the download: there it is no bigger than
+  // that allows, but at least as big as on a real desktop.
+  return snacks ? clamp((window.innerWidth - written() - 24) / 866, Math.min(1, size), size) : size
 }
 const HERE = 0.74, HERE_SLIM = 0.66
 /// In the margin it stands in the middle, or as far from the edge of the window as it needs to, also in a game: pushed back by
@@ -111,6 +128,8 @@ let duck = null, menu = null
 const follow = () => {
   const y = window.scrollY, h = window.innerHeight, left = root.scrollHeight - h - y
   root.classList.toggle('scrolled', y > h * 0.6 && left > h * 0.7)
+  // (Whoever goes back down without it does not need it any more.)
+  way.hidden ||= along.matches || !rising && !inView()
   if (!duck) return
   const a = along.matches ? ease(clamp(Math.min(y, left) / (h * 0.7))) : 0
   if (Math.abs(a - apart) < 0.001) return
@@ -123,10 +142,28 @@ const follow = () => {
   if (by > 0) duck.aside(by)
 }
 let following = 0
-window.addEventListener('scroll', () => { following ||= requestAnimationFrame(() => { following = 0; follow() }) }, { passive: true })
+/// A game began when the buttons were higher up in the window, and now people have scrolled back: all who play come down with them,
+/// gently, and stand on them again. (Scrolled the other way, they stay in the window; see `playing`.)
+let sinking = 0
+const sink = (now, last = now, fast = 0) => {
+  const to = Math.max(window.scrollY, 0), off = playing - to
+  sinking = 0
+  if (playing === null || off <= 0 || along.matches) return
+  // (Like something that hangs on a soft spring: it sets off slowly, and does not swing past the end.)
+  const dt = Math.min(now - last, 50) / 1000, both = fast + 16 * off, k = Math.exp(-16 * dt), left = (off + both * dt) * k
+  playing = left < 0.5 && now > last ? to : to + left
+  duck.fit()
+  sinking = requestAnimationFrame(then => sink(then, now, (fast - 16 * both * dt) * k))
+}
+window.addEventListener('scroll', () => {
+  following ||= requestAnimationFrame(() => { following = 0; follow() })
+  sinking ||= requestAnimationFrame(sink)
+}, { passive: true })
 
 /// Is the duck in the window, or has the first screen been scrolled away?
 const inView = () => along.matches || window.scrollY < window.innerHeight * 0.4
+/// It just stands there and has nothing to do.
+const idles = () => ['idle', 'gesture', 'hello'].includes(duck.act)
 /// Brings the first screen back when the duck lives only there, and waits until the page rests: by where the buttons are then a
 /// game measures its stage. A browser takes up to a second for that, and a finger may hold it up on the way: then it jumps.
 const come = () => new Promise(there => {
@@ -238,50 +275,174 @@ for (const what of ['pointerdown', 'click']) window.addEventListener(what, e => 
     e.stopImmediatePropagation()
   } else if (what === 'click') tap = e.detail ? { x: e.clientX, y: e.clientY, at: performance.now() } : null
 }, true)
-/// People press one card after another: what they have pressed last is what comes. `here`: it has to be here for that.
+/// Where the duck does not come along, a card further down takes people up to it. For as long as they stay up there one button takes them
+/// back to that card, and where it has several scenes another one brings the next: until they choose something else up there, for that
+/// would be cut short by it.
+const way = $('.way'), again = $('.again')
+let rising = false, below = null
+const passes = li => { again.hidden ||= li !== below }
+$('.there').addEventListener('click', e => {
+  enough(playing !== null)
+  below.scrollIntoView({ block: 'center' })
+  // For whoever has only keys: this button goes away now.
+  if (!e.detail) $('button', below).focus({ preventScroll: true })
+})
+again.addEventListener('click', () => {
+  if (twice(below)) return
+  if (going()) enough()
+  $('button', below).click()
+})
+/// People press one card after another: what they have pressed last is what comes. `here`: it has to be here for that. `li`: the card.
 let presses = 0
-const next = async (does, here = true) => {
+const next = async (does, here = true, li = null) => {
   const press = ++presses
   if (!inView()) {
     rolls = tap
     // The stage of a game goes with the window: on the way up it would lie over everything.
     if (playing !== null) duck.perform('idle')
+    if (li) {
+      [rising, below, way.hidden, chips.scrollLeft] = [true, li, false, 0]
+      again.hidden = !li.dataset.act?.includes('|')
+    }
   }
   await come()
+  rising = false
   if (press === presses) await bring()
   if (press === presses && here) await arrive()
   if (press === presses) return does()
 }
-const act = id => next(() => told(id, duck.command(id)), id !== DO.home)
+/// A line of its menu, chosen on the page. If it is still saying hello, that is over then, with the button beside it.
+const asked = async id => {
+  const press = presses
+  if (duck.words && idles() && (id === DO.meal || together(id))) await duck.perform('idle')
+  if (press !== presses) return 0
+  const on = duck.command(id)
+  begins()
+  keys()
+  return on
+}
+const act = id => next(async () => told(id, await asked(id)), id !== DO.home)
 /// It does that before their eyes, whatever it was doing. If it cannot, they hear why.
 const see = async does => {
-  const comes = await duck.perform(does)
+  const press = presses, comes = await duck.perform(does)
   if (comes === false) excuse()
+  // (What talks back, does that next: it is named last, "balk peeks,rope".)
+  if (press === presses) comes ? begins([duck.act, does.split(',').at(-1)]) : takes(null)
   return comes
 }
-const excuse = () => duck.state.held ? say('它在你手里呢。') : say(`它出门了。${duck.how()}。`, '它该到家了', () => act(DO.home))
+const excuse = () => {
+  takes(null)
+  if (duck.state.held) say('它在你手里呢。')
+  else say(`它出门了。${duck.how()}。`, '它该到家了', () => act(DO.home))
+}
+
+/// What they do together is on, or it talks back before it begins.
+const going = () => !!duck.state.plays || !!duck.state.both || duck.act === 'balk'
+/// The cards of what they do together, and the act that each of them stands for. (The card called "belly" shows what a pinch does there.)
+const deeds = $$('.deeds [data-do]'), named = li => li.dataset.clip === 'paint' ? 'belly' : li.dataset.clip
+const cardOf = id => deeds.find(li => +li.dataset.do === id) ?? null
+/// The card whose turn it is: what its clip shows, the duck itself does now, or will in a moment. Until that is over the clip rests, for
+/// nobody is to wonder which of the two is the one that plays, and the card says where to look. `since`: when it was pressed; `asked`: the
+/// duck has heard of it; `own`: the acts that belong to it; `begun`: it has been seen doing one of them; `until`: so long that may take, for
+/// it may have to get up first, or to come home.
+let turn = null
+const takes = li => {
+  const was = turn?.li
+  turn = li && { li, since: performance.now() }
+  for (const one of new Set([was, li])) if (one) {
+    const on = one === li, stops = !one.dataset.act?.startsWith('daily')
+    const sign = document.createElement('span'), where = document.createElement('i')
+    sign.className = 'sign'
+    where.textContent = along.matches ? '它在那边。' : '它在上面。'
+    sign.append(where, ...stops ? ['再点一下，', document.createElement('wbr'), '收工。'] : [])
+    one.classList.toggle('on', on)
+    $('.sign', one)?.remove()
+    if (on) $('p', one).append(sign)
+    $('button', one).setAttribute('aria-label', `${$('h3', one).textContent}：${on && stops ? '收工' : '做一次看看'}`)
+  }
+  roll()
+}
+const begins = (own = turn && [named(turn.li), 'balk']) => { if (turn && !turn.begun) Object.assign(turn, { asked: true, own, until: performance.now() + 9000 }) }
+/// Asked with every step of the duck. The sign goes where the duck is: that card has had its turn as soon as the duck does something else,
+/// whoever wanted that, and if what they do together now has a card as well, it is the turn of that. `left`: the act that people have just
+/// put an end to; it still clears that away.
+let left = ''
+const minds = () => {
+  if (left !== duck.act) left = ''
+  if (turn && !turn.asked) return
+  if (turn?.own.includes(duck.act)) return turn.begun = true
+  if (turn && !turn.begun && performance.now() < turn.until) return
+  const li = !left && (duck.state.plays || duck.state.both) && deeds.find(li => named(li) === duck.act) || null
+  if (!turn && !li) return
+  takes(li)
+  begins()
+  if (li) turn.begun = true
+}
+/// A line of its menu is as good as the button for that on the bar.
+const chosen = (id, on) => {
+  presses++
+  passes(cardOf(id))
+  if (cardOf(id) || !turn?.begun) takes(cardOf(id))
+  begins()
+  told(id, on)
+}
+/// That is over, as if they had pressed its cross; `now`: and it does not take its time to clear away. Whoever has begun it with a key goes
+/// on from there at once, and not only when everything has been cleared away.
+const enough = now => {
+  presses++
+  left = duck.act
+  now ? duck.perform('idle') : duck.stop()
+  takes(null)
+  if (document.activeElement === duck.canvas) starter?.focus({ preventScroll: true })
+}
+/// Whoever presses twice on something they do together wants to do it once. (Fingers do that, too, and not every browser counts it.)
+const twice = li => !!li && turn?.li === li && performance.now() - turn.since < 600
+/// The card whose turn it is has been pressed: that ends it. True if there is nothing more to do. (Where it wants nothing of people, its
+/// next scene comes instead.)
+const ends = li => {
+  if (turn?.li !== li) return false
+  if (twice(li) || !turn.begun) return true
+  if (!going()) return false
+  enough()
+  return true
+}
 
 /// The button or the card on which somebody has begun to skip with the keyboard: there the space bar would only begin it again.
 /// So it is left alone until the game is over. (`does`: the act that a card shows. It may talk back first, and skip then.)
-let starter = null
-const starts = (b, id, e, does = '') => { starter = !e.detail && (id === DO.rope || does.endsWith(',rope')) ? b : null }
+/// `fresh`: the game for that is still to come, whatever is being cleared away.
+let starter = null, fresh = false
+const starts = (b, id, e, does = '') => {
+  starter = !e.detail && (id === DO.rope || does.endsWith(',rope')) ? b : null
+  fresh = true
+}
+/// While they skip the keys belong to the duck. That stands at the end of the page: with Tab, too, people go on from where they have begun.
+const keys = () => {
+  if (playing === null) return
+  fresh = false
+  if (starter) duck.canvas.focus({ preventScroll: true })
+}
+document.addEventListener('keydown', e => {
+  if (e.key === 'Tab' && document.activeElement === duck?.canvas) starter?.focus({ preventScroll: true })
+}, true)
 const play = on => {
   // (Where the buttons are out of sight nothing can stand on them. Then it is as if people had scrolled back.)
   playing = on ? inView() ? window.scrollY : 0 : null
   root.classList.toggle('plays', on)
   duck.fit()
-  if (on && starter) duck.canvas.focus({ preventScroll: true })
-  if (on) return
+  roll()
+  if (on) return keys()
   if (document.activeElement === duck.canvas) starter?.focus({ preventScroll: true })
-  starter = null
+  if (!fresh) starter = null
 }
-/// What they do together: whoever clicks twice on that wants to do it once.
 const together = id => id === DO.rope || id === DO.snacks || id >= DO.deeds
-for (const b of $$('.chips button')) b.addEventListener('click', e => {
-  const id = +b.dataset.do
-  if (e.detail > 1 && together(id)) return
+for (const b of $$('.chips [data-do]')) b.addEventListener('click', e => {
+  const id = +b.dataset.do, li = cardOf(id)
+  if (together(id) && (e.detail > 1 || twice(li))) return
   starts(b, id, e)
-  if (duck) act(id)
+  if (!duck) return
+  passes(li)
+  if (li || !turn?.begun) takes(li)
+  act(id)
 })
 sound.addEventListener('click', () => {
   if (!duck) return
@@ -319,30 +480,9 @@ const measure = () => {
   sign = { wide: coach.offsetWidth, high, words, lines, top, from: under() ? top : doc.offsetHeight ? below : 0, to: slim() && doc.offsetHeight ? over : 1e5 }
 }
 window.addEventListener('resize', () => { sign = null })
-const beside = s => {
-  // (A rope goes round there, its own one as well.)
-  const u = s.unit, on = duck.here && s.away < 0 && !s.plays && duck.act !== 'rope'
-  // While it is out, fingers find a letter, a snack and a lamp for it only here: then the button is beside its nest, over the
-  // place of the lamp. (A letter that is open keeps away from there: `clear` in acts/away.rs knows the same numbers.)
-  const out = duck.here && duck.act === 'away' && touch.matches
-  // (Where the duck is small, the cross of what they do together is right beside that button: then only the cross is there.)
-  more.hidden = !on && !out || s.both && u < 95
-  if (on) more.style.transform = `translate(${clamp(s.x + 0.62 * u, 8, window.innerWidth - 52)}px, ${Math.max(s.roof + 8, s.y - 2.05 * u - 12)}px)`
-  if (out) {
-    // (The nest and all around it move in from an edge that is too near, and up from the ground: `fit` in away/camp.rs.)
-    const aside = Math.max(1.52 * u - s.x, 0) + Math.min(window.innerWidth - 1.42 * u - s.x, 0), up = s.y + 0.44 * u - ground()
-    const x = s.x + clamp(aside, -1.2 * u, 1.2 * u) + 1.1 * u - 22, y = s.y - clamp(up, 0, 0.6 * u) - 0.72 * u - 48
-    more.style.transform = `translate(${clamp(x, 8, window.innerWidth - 52)}px, ${Math.max(8, y)}px)`
-  }
-  const teach = on && !duck.words && lesson < STEPS.length && !s.asleep && !s.held && apart < 0.5 && !menu.shown && performance.now() > ready && ['idle', 'gesture', 'hello'].includes(duck.act)
-  if (coach.hidden === teach) {
-    coach.hidden = !teach
-    if (teach) coach.textContent = STEPS[lesson]()
-    sign = null
-  }
-  if (!teach) return
-  if (!sign) measure()
-  // Where there is room it hangs beside the cheek it speaks of, on a phone over the report.
+/// Where it hangs when the duck stands there: beside the cheek it speaks of where there is room, on a phone over the report.
+const hang = s => {
+  const u = s.unit
   let x = clamp(s.x - 0.84 * u - sign.wide, 10, window.innerWidth)
   const from = x < sign.words ? Math.max(sign.top, sign.from) : sign.from
   let y = clamp(slim() ? s.y - 1.86 * u - sign.high : s.y - 1.22 * u - 0.5 * sign.high, from, Math.max(from, sign.to))
@@ -352,6 +492,46 @@ const beside = s => {
     if (l.end + sign.wide < button) x = Math.max(x, l.end)
     else y = l.from
   }
+  // (And how far it reaches behind the duck there.)
+  return { x, y, behind: y + sign.high > s.y - 1.8 * u ? x + sign.wide - s.x + 0.84 * u : 0 }
+}
+const beside = s => {
+  // (A rope goes round there, its own one as well.)
+  const u = s.unit, on = duck.here && s.away < 0 && !s.plays && duck.act !== 'rope'
+  // While it is out, fingers find a letter, a snack and a lamp for it only here: then the button is beside its nest, over the
+  // place of the lamp. (A letter that is open keeps away from there: `clear` in acts/away.rs knows the same numbers.)
+  const out = duck.here && duck.act === 'away' && touch.matches
+  // (Where the duck is small, the cross of what they do together is right beside that button: then only the cross is there. And when it has
+  // come nearer, to have its belly painted, its head is where that button was.)
+  more.hidden = !on && !out || s.both && (u < 100 || duck.act === 'belly')
+  if (on) more.style.transform = `translate(${clamp(s.x + 0.62 * u, 8, window.innerWidth - 52)}px, ${Math.max(s.roof + 8, s.y - 2.05 * u - 12)}px)`
+  if (out) {
+    // (The nest and all around it move in from an edge that is too near, and up from the ground: `fit` in away/camp.rs.)
+    const aside = Math.max(1.52 * u - s.x, 0) + Math.min(window.innerWidth - 1.42 * u - s.x, 0), up = s.y + 0.44 * u - ground()
+    const x = s.x + clamp(aside, -1.2 * u, 1.2 * u) + 1.1 * u - 22, y = s.y - clamp(up, 0, 0.6 * u) - 0.72 * u - 48
+    more.style.transform = `translate(${clamp(x, 8, window.innerWidth - 52)}px, ${Math.max(8, y)}px)`
+  }
+  const teach = on && !duck.words && lesson < STEPS.length && !s.asleep && !s.held && apart < 0.5 && !menu.shown && performance.now() > ready && idles()
+  if (coach.hidden === teach) {
+    coach.hidden = !teach
+    // (Each of its two halves stays in one piece.)
+    if (teach) coach.replaceChildren(...STEPS[lesson]().match(/[^，]+，?/g).flatMap(half => [Object.assign(document.createElement('span'), { textContent: half }), document.createElement('wbr')]))
+    sign = null
+  }
+  if (!teach) return
+  if (!sign || Math.abs(sign.unit - u) > 1) {
+    // Where it would hang behind the duck it takes two lines. Beside the biggest duck on a small telephone there is no room for them
+    // either: then it is not there.
+    coach.style.width = ''
+    measure()
+    if (hang(s).behind > 5) {
+      coach.style.width = 'min-content'
+      measure()
+    }
+    coach.style.visibility = hang(s).behind > 14 ? 'hidden' : ''
+    sign.unit = u
+  }
+  const { x, y } = hang(s)
   coach.style.transform = `translate(${x}px, ${y}px)`
 }
 
@@ -365,6 +545,19 @@ const lay = () => {
 }
 lay()
 window.addEventListener('resize', lay)
+/// Turned round, a telephone has another place for it than the one that it has come to (see `wake`). It moves over with all that it is
+/// doing: else what it has come nearer for, or holds, lies over the words and buttons there. (To the left it goes before the page has its
+/// new size, like in `follow`: else the edge of that pushes it, and it stands too far to the left.)
+let upright = under(), across = window.innerWidth
+window.addEventListener('resize', () => {
+  const was = across, by = (under() ? HERE_SLIM : HERE) - (upright ? HERE_SLIM : HERE)
+  upright = under()
+  across = window.innerWidth
+  if (!duck || !by) return
+  if (by < 0) duck.aside(by * was)
+  duck.fit()
+  if (by > 0) duck.aside(by * across)
+})
 document.fonts?.ready.then(lay)
 /// The shell fades under it while it grows from the size of the egg to its own.
 const out = () => {
@@ -382,16 +575,21 @@ const wake = async () => {
   const choose = new URLSearchParams(location.search).has('pick') ? await import('./pick.js').then(m => m.pick(hello, stage), () => null) : null
   card = $('.pick')
   if (card) lay()
-  duck = await gaga(stage, { program: PROGRAM, ground, roof, zoom, x: under() ? HERE_SLIM : HERE, kept })
+  // (What it does may hang over the row of buttons on a telephone, which take presses all the same: between them and the words there
+  // is no room to go up.)
+  duck = await gaga(stage, { program: PROGRAM, ground, roof, zoom, hangs: under, x: under() ? HERE_SLIM : HERE, kept })
   ;[cared] = times(kept)
-  menu = menus(duck, told)
+  menu = menus(duck, chosen)
   window.gaga = duck                            // for the curious, and for tools/og.py
-  duck.on('step', s => { mirror(s); beside(s) })
+  duck.on('step', s => { mirror(s); beside(s); minds() })
   duck.on('menu', at => open(at))
   duck.on('game', play)
   // It was between their fingers, and not the cloth of a game; and no finger that only taps slips by a fifth of a unit.
   duck.on('pull', far => { if (far > 0.2 && duck.act === 'held') learn(0) })
-  duck.on('act', a => { if (a === 'carry') { learn(0); learn(1) } })
+  duck.on('act', a => {
+    if (a === 'carry') { learn(0); learn(1) }
+    if (a === 'bath' || duck.state.roof && !card) duck.fit()
+  })
   duck.on('ask', what => {
     mirror(duck.state)
     if (what === 'save') keep()
@@ -403,6 +601,9 @@ const wake = async () => {
     if (what === 'show' && toast.classList.contains('at')) toast.classList.remove('up')
     if (what === 'quit') {
       keep()
+      // (Told to go twice, it is gone in the middle of it.)
+      left = duck.act
+      takes(null)
       more.hidden = coach.hidden = true
       back.hidden = false
       back.style.transform = `translate(${duck.state.x - back.offsetWidth / 2}px, ${duck.state.y - back.offsetHeight - 14}px)`
@@ -434,6 +635,7 @@ const wake = async () => {
 }
 /// No duck today, for whatever reason: its picture stands in, and everything else on the page still works.
 const fail = () => {
+  takes(null)
   egg.innerHTML = '<img src="img/portrait.webp" alt="GAGA">'
   egg.className = 'egg stand-in'
   if (!egg.isConnected) $('.desk').append(egg)
@@ -473,20 +675,28 @@ max.addEventListener('click', () => full(!doc.classList.contains('full')))
 document.addEventListener('keydown', e => {
   if (e.key !== 'Escape' || e.isComposing || menu?.shown) return
   if (doc.classList.contains('full')) full(false)
-  else duck?.stop()
+  else if (duck) enough()
 }, true)
 
 // ---- the windows ----
 /// Which clips there are, and the sounds that belong to them: tools/clips.py writes this list. Nobody waits for it.
 let clips = null
 const list = () => clips ??= fetch('clips/cues.json').then(r => r.ok ? r.json() : {}).catch(() => ({}))
-/// They begin when they come into view and rest when they leave it.
+/// They begin when they come into view and rest when they leave it. The one of the card whose turn it is rests as well; and all of them do
+/// while a game goes over the page.
+const inSight = new Set()
+const roll = (some = inSight) => {
+  for (const v of some) {
+    if (!inSight.has(v) || playing !== null || v.parentNode === turn?.li) v.pause()
+    else if (!still.matches) v.play().catch(() => {})
+  }
+}
 const watch = new IntersectionObserver(all => {
   for (const { target: v, isIntersecting: on } of all) {
     if (on && !v.src) v.src = `clips/${v.dataset.clip}.mp4`
-    if (on && !still.matches) v.play().catch(() => {})
-    else v.pause()
+    on ? inSight.add(v) : inSight.delete(v)
   }
+  roll(all.map(e => e.target))
 }, { rootMargin: '80px' })
 /// A little earlier each gets its first picture. Where no clip has been made, the duck's portrait stands in.
 const near = new IntersectionObserver(all => {
@@ -514,7 +724,7 @@ const show = async v => {
   for (const [t, sound, pitch, gain, pull] of cues) if (t >= late) duck?.sound(sound, { pitch, gain, pull, delay: t - late })
 }
 for (const li of $$('[data-clip]')) {
-  const { act: scenes = '', do: id, feel } = li.dataset
+  const { act: scenes = '', do: id, feel } = li.dataset, deed = !!li.closest('.deeds')
   // Of several scenes the next one comes with every press.
   const acts = scenes.split('|')
   const b = document.createElement('button')
@@ -525,15 +735,16 @@ for (const li of $$('[data-clip]')) {
   b.addEventListener('click', e => {
     const v = $('video', li)
     if (!duck || root.classList.contains('broken')) return v && show(v)
-    if (e.detail > 1 && li.closest('.deeds')) return
+    if (deed && (e.detail > 1 || ends(li))) return
     const does = acts.shift()
     acts.push(does)
     starts(b, +id, e, does)
-    if (li.parentNode.className === 'day') return next(() => day(+id, +feel, does))
+    takes(deed ? li : null)
+    if (li.parentNode.className === 'day') return next(() => day(+id, +feel, does), true, li)
     // (A meal, or something to do together.)
-    if (id) return next(() => duck.state.away >= 0 ? excuse() : duck.command(+id))
+    if (id) return next(() => duck.state.away >= 0 ? excuse() : asked(+id), true, li)
     // Where the duck is out of sight, the clip shows what a pinch does. (All the others are worth a way back up to it.)
-    if (!v || along.matches || !li.closest('#play')) return next(() => see(does))
+    if (!v || along.matches || !li.closest('#play')) return next(() => see(does), true, li)
     // The stage of a game is in sight wherever they are: that is rolled up first.
     presses++
     if (playing !== null) duck.perform('idle')

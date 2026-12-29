@@ -118,6 +118,12 @@ fn common(a: &Foot, b: &Foot) -> f32 {
 /// sole in front of one that sits, and straight from there to there the way leads through the belly. So it is laid flat
 /// first, slides along the ground, and only then is it tipped up again.
 pub(super) fn tread(a: &Foot, b: &Foot, k: f32) -> Foot {
+    treads(a, b, k, 0.0)
+}
+/// The same, but `under`: so much room (0 to 1) there is below the belly at first, for the duck sits up on something. Then the foot comes in
+/// under that while it sinks, and is there when it gets to the ground. Else it would stand far beside a belly that is still up in the air, and
+/// its leg would have to be as long as that.
+fn treads(a: &Foot, b: &Foot, k: f32, under: f32) -> Foot {
     let same = common(a, b);
     let (down, up) = ((a.pitch - same).abs(), (b.pitch - same).abs());
     let plain = Foot { at: a.at.lerp(b.at, k), pitch: lerp(a.pitch, b.pitch, k), yaw: lerp(a.yaw, b.yaw, k) };
@@ -129,7 +135,7 @@ pub(super) fn tread(a: &Foot, b: &Foot, k: f32) -> Foot {
     let all = down + up + 1.0;
     let (down, up) = (down / all, 1.0 - up / all);
     let (first, last) = (smooth(0.0, 1.3 * down.max(0.01), k), smooth(1.0 - 1.3 * (1.0 - up).max(0.01), 1.0, k));
-    let slid = smooth(0.7 * down, 1.0 - 0.7 * (1.0 - up), k);
+    let slid = lerp(smooth(0.7 * down, 1.0 - 0.7 * (1.0 - up), k), smooth(0.10, 0.75, k), under);
     // The heel comes up faster than the toes go down, or they would dip into the ground.
     let heel = |k: f32| 1.0 - (1.0 - k).powi(3);
     let y = a.at.y * heel(1.0 - first) + b.at.y * heel(last);
@@ -140,7 +146,8 @@ pub(super) fn tread(a: &Foot, b: &Foot, k: f32) -> Foot {
 
 /// From one scene into the next: straight there, but for feet that have to tip over a lot.
 pub fn over(a: &Pose, b: &Pose, k: f32) -> Pose {
-    Pose { foot: [0, 1].map(|i| tread(&a.foot[i], &b.foot[i], k)), ..a.mix(b, k) }
+    let under = smooth(0.08, 0.20, a.hips.y);
+    Pose { foot: [0, 1].map(|i| treads(&a.foot[i], &b.foot[i], k, under)), ..a.mix(b, k) }
 }
 
 /// So thick are its feet, and so far a foot lies flat under its belly (0 to 1).
@@ -303,7 +310,7 @@ pub(super) fn blue(much: f32) -> Face {
 
 /// Flat on its belly like dough, the feet left behind, a cheek on the ground and its face to us. (Its wings are too
 /// short to hide a beak in.)
-fn lie(skin: &Skin, s: f32) -> Pose {
+pub(super) fn lie(skin: &Skin, s: f32) -> Pose {
     let lean = vec3(-1.4, 0.0, 0.0);
     let mut p = Pose {
         at: vec2(-0.40 * s, 0.0),

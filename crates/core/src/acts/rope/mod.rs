@@ -58,11 +58,11 @@ const LARGE: f32 = 0.12;
 const TALL: f32 = 3.90;
 /// Ended by the cross, a round has no board: so long its count stays before it goes, and only then the duck says something.
 const SUMS: f32 = 0.95;
-/// How far the sign leans on the shoulder of the chick that brings it, and of the one that carries it off again (radians); and
-/// behind its back, where it is small enough not to be seen.
+/// How far the sign leans on the shoulder of the chick that brings it (radians); and behind its back, where it is small enough not to be
+/// seen. That small it is as well when it goes behind the duck in a hurry.
 const CARRIED: f32 = -0.95;
-const TAKEN_OFF: f32 = -0.45;
 const HIDDEN: f32 = -0.35;
+const TUCKED: f32 = 0.55;
 /// While the duck stands there the rope goes no further than this: it lies against its ankles, over its toes.
 const ANKLES: f32 = TAU - 0.33;
 /// After a stumble it lies on the ground for so long. Then they take it up again, within so much time.
@@ -153,10 +153,9 @@ pub struct Rope {
     hud: Hud,
     /// The board with the result, as it is held up.
     raised: Raised,
-    /// The sign as 喳喳 has it: how far it leans, how large it is, how high it is held (0 to 1). What stood there when a round was
-    /// ended: it is taken away again. How sleepy 喳喳 has got from waiting, 0 to 1, and since when it is wide awake again.
+    /// The sign as 喳喳 has it: how far it leans, how large it is, how high it is held (0 to 1). How sleepy 喳喳 has got from waiting,
+    /// 0 to 1, and since when it is wide awake again.
     sign: [f32; 3],
-    carries: Option<&'static str>,
     nods: f32,
     woke: f32,
     /// A round has been ended by the cross, and its count is still to be read.
@@ -273,7 +272,6 @@ impl Rope {
             hud: Hud::new(MID, HALF, 0),
             raised: Raised::default(),
             sign: [CARRIED, 1.0, 0.0],
-            carries: None,
             nods: 0.0,
             woke: 9.0,
             sums: false,
@@ -325,6 +323,10 @@ impl Rope {
     /// Something new begins; it is blended over within `blend` seconds.
     fn go(&mut self, scene: Scene, blend: f32) {
         self.shot.line = self.seen();
+        if matches!(self.scene, Scene::End(_)) {
+            // The board was held up there, however high the duck was. From here on it goes up and down with that (see `lifted`).
+            self.raised.at.y -= self.shot.pose.at.y.max(0.0);
+        }
         self.scene = scene;
         self.t = 0.0;
         self.taken = None;
@@ -397,7 +399,7 @@ impl Rope {
         (self.hud.best, self.hud.board) = (self.best, None);
         self.hud.nears(0, self.best, 10);
         self.hud.note.clear();
-        (self.sums, self.carries) = (false, None);
+        self.sums = false;
     }
     /// Is this scene over? What comes then?
     fn flow(&mut self, c: &mut Ctx) -> Option<Flow> {
@@ -431,7 +433,6 @@ impl Rope {
     fn finish(&mut self, c: &mut Ctx) {
         self.lend(c, false);
         self.sums = !matches!(self.scene, Scene::End(_)) && self.rules.n > 0 && self.people.air.is_none();
-        self.carries = self.hud.hint.filter(|_| self.hud.signs() > 0.5);
         // The board sinks behind the duck again. If there was none yet, the count stays for a moment, with the best beside it.
         self.hud.board = None;
         self.hud.note.clear();
@@ -570,6 +571,8 @@ impl Rope {
                     self.streak = 0;
                     self.body.shock = 0.5;
                     self.hud.trip();
+                    // The sign comes up where 喳喳 may just have called something out.
+                    self.stage.hush();
                     const HEARD: &[Note] = &[
                         (0.00, Sound::Trip, 1.1, 0.6, 0.0),
                         (0.06, Sound::DuangBelly, 1.15, 0.6, 0.0),
@@ -860,19 +863,14 @@ impl Rope {
         read(c, t, HEARD);
     }
     /// 喳喳 has a wing free: with that one it holds up the sign that tells what to do. It comes out with it on its shoulder, and
-    /// puts it up. Later it takes it out from behind its back, and puts it away there again. And if it is still up when all is over,
-    /// it carries it off.
+    /// puts it up. Later it takes it out from behind its back, and puts it away there again; also before it takes its bow, for then
+    /// nobody has to do anything any more.
     fn holds_the_sign(&mut self, dt: f32, kids: &mut [Chick; 2]) {
         let (t, there) = (self.t, self.hud.signs());
         let to = match self.scene {
             Scene::Enter => {
                 let up = smooth(0.66, 0.84, t);
                 [CARRIED * (1.0 - up) + 0.20 * ring(t - 0.80, 2.4, 7.0), 1.0, up]
-            }
-            Scene::Leave if self.carries.is_some() => {
-                // It goes ahead of the chick. So behind the duck it is held upright, and close: else it would come out on the other side.
-                let (up, tuck) = (smooth(0.80, 0.62, t), smooth(1.04, 1.24, t));
-                [TAKEN_OFF * (1.0 - up) * (1.0 - tuck), 1.0 - 0.45 * tuck, up]
             }
             _ => [HIDDEN * (1.0 - back_out(there)) - 0.30 * self.nods, 0.45 + 0.55 * smooth(0.0, 0.7, there), smooth(0.0, 0.6, there) * (1.0 - 0.30 * self.nods)],
         };
@@ -1010,6 +1008,8 @@ impl Rope {
         if k <= 0.0 {
             return;
         }
+        // (As it would stand there if nothing had happened: that is where it comes back to.)
+        let ready = *c.pose;
         let p = &mut *c.pose;
         duck::startled(p, k * smooth(0.6, 0.3, t));
         p.pitch = -0.36 * ring(t, 1.1, 1.6) * k - 0.10 * k;
@@ -1019,8 +1019,10 @@ impl Rope {
             p.wing[i].raise = lerp(p.wing[i].raise, 1.35 + 0.55 * a.sin(), k);
             p.wing[i].swing = 0.7 * a.cos() * k;
         }
-        p.foot[0].at += Vec3::new(0.05, 0.12 * arc((t - 0.10) / 0.22), 0.16 * smooth(0.10, 0.30, t)) * k;
-        p.foot[1].at.y += 0.09 * arc((t - 0.36) / 0.20) * k;
+        // (Under its belly, not out in front of that: the rope that has caught it lies there.)
+        p.foot[0].at += Rig::just(Vec3::new(0.05, 0.12 * arc((t - 0.10) / 0.22), 0.16 * smooth(0.10, 0.30, t))) * k;
+        p.foot[1].at += Rig::just(Vec3::Y * 0.09 * arc((t - 0.36) / 0.20)) * k;
+        *p = p.mix(&ready, smooth(0.58, 0.92, t));
     }
     fn turners(&mut self, c: &mut Ctx, a: f32, on: bool, kids: &mut [Chick; 2]) {
         self.cheer -= c.dt;
@@ -1072,7 +1074,8 @@ impl Rope {
         let Some((who, was)) = self.quack else { return };
         let t = was + c.dt;
         self.quack = (t < 0.7).then_some((who, t));
-        if was < 0.0 && t >= 0.0 {
+        // (Over 喳喳 there may be a sign that tells something else.)
+        if was < 0.0 && t >= 0.0 && (who == 0 || self.hud.signs() <= 0.0) {
             self.stage.quack(side(who));
         }
         let k = smooth(0.0, 0.06, t) * smooth(0.65, 0.40, t);
@@ -1311,16 +1314,17 @@ impl Rope {
             _ => false,
         }
     }
-    /// And then there is the one spot on which a hand still rests that has just pressed: people press once more before they have seen
-    /// that it is over, or twice where once would do.
+    /// And then there is the one spot on which a hand still rests that has just pressed, wherever that is. It may be on the sign or on the
+    /// board, and those are gone as soon as the rope goes round: the next press there is a jump as well. And people press once more before
+    /// they have seen that it is over, or twice where once would do.
     fn rests(&self) -> Option<Vec2> {
         let p = &self.people;
         let on = match self.scene {
-            Scene::Play | Scene::End(_) => p.there() && !p.with_keys(),
+            Scene::Enter | Scene::Play | Scene::End(_) => p.there() && !p.with_keys(),
             Scene::Leave => self.t < 1.0,
             _ => false,
         };
-        p.rests.filter(|_| on && !self.keeps()).map(|r| r.0)
+        p.rests.filter(|_| on).map(|r| r.0)
     }
 }
 
@@ -1381,6 +1385,8 @@ impl Act for Rope {
     fn pack(&mut self, dt: f32) -> bool {
         const LONG: f32 = 0.30;
         const HAS_IT: f32 = 0.16;
+        // So much of that time its end needs to get into the wing.
+        const PICKS: f32 = 0.45;
         if !self.game {
             return self.put_away(dt);
         }
@@ -1389,11 +1395,14 @@ impl Act for Rope {
                 return false;
             }
             self.go(Scene::Gone, 0.0);
+            let (hand, line) = (self.shot.kids[0].tip(0), &mut self.shot.line);
+            if self.way == Way::Loose && !self.held[0] && hand.distance(line[rope::N - 1]) < hand.distance(line[0]) {
+                // It takes it by the end that is nearer.
+                line.reverse();
+            }
             self.gone = Some(self.shot);
-            (self.hud.board, self.hud.hint, self.blur, self.taken) = (None, None, 0.0, None);
-            (self.hud.keys, self.hud.closed, self.carries, self.sums) = (None, true, None, false);
-            self.hud.note.clear();
-            self.hud.count(0);
+            (self.blur, self.taken, self.sums) = (0.0, None, false);
+            self.hud.packs();
         }
         self.comes_off(dt);
         let Some(from) = &self.gone else { return false };
@@ -1407,11 +1416,16 @@ impl Act for Rope {
             let was = from.kids[who];
             *k = was.mix(&chicks::hurries(who, was.at.x, u, self.t), smooth(0.0, 0.3, u));
         }
+        // It goes ahead of the chick that has it. So behind the duck it is upright, and close: it would come out on the other side else.
+        for (is, to) in self.sign.iter_mut().zip([0.0, TUCKED]) {
+            glide(is, to, 0.06, dt);
+        }
         if self.way != Way::None && self.slips.is_none() {
             // (From where it was, or from the ground, if it had to come off the duck first. All of it is in the wing of 叽叽 before
             // that runs round the duck: it would be drawn across its belly else.)
             let (line, since) = self.taken.map_or((from.line, 0.0), |q| (q.from, q.since));
             let u = ((self.t - since) / (HAS_IT - since)).min(1.0);
+            let u = stage::PICKS * (u / PICKS).min(1.0) + (1.0 - stage::PICKS) * part(PICKS, 1.0, u);
             (self.way, self.look.long) = (Way::Reeled(u), rope::long(&line));
             self.shot.line = stage::reeled(self.shot.kids[0].tip(0), &line, u);
         }
@@ -1425,9 +1439,9 @@ impl Act for Rope {
     }
     fn room(&self) -> Room {
         match self.scene {
-            // Up it goes; and the board is held up there, until it has sunk again.
+            // Up it goes; and the board is held up there, until it has sunk again, and until the hand has gone that has pressed up there.
             Scene::End(_) => Room { up: TALL, ..ROOM },
-            _ if self.staged() && self.hud.boards() => Room { up: TALL, ..ROOM },
+            _ if self.staged() && (self.hud.boards() || self.rests().is_some_and(|at| at.y > ROOM.up - self.people.palm)) => Room { up: TALL, ..ROOM },
             _ if self.staged() => ROOM,
             _ => Room { up: 2.95, ..Room::default() },
         }
@@ -1516,8 +1530,9 @@ impl Act for Rope {
             for (mid, half) in self.hud.spots(u, self.peak.get()).into_iter().flatten() {
                 catches(c, Hud::spot(cam, mid), half * u, |_| 1.0);
             }
-        } else if let Some(at) = self.rests() {
-            catches(c, Hud::spot(cam, at), Vec2::splat(people::HAND * u), round);
+        }
+        if let Some(at) = self.rests() {
+            catches(c, Hud::spot(cam, at), Vec2::splat(self.people.palm * u), round);
         }
     }
     fn ground(&self, c: &mut Canvas, body: &Canvas, cam: &Cam) {

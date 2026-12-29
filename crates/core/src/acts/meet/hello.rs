@@ -557,7 +557,7 @@ impl Act for Hello {
     }
     fn props(&self, rig: &mut Rig, cam: &Cam) {
         if let Some(f) = &self.feast {
-            f.draw(rig, cam);
+            f.draw(rig, &cam.worn());
         }
     }
     /// Pinched in the middle of a jump, it needs the sky over it until it has come down; and the flower shuts.

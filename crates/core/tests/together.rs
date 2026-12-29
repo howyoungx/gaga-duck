@@ -259,6 +259,18 @@ fn it_practises_when_nobody_looks() {
     }
 }
 
+/// Takes hold of it where nothing that it holds is before its belly; gives where that is.
+fn pinches(l: &mut Life) -> Option<Vec2> {
+    l.p.frame();
+    [0.8, 0.5, 1.1, 1.5].map(|y| l.p.spot - Vec2::Y * y * l.p.unit()).into_iter().find(|at| {
+        l.p.pointer(Pointer::Down(*at));
+        l.step(1.0 / 60.0);
+        l.p.pinched() || {
+            l.p.pointer(Pointer::Up(*at));
+            false
+        }
+    })
+}
 /// Pinched in the middle of it, it goes on; lifted off the desktop, that is the end of it, and its things are gone at once.
 #[test]
 fn it_goes_on_when_it_is_pinched_and_not_when_it_is_lifted() {
@@ -272,16 +284,7 @@ fn it_goes_on_when_it_is_pinched_and_not_when_it_is_lifted() {
             if l.p.together().is_none() {
                 continue;
             }
-            // (Where nothing it holds is before its belly.)
-            l.p.frame();
-            let Some(at) = [0.8, 0.5, 1.1, 1.5].map(|y| l.p.spot - Vec2::Y * y * l.p.unit()).into_iter().find(|at| {
-                l.p.pointer(Pointer::Down(*at));
-                l.step(1.0 / 60.0);
-                l.p.pinched() || {
-                    l.p.pointer(Pointer::Up(*at));
-                    false
-                }
-            }) else { panic!("{} after {after} s: nothing of it can be pinched", d.name) };
+            let Some(at) = pinches(&mut l) else { panic!("{} after {after} s: nothing of it can be pinched", d.name) };
             l.go(0.5);
             l.p.pointer(Pointer::Up(at));
             l.go(1.0);
@@ -327,7 +330,13 @@ fn something_of_it_is_left_for_a_while() {
         // (Quiet company is for people who work, maybe with others looking at their screen.)
         for else_ in [id::ROPE, id::QUIET] {
             l.p.command(else_);
-            bare(&mut l);
+            if d.name == "belly" {
+                // (That is painted on its skin, and in nobody's way.)
+                l.go(2.0);
+                assert_eq!(l.p.wears(), Some(k), "{}: {:?}", d.name, l.p.doing());
+            } else {
+                bare(&mut l);
+            }
             l.p.command(id::ENOUGH);
             l.p.play(by_name("idle", "").unwrap(), 0.0);
             until(&mut l, 1.0, |l| l.p.wears() == Some(k));
@@ -550,6 +559,31 @@ fn anything_may_cut_in() {
     assert!(tried >= 100, "only {tried} times there was something to cut into");
 }
 
+/// What it is just saying belongs to what it is doing. Asked for something else, it does not leave the old words hanging over that.
+#[test]
+fn its_words_go_with_what_it_did() {
+    let (all, mut tried) = (wishes(), 0);
+    for (k, &it) in all.iter().enumerate() {
+        for what in [id::EAT, id::ROPE, id::CATCH, all[(k + 1) % all.len()]] {
+            let mut l = afternoon();
+            l.p.command(it);
+            for _ in 0..1200 {
+                if does(&l, it) && l.p.words().is_some() {
+                    break;
+                }
+                l.step(1.0 / 60.0);
+            }
+            l.go(0.4);
+            let Some(old) = l.p.words().map(str::to_string) else { continue };
+            tried += 1;
+            l.p.command(what);
+            l.go(0.6);
+            assert_ne!(l.p.words(), Some(old.as_str()), "{}, then {what}", named(it));
+        }
+    }
+    assert!(tried >= 3 * all.len(), "only {tried} times it was saying something");
+}
+
 #[test]
 fn its_cross_ends_it() {
     for (k, d) in DEEDS.iter().enumerate() {
@@ -578,6 +612,78 @@ fn its_cross_ends_it() {
             }
         }
     }
+}
+
+/// Whoever has the pointer somewhere on it sees the way out: also where that is on its other side, as on the edge of a screen, and while
+/// it is larger than usual.
+#[test]
+fn its_cross_shows_wherever_on_it_the_pointer_is() {
+    const WIDE: f32 = 1280.0;
+    let mut bad = Vec::new();
+    for (k, d) in DEEDS.iter().enumerate() {
+        for (place, x) in [("in the middle", 640.0), ("on the left edge", 130.0), ("on the right edge", WIDE - 130.0)] {
+            for at in [Vec2::new(-0.7, 1.9), Vec2::new(0.7, 1.9), Vec2::new(-0.5, 0.6), Vec2::new(0.5, 0.6)] {
+                let mut l = afternoon();
+                (l.p.areas, l.p.spot) = (vec![Area { x: 0.0, y: 0.0, w: WIDE, h: 740.0, scale: 1.0 }], Vec2::new(x, 740.0));
+                l.p.come_home();
+                l.p.home = l.p.spot;
+                l.p.play(by_name("do", d.name).unwrap(), 0.3);
+                l.go(5.0);
+                let hand = l.p.spot + Vec2::new(at.x, -at.y) * l.p.unit();
+                l.p.pointer(Pointer::Move(hand));
+                l.go(0.6);
+                let Some(cross) = l.p.cross().filter(|_| l.p.together() == Some(k)) else { continue };
+                let f = l.p.frame();
+                let near = |i: usize| (Vec2::new((f.x + (i % f.body.w) as i32) as f32, (f.y + (i / f.body.w) as i32) as f32) - cross).length() < 11.0;
+                let dots = f.body.px.iter().enumerate().filter(|(i, p)| near(*i) && p[3] > 200).count();
+                if dots < 300 {
+                    bad.push(format!("{} {place}, the pointer at {at}: {dots} of about 380", d.name));
+                }
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{} {bad:#?}", bad.len());
+}
+
+/// It goes like all the rest when it has been pressed, or when they want something else: smaller and smaller, and not from one picture
+/// to the next.
+#[test]
+fn its_cross_does_not_vanish() {
+    let mut bad = Vec::new();
+    for (k, d) in DEEDS.iter().enumerate() {
+        for menu in [false, true] {
+            let mut l = afternoon();
+            l.p.play(by_name("do", d.name).unwrap(), 0.3);
+            l.go(3.0);
+            let cross = l.p.cross().unwrap_or_else(|| panic!("{}: no cross", d.name));
+            l.p.pointer(Pointer::Move(cross));
+            l.go(0.5);
+            // How much of it is there: beside what it does nothing else is so far out.
+            let there = |l: &mut Life| {
+                let f = l.p.frame();
+                let near = |i: usize| (Vec2::new((f.x + (i % f.body.w) as i32) as f32, (f.y + (i / f.body.w) as i32) as f32) - cross).length() < 14.0;
+                f.body.px.iter().enumerate().filter(|(i, _)| near(*i)).map(|(_, p)| p[3] as f32 / 255.0).sum::<f32>()
+            };
+            let whole = there(&mut l);
+            if menu {
+                l.p.command(id::ROPE);
+            } else {
+                l.p.pointer(Pointer::Down(cross));
+                l.p.pointer(Pointer::Up(cross));
+            }
+            let mut all = vec![whole];
+            for _ in 0..24 {
+                l.step(1.0 / 60.0);
+                all.push(there(&mut l));
+            }
+            let jump = all.windows(2).map(|w| w[0] - w[1]).fold(0.0, f32::max);
+            println!("{} {menu} {k}: {whole:.0}, at most {jump:.0} at once: {all:.0?}", d.name);
+            if whole < 200.0 || jump > 0.4 * whole {
+                bad.push(format!("{}, {}: {jump:.0} of {whole:.0} at once: {all:.0?}", d.name, if menu { "something else" } else { "pressed" }));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{} {bad:#?}", bad.len());
 }
 
 /// It lives as high up on the screen as it can stand, or is large on a small one: all of the cross is on the screen, whatever stands
@@ -610,6 +716,103 @@ fn its_cross_is_on_the_screen_however_high_it_stands() {
         }
     }
     assert!(bad.is_empty(), "{} {bad:#?}", bad.len());
+}
+
+/// It lives right above the taskbar, as most of them do, and whatever they do together, nothing of it lies on that (`Deed::low`): people
+/// press its buttons all day long. Nor does it go up further for that than it has to. Beside people who work it lies there for an hour.
+#[test]
+fn nothing_of_it_lies_on_the_taskbar() {
+    const SCREEN: Area = Area { x: 0.0, y: 0.0, w: 1920.0, h: 1040.0, scale: 1.0 };
+    let ways: Vec<(usize, String)> = DEEDS
+        .iter()
+        .enumerate()
+        .flat_map(|(k, d)| {
+            let more = if d.name == "hide" { &["icon"][..] } else { &[] };
+            let mut all: Vec<_> = d.ends.iter().chain(d.rare).chain(more).map(|e| (k, format!("{},{e}", d.name))).collect();
+            all.extend(d.along.map(|_| (k, format!("{}/along", d.name))));
+            all
+        })
+        .collect();
+    let (next, out) = (std::sync::atomic::AtomicUsize::new(0), std::sync::Mutex::new(Vec::new()));
+    std::thread::scope(|s| {
+        for _ in 0..std::thread::available_parallelism().map_or(4, |n| n.get()).min(16) {
+            s.spawn(|| {
+                while let Some((k, what)) = ways.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+                    let mut l = afternoon();
+                    (l.p.areas, l.p.spot) = (vec![SCREEN], Vec2::new(1190.0, 1040.0));
+                    l.p.come_home();
+                    l.p.home = l.p.spot;
+                    let (stands, along) = (l.p.spot.y, what.ends_with("along"));
+                    if along {
+                        l.p.world.quiet = 60.0;
+                    }
+                    l.p.play(by_name("do", what).unwrap(), 0.3);
+                    // (Something that jumps out of nowhere may be there for a moment before it has got up.)
+                    let (mut over, mut low, mut n) = (0, 0.0f32, 0);
+                    while n < if along { 300 } else { 1200 } && (n < 20 || l.p.doing() != "idle" && l.p.doing() != "walk") {
+                        l.step(0.05);
+                        n += 1;
+                        if n % 2 == 0 {
+                            let (u, spot) = (l.p.unit(), l.p.spot.y);
+                            let f = l.p.frame();
+                            let rows = f.body.px.chunks_exact(f.body.w);
+                            let last = rows.enumerate().rev().find(|(_, r)| r.iter().filter(|p| p[3] > 100).count() > 3).map_or(0, |(y, _)| f.y + y as i32 + 1);
+                            over += u32::from(last as f32 > SCREEN.h + 0.04 * u);
+                            low = low.max((last as f32 - spot) / u);
+                        }
+                    }
+                    out.lock().unwrap().push((*k, what.clone(), over, low, (stands - l.p.spot.y) / l.p.unit()));
+                }
+            });
+        }
+    });
+    let out = out.into_inner().unwrap();
+    let mut bad: Vec<String> = out.iter().filter(|o| o.2 > 3).map(|o| format!("{} lies on the taskbar in {} pictures: it reaches {:.2} below its feet", o.1, o.2, o.3)).collect();
+    for (k, d) in DEEDS.iter().enumerate() {
+        let low = out.iter().filter(|o| o.0 == k).map(|o| o.3).fold(0.0, f32::max);
+        if !(d.low - 0.12..d.low + 0.05).contains(&low) {
+            bad.push(format!("{} reaches {low:.2} below its feet, and says {:.2}", d.name, d.low));
+        }
+    }
+    assert!(bad.is_empty(), "{bad:#?}");
+}
+
+/// Lifted out of the middle of it, it leaves behind all that it had there: that stays where it was, and does not hang from its feet on
+/// the way up.
+#[test]
+fn what_it_had_stays_on_the_ground() {
+    for name in ["gym", "read", "work", "bath"] {
+        let mut l = afternoon();
+        l.p.play(by_name("do", name).unwrap(), 0.3);
+        l.go(6.0);
+        // The lowest line of the desktop on which there is anything of it, and its feet.
+        let low = |l: &mut Life| {
+            let feet = l.p.feet().map(|f| f.y).into_iter().fold(0.0, f32::max);
+            let f = l.p.frame();
+            let rows = f.body.px.chunks_exact(f.body.w);
+            let last = rows.enumerate().rev().find(|(_, r)| r.iter().filter(|p| p[3] > 100).count() > 3).map_or(0, |(y, _)| f.y + y as i32 + 1);
+            (last as f32, feet)
+        };
+        let (u, ground) = (l.p.unit(), low(&mut l).0);
+        let mut at = pinches(&mut l).unwrap();
+        let mut seen = 0;
+        for i in 0..40 {
+            at += Vec2::new(0.02, -0.12) * u;
+            l.p.pointer(Pointer::Move(at));
+            l.step(1.0 / 60.0);
+            let (last, feet) = low(&mut l);
+            // (Further away than two units it would go along, see `Pet::left`.)
+            if l.p.doing() == "carry" && (0.6..1.8).contains(&((ground - feet) / u)) && last > feet + 0.3 * u {
+                seen += 1;
+                assert!((last - ground).abs() < 0.35 * u, "{name}: {i} pictures after the press its feet are {:.2} above the ground, and what it had {:.2}", (ground - feet) / u, (ground - last) / u);
+            }
+        }
+        l.p.pointer(Pointer::Up(at));
+        assert!(seen > 2, "{name}: what it had was seen in {seen} pictures only when it was up in the air");
+        l.go(1.0);
+        let (last, feet) = low(&mut l);
+        assert!(last < feet + 0.3 * u, "{name}: a second later something is still there");
+    }
 }
 
 /// Whoever pokes it on and on sees how it ends, too: it does not stand still for every poke for ever.

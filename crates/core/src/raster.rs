@@ -184,6 +184,8 @@ pub struct Raster {
     /// touch gets the second look, so the first one passes them by. Their triangles must be gentle; the colour of a corner
     /// is final (red, green, blue, 0 to 255, and 255), and each has only that of its first one.
     pub line: Option<u8>,
+    /// One bit for each material that the picture below shows already: it hides what is behind it, and is not coloured itself.
+    pub holes: [u64; 4],
     /// The pixels of a band: nearness, triangle, material.
     depth: Vec<i32>,
     ids: Vec<i32>,
@@ -766,7 +768,7 @@ impl Raster {
             let mut done = [false; N];
             let mut m = Mix { sum: f32x4::ZERO, at: (y * self.w + x) as u32, bare: N as u32 };
             for i in 0..N {
-                if done[i] || ids[i] == 0 {
+                if done[i] || ids[i] == 0 || self.bares(ids[i]) {
                     continue;
                 }
                 let (mut n, mut sx, mut sy) = (0, 0, 0);
@@ -815,7 +817,7 @@ impl Raster {
                 for (i, id) in ids.into_iter().enumerate() {
                     if id < 0 {
                         line[x + i] = bytes(self.blend(id, (x + i) as f32, y as f32));
-                    } else if id > 0 {
+                    } else if id > 0 && !self.bares(id) {
                         self.wishes.push(Wish { id, x: (x + i) as f32, y: y as f32, to: (y * self.w + x + i) as u32 });
                     }
                 }
@@ -857,6 +859,13 @@ impl Raster {
             }
         }
         self.wishes.clear();
+    }
+
+    /// Is it one through which the picture below is seen?
+    #[inline(always)]
+    fn bares(&self, id: i32) -> bool {
+        let m = ((id >> MAT & 0xFF) - 1) as usize;
+        self.holes[m / 64] >> (m % 64) & 1 == 1
     }
 
     /// The colour of a gentle triangle at a place.

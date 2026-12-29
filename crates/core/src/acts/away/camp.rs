@@ -55,9 +55,10 @@ const DRY: f32 = 60.0;
 const LONG_AGO: f32 = -99.0;
 
 pub struct Camp {
-    /// From the duck's spot to the middle of the camp (duck units, y up): all of it has to be on the screen.
+    /// From its place to the middle of the camp (duck units, y up): all of it has to be on the screen.
     pub shift: Vec2,
-    /// How far its place is to the right of that spot: it walks about while it leaves and comes back.
+    /// How far that place is to the right of the duck's spot: it walks about while it leaves and comes back. (Else they are the
+    /// same.) Everything here is measured from there, and drawn with a camera that stands there: see `Cam::before`.
     home: f32,
     /// Duck units for 1/96 inch: letters that can be read take more room on a small camp.
     pub inch: f32,
@@ -70,14 +71,16 @@ pub struct Camp {
     pub letter: Vec3,
     /// Since when it wobbles, because somebody touched it.
     hit: [f32; 8],
-    /// Which of the lines on the sign it is, and since when.
+    /// Which of the lines on the sign it is, and since when; and what was written there before.
     state: usize,
     since: f32,
+    was: usize,
     /// How near the duck is (0 to 1), and how dark it is outside.
     near: f32,
     pub dark: f32,
-    /// Mail that nobody has read yet (bits as in `Trip::marks`).
+    /// Mail that nobody has read yet (bits as in `Trip::marks`); how much of the wax on the sign is there that tells of it.
     unread: u8,
+    wax: f32,
     /// Somebody holds up this card to read it: it does not stick in the straw meanwhile.
     pub up: Option<Thing>,
     /// How far the letter is open; how bright the lamp burns; when its flame leapt last.
@@ -128,9 +131,11 @@ impl Camp {
             hit: [LONG_AGO; 8],
             state: 0,
             since: LONG_AGO,
+            was: 0,
             near: 0.0,
             dark: 0.0,
             unread: 0,
+            wax: 0.0,
             up: None,
             open: 0.0,
             on: 0.0,
@@ -161,7 +166,7 @@ impl Camp {
         self.fresh |= first && trip.is_none_or(|t| now - t.from < 3.0);
         self.t += c.dt.max(1e-4);
         self.home = home;
-        self.shift = Self::fit(c.spot + (*c.walk + Vec2::X * home) * c.unit, c.area, c.unit) + Vec2::X * home;
+        self.shift = Self::fit(c.spot + (*c.walk + Vec2::X * home) * c.unit, c.area, c.unit);
         // A large duck has small letters for its size. On a screen so narrow that all of it had to become smaller to fit, nobody
         // could read them; and it is no larger there than one of middle size: so its letters are no smaller, either.
         let least = if c.area.w < NARROW * c.unit { 1.0 / UNITS[1] } else { 0.0 };
@@ -180,7 +185,7 @@ impl Camp {
                 (gone >= trip.total / 3.0) as usize
             };
             if state != self.state {
-                (self.state, self.since) = (state, if first { LONG_AGO } else { self.t });
+                (self.was, self.state, self.since) = (self.state, state, if first { LONG_AGO } else { self.t });
             }
             // Mail comes when it is a third and half of the way; but not all at once, right after it has left, only
             // because people were so quick to write and to light the lamp.
@@ -198,6 +203,7 @@ impl Camp {
             self.food.kind = c.memory.trips as usize % food::NAMES.len();
             self.eaten = if trip.marks & pond::BITTEN != 0 { Self::bite(c.memory.trips) } else { 0.0 };
         }
+        glide(&mut self.wax, (self.unread != 0) as u8 as f32, 0.04, c.dt);
         // The nearer it is, the brighter the lamp.
         let burns = self.age(Lamp) > 0.6;
         glide(&mut self.on, if burns { lerp(0.45, 1.0, self.near) } else { 0.0 }, 0.18, c.dt);
@@ -243,7 +249,7 @@ impl Camp {
     pub fn clear(&mut self, x: f32, reach: f32) {
         let board = BOARD.x * self.board();
         for (t, mid, half) in [(Sign, -1.44 + board, board), (Letter, -0.42, 0.30), (Plate, 0.50, 0.35), (Lamp, 1.10, 0.20)] {
-            if (self.shift.x + mid - x).abs() < half + reach {
+            if (self.home + self.shift.x + mid - x).abs() < half + reach {
                 self.packs[t as usize].get_or_insert(self.t);
             }
         }
@@ -279,7 +285,7 @@ impl Camp {
         Room { left: aside - self.shift.x, right: aside + self.shift.x, up: up + self.shift.y, down: 0.0 }
     }
 
-    /// A place on the ground (right, towards us), on the stage.
+    /// A place on the ground (right, towards us), seen from its place.
     pub fn ground(&self, at: Vec2) -> Vec3 {
         self.shift.extend(0.0) + Quat::from_rotation_x(LEAN) * Vec3::new(at.x, 0.0, at.y)
     }
@@ -305,7 +311,7 @@ impl Camp {
         back_out(self.age(t) / 0.5) * (1.0 - gone)
     }
 
-    /// From a thing's own axes to the stage; None: it is not there.
+    /// From a thing's own axes to those of its place; None: it is not there.
     pub fn place(&self, t: Thing) -> Option<Affine3A> {
         let (age, grow) = (self.age(t), self.grown(t));
         if grow <= 0.001 {
@@ -320,7 +326,7 @@ impl Camp {
             Nest => on(0.04, -0.12) * size * Affine3A::from_scale(Vec3::new(1.0 + 0.16 * self.full, 1.0, 1.0 + 0.16 * self.full)),
             Letter => {
                 let k = if self.fresh { smooth(0.08, 0.50, self.t) } else { 1.0 };
-                let at = (self.letter + Vec3::X * self.home).lerp(self.ground(Vec2::new(-0.42, 0.62)), k) + Vec3::Y * 0.10 * bump(k);
+                let at = self.letter.lerp(self.ground(Vec2::new(-0.42, 0.62)), k) + Vec3::Y * 0.10 * bump(k);
                 Affine3A::from_rotation_translation(Quat::from_rotation_x(LEAN * k) * Quat::from_rotation_y(0.05 * ring), at) * size
             }
             Plate => on(0.50, 0.66) * Affine3A::from_rotation_z(0.10 * ring) * size,
@@ -370,7 +376,7 @@ impl Camp {
     }
 
     pub fn props(&self, rig: &mut Rig, cam: &Cam) {
-        let by = &self.shine();
+        let (cam, by) = (&cam.before(self.home), &self.shine());
         for t in THINGS {
             let Some(p) = &self.place(t).filter(|_| self.up != Some(t)) else { continue };
             match t {
@@ -379,8 +385,9 @@ impl Camp {
                 Lamp => bundle::lamp(rig, p, self.flame().min(1.0), cam),
                 Sign => {
                     bundle::sign_by(rig, p, cam, by);
-                    if self.unread != 0 {
-                        bundle::seal(rig, &(*p * Affine3A::from_translation(BOARD_MID + Vec3::new(BOARD.x - 0.035, BOARD.y - 0.020, 0.042))), cam, by);
+                    if self.wax > 0.02 {
+                        let at = BOARD_MID + Vec3::new(BOARD.x - 0.035, BOARD.y - 0.020, 0.042);
+                        bundle::seal(rig, &(*p * Affine3A::from_scale_rotation_translation(Vec3::splat(self.wax), Quat::IDENTITY, at)), cam, by);
                     }
                 }
                 Plate => {
@@ -398,17 +405,20 @@ impl Camp {
     }
 
     /// The words on the sign: two short lines.
-    fn words(&self) -> [&'static str; 2] {
+    fn words(state: usize) -> [&'static str; 2] {
         let all = lines(Say::Sign);
-        let w = all[self.state % all.len()].0.trim_end_matches(['。', '，']);
+        let w = all[state % all.len()].0.trim_end_matches(['。', '，']);
         let (a, b) = w.split_once(['，', '。']).unwrap_or((w, ""));
         [a, b]
     }
     pub fn front(&self, c: &mut Canvas, cam: &Cam) {
-        let Some(p) = self.place(Sign) else { return };
-        // Not while it turns around, grows or shrinks.
-        let a = smooth(0.4, 0.6, self.age(Sign)) * smooth(0.75, 0.95, self.t - self.since) * smooth(0.95, 1.0, self.grown(Sign));
-        let [one, two] = self.words();
+        let (Some(p), cam) = (self.place(Sign), &cam.before(self.home)) else { return };
+        // Not while it turns around, grows or shrinks. (As it begins to turn, the old ones fade.)
+        const FADES: f32 = 0.10;
+        let since = self.t - self.since;
+        let (state, there) = if since < FADES { (self.was, smooth(FADES, 0.0, since)) } else { (self.state, smooth(0.75, 0.95, since)) };
+        let a = smooth(0.4, 0.6, self.age(Sign)) * there * smooth(0.95, 1.0, self.grown(Sign));
+        let [one, two] = Self::words(state);
         let mid = cam.at(p.transform_point3(BOARD_MID + Vec3::Z * 0.03));
         let scale = self.inch * cam.unit;
         let wide = 2.0 * BOARD.x * self.board() * cam.unit - 12.0 * scale;
@@ -492,6 +502,7 @@ impl Camp {
         if !self.begun() {
             return;
         }
+        let cam = &cam.before(self.home);
         let k = |t: Thing| self.grown(t).clamp(0.0, 1.0);
         self.shadow(c, cam, Vec2::new(0.04, -0.02), Vec2::new(0.86, 0.66), 0.34 * k(Nest));
         self.shadow(c, cam, Vec2::new(-1.40 + BOARD.x * self.board(), -0.26), Vec2::new(0.30, 0.20), 0.30 * k(Sign));

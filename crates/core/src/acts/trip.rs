@@ -99,7 +99,7 @@ struct Reeds {
 impl Reeds {
     fn draw(&self, rig: &mut Rig, x: f32, cam: &Cam) {
         if self.up > 0.01 {
-            bundle::stand(rig, vec3(x, 0.0, 0.0), self.up, self.sway, self.open, cam);
+            bundle::stand(rig, Vec3::ZERO, self.up, self.sway, self.open, &cam.before(x));
         }
     }
 }
@@ -645,8 +645,8 @@ impl Act for Leave {
         self.stalks(rig, cam);
         self.camp.props(rig, cam);
         if self.letter > 0.01 && !self.camp.begun() {
-            let place = Affine3A::from_scale_rotation_translation(Vec3::splat(self.letter), Quat::IDENTITY, vec3(self.scene.home, 0.0, 0.0) + self.camp.letter);
-            bundle::letter(rig, &place, self.open, cam);
+            let place = Affine3A::from_scale_rotation_translation(Vec3::splat(self.letter), Quat::IDENTITY, self.camp.letter);
+            bundle::letter(rig, &place, self.open, &cam.before(self.scene.home));
         }
         if self.gone() {
             return;
@@ -699,6 +699,8 @@ pub struct Back {
     went: f32,
     hop: Vec2,
     reeds: Reeds,
+    /// How far they leaned when this leg began: they swing on from there.
+    leaned: f32,
     /// Cut short, it was so far behind them: they still come as far before it (see `nears`).
     deep: f32,
     seen: bool,
@@ -725,6 +727,7 @@ impl Back {
             went: 0.0,
             hop: Vec2::ZERO,
             reeds: Reeds::default(),
+            leaned: 0.0,
             deep: 0.0,
             seen: false,
             quiet: false,
@@ -740,10 +743,12 @@ impl Back {
         }
     }
     fn turn(&mut self, to: u8, c: &Ctx) {
-        (self.leg, self.clock, self.begin) = (to, 0.0, c.plain);
+        (self.leg, self.clock, self.begin, self.leaned) = (to, 0.0, c.plain, self.reeds.sway);
     }
 }
 
+/// From here on it is there, behind the reeds that have come up.
+const COMES: f32 = 1.0;
 /// While it peeps out: how far behind the front stalks it stands, and how far they are parted.
 const PEEPS: f32 = 0.70;
 const GAP: f32 = 0.20;
@@ -853,15 +858,19 @@ impl Act for Back {
         let hidden = Pose { squash: 0.86, lean: vec3(-0.2, 0.0, 0.0), head: vec3(0.1, 0.0, 0.0), life: 0.4, curious: 0.0, ..Pose::default() };
         let peep = Pose { squash: 0.88, lean: vec3(-0.34, 0.0, 0.0), head: vec3(0.30, 0.0, 0.12 * s), crane: vec3(0.0, 0.02, 0.16), life: 0.8, curious: 0.7, ..Pose::default() };
         let near = c.hand.pointer.is_some_and(|q| q.distance(c.spot - vec2(0.0, c.unit)) < 2.6 * c.unit);
+        let leans = self.leaned * smooth(0.40, 0.0, t);
         let mut over = false;
         let p = match self.leg {
             0 => {
                 self.reeds.up = back_out(t / 0.7);
                 self.reeds.sway = 0.24 * s * sways(t - 0.65, 2.0, 0.68);
-                self.seen = t > 1.3;
-                let mut p = hidden;
-                deeper(&mut p, -self.depth());
-                sink(&mut p, 1.0);
+                // From far away behind them, as it went.
+                self.seen = t > COMES;
+                let size = lerp(SMALL, 1.0, smooth(COMES, 1.75, t));
+                let mut p = Pose { size, ..hidden };
+                // (However small it is, it is so far behind them.)
+                deeper(&mut p, -self.depth() / size);
+                sink(&mut p, size);
                 if t > 1.75 {
                     self.turn(1, c);
                 }
@@ -874,7 +883,7 @@ impl Act for Back {
                 sink(&mut p, smooth(0.7, 0.0, t));
                 paddle(&mut p, t, smooth(0.85, 0.6, t) * 0.7);
                 self.reeds.open = GAP * smooth(0.45, 0.95, t);
-                self.reeds.sway = 0.03 * osc(t, 0.5);
+                self.reeds.sway = leans + 0.03 * osc(t, 0.5);
                 if t > if self.quiet { 1.7 } else if near { 2.1 } else { 8.9 } {
                     self.turn(2, c);
                     if !self.quiet {
@@ -892,7 +901,7 @@ impl Act for Back {
                 deeper(&mut p, -self.depth());
                 paddle(&mut p, t, smooth(0.0, 0.2, t) * smooth(0.95, 0.75, t));
                 self.reeds.open = lerp(GAP, 1.0, smooth(0.0, 0.35, t)) * smooth(1.25, 0.6, t);
-                self.reeds.sway = 0.14 * -s * sways(t - 0.6, 1.0, 0.8);
+                self.reeds.sway = leans + 0.14 * -s * sways(t - 0.6, 1.0, 0.8);
                 if t > 0.95 {
                     self.turn(3, c);
                     let to = self.scene.home + self.nest.x;
@@ -908,10 +917,10 @@ impl Act for Back {
                 self.scene.shift(dx);
                 self.went += dx.abs();
                 self.reeds.open = (self.reeds.open - 3.0 * c.dt).max(0.0);
-                self.reeds.sway = 0.10 * -s * sways(t, 2.0, 0.7);
+                self.reeds.sway = leans + 0.10 * -s * sways(t, 2.0, 0.7);
                 self.reeds.up = self.reeds.up.min(smooth(0.95, 0.60, far));
                 self.camp.clear(0.0, 0.80);
-                mien::SMILE.on(c.pose, 0.7);
+                mien::SMILE.on(c.pose, 0.7 * smooth(0.0, 0.2, t));
                 if got.there > 0.20 {
                     self.turn(4, c);
                     self.hop = vec2(self.scene.home, 0.0) + self.nest;

@@ -57,6 +57,7 @@ pub const DEED: Deed = Deed {
     ],
     ends: &["pancake", "rocket", "flex"],
     rare: &["chick", "floats"],
+    low: 0.37,
     balks: &[
         ("gym.ears", || Box::new(aside::Balks::new(aside::Way::Ears))),
         ("gym.nap", || Box::new(aside::Balks::new(aside::Way::Nap))),
@@ -147,6 +148,8 @@ pub struct Gym {
     /// How everything was when that began, and how fast it glides over from there.
     old: Option<(Pose, Bar, [Reach; 2])>,
     glides: f32,
+    /// How it stood in the last picture. What begins before the pose of this one is there glides over from that.
+    last: Pose,
     /// People know how it goes; it is the third time within ten minutes.
     knows: bool,
     begun: bool,
@@ -186,6 +189,9 @@ pub struct Gym {
     reps: usize,
     /// Seconds since it has had a bite.
     chews: f32,
+    /// Which end that was from, and how full its cheeks were before it.
+    bitten: usize,
+    full: f32,
     slip_at: usize,
     asleep: bool,
     /// So level somebody holds the stick for it, 0 to 1; so long it has eaten there; and so long they still hold it.
@@ -205,8 +211,10 @@ pub struct Gym {
     crowned: bool,
     /// Where it was when it lay there last: from there it flies.
     flung: Vec3,
-    /// How the last scene goes on: seconds since people, or a sneeze, have freed it.
+    /// How the last scene goes on: seconds since people, or a sneeze, have freed it. They have pressed before it was flat: that is not
+    /// forgotten.
     freed: Option<f32>,
+    early: bool,
     /// It says how hard its belly is, and not afterwards why it is not.
     brags: bool,
     chick: Option<Chick>,
@@ -390,6 +398,7 @@ impl Gym {
             dt: 0.0,
             old: None,
             glides: 0.18,
+            last: Pose::default(),
             knows: false,
             begun: false,
             over: false,
@@ -416,6 +425,8 @@ impl Gym {
             land: 9.0,
             reps: 0,
             chews: 9.0,
+            bitten: 0,
+            full: 0.0,
             slip_at: HONEST,
             asleep: false,
             level: 0.0,
@@ -429,6 +440,7 @@ impl Gym {
             crowned: false,
             flung: Vec3::ZERO,
             freed: None,
+            early: false,
             brags: false,
             chick: None,
             wide: 0.2,
@@ -479,6 +491,10 @@ impl Gym {
             self.leans = false;
             c.poke = None;
             self.press.iter_mut().filter(|q| q.body).for_each(|q| q.off = true);
+        }
+        // (Under the pea it does not look askance at anybody: whoever pokes it wants to help.)
+        if self.sinking() && c.poke.take().is_some() {
+            self.presses_on(c);
         }
         if !self.yours() {
             return;
@@ -550,7 +566,7 @@ impl Gym {
     /// A bite out of one end (0: the right one), with all that belongs to it. `loud`: how much of that is heard.
     fn bite(&mut self, c: &mut Ctx, end: usize, loud: f32) {
         self.eaten[end] = (self.eaten[end] + 1).min(BITES);
-        self.chews = 0.0;
+        (self.bitten, self.full, self.chews) = (end, self.filled(), 0.0);
         let at = seen(self.bar.spot([0.98, -0.98][end]));
         self.crumbs(c, at, 5);
         c.sound(Sound::Crunch, 0.86 + 0.04 * self.eaten[end] as f32, 0.55 * loud);
@@ -563,10 +579,23 @@ impl Gym {
         self.both.earn(c, 9.0 + self.hands.min(6) as f32);
         self.both.done(c, TEN);
     }
+    /// How full its cheeks are: until it has swallowed what it has bitten off last.
+    fn filled(&self) -> f32 {
+        lerp(self.full, 1.0, smooth(0.0, 0.06, self.chews)) * (1.0 - smooth(1.9, 2.1, self.chews))
+    }
+    /// So many bites of that end are gone, as its weight tells it: each of them takes a moment, and the stick does not jerk.
+    fn missing(&self, end: usize) -> f32 {
+        let last = if (end, self.eaten[end] > 0) == (self.bitten, true) { smooth(0.14, 0.0, self.chews) } else { 0.0 };
+        self.eaten[end] as f32 - last
+    }
+    /// How far its beak is still open after a bite: it does not snap shut from one picture to the next.
+    fn snaps(&self) -> f32 {
+        smooth(0.06, 0.0, self.chews)
+    }
     /// Puts what it has just bitten off into its cheeks, most of it into the one on that side, until it has swallowed it.
     #[inline(never)]
     fn stuffs(&self, p: &mut Pose, side: usize) {
-        let k = smooth(0.0, 0.06, self.chews) * (1.0 - smooth(1.9, 2.1, self.chews));
+        let k = self.filled();
         p.cheek[side] = p.cheek[side].max(1.5 * k);
         p.cheek[1 - side] = p.cheek[1 - side].max(0.8 * k);
     }
@@ -754,7 +783,7 @@ impl Gym {
         p.at.x += self.short * to_beak;
         p.head += Vec3::new(-0.12, 0.42, 0.02) * to_beak;
         mien::CRAVING.looking(0.6, -0.6).on(p, to_beak);
-        p.beak = lerp(p.beak, if self.chews < 0.3 { 0.0 } else { 0.72 }, to_beak);
+        p.beak = lerp(p.beak, 0.72 * self.snaps().max(smooth(0.30, 0.36, self.chews)), to_beak);
         self.bar.at.x += p.at.x;
         let side = self.press.map_or(0.0, |q| (q.from.x * 1.6).clamp(-1.0, 1.0));
         self.bar.roll += (self.tips.x - 0.10 * side * self.deep.x.max(0.0)) * (1.0 - to_beak);
@@ -821,7 +850,8 @@ impl Gym {
             return;
         }
         if self.eaten[0] == BITES {
-            self.go(At::Tilt, 0.10, c.pose);
+            let last = self.last;
+            self.go(At::Tilt, 0.10, &last);
             c.sound(Sound::Surprise, 1.05, 0.5);
         }
     }
@@ -868,10 +898,11 @@ impl Gym {
         if self.eaten[0] > 0 && !self.knows_eat(c) {
             return;
         }
+        let last = self.last;
         if self.reps == self.slip_at && self.land > 0.55 && self.land < 5.0 {
             let k = self.both.pick(c, "gym.slip", &SLIPS);
             self.slip_at = 0;
-            self.go(At::Slip(k), 0.30, c.pose);
+            self.go(At::Slip(k), 0.30, &last);
             return;
         }
         match self.wait.step(self.dt, false) {
@@ -885,7 +916,7 @@ impl Gym {
                 (self.shows, self.nth) = (0.0, 0);
             }
             Some(Nudge::Alone) => {
-                self.go(At::Lazy, 0.25, c.pose);
+                self.go(At::Lazy, 0.25, &last);
             }
             None => {}
         }
@@ -1088,7 +1119,8 @@ impl Gym {
         }
         // It staggers more and more.
         let reels = 1.0 + 1.6 * smooth(falls - 1.6, falls, self.idle);
-        let left = (BITES - self.eaten[1]) as f32 / BITES as f32;
+        let bites_off = self.missing(1);
+        let left = 1.0 - bites_off / BITES as f32;
         let k = self.level;
         let sways = osc(t, 2.0) * (1.0 - k) * smooth(0.1, 0.5, t) * reels;
         let p = &mut *c.pose;
@@ -1110,7 +1142,7 @@ impl Gym {
         if self.feast > 0.0 {
             self.stuffs(p, 1);
         }
-        p.beak = lerp(p.beak, if nods > 0.05 && self.chews > 0.2 { 0.72 } else { 0.05 }, k);
+        p.beak = lerp(p.beak, lerp(0.05, 0.72, self.snaps().max(smooth(0.03, 0.25, nods) * smooth(0.20, 0.26, self.chews))), k);
         // It shows where a hand is wanted: it looks over there, and the empty end dips all by itself, twice, and is up again.
         let hint = 0.24 * bump(part(0.10, 0.50, self.shows)) + 0.15 * bump(part(0.55, 0.85, self.shows));
         mien::STARTLED.looking(0.9, 0.0).on(p, hold(self.shows, 0.95, 0.08, 0.12) * (1.0 - k));
@@ -1118,8 +1150,8 @@ impl Gym {
         let hangs = Bar::new(Vec3::new(0.0, 0.82, 0.79), 0.16 * left + 0.07 + 0.02 * sways + p.roll * 0.4 - hint, 0.0, 0.07);
         let mut eats = bites(-1.0);
         // With every bite it gets lighter over there, and their end goes down a bit more; its beak has to go after the rest.
-        eats.roll -= 0.03 * self.eaten[1] as f32;
-        eats.at.y -= 0.05 + 0.045 * self.eaten[1] as f32;
+        eats.roll -= 0.03 * bites_off;
+        eats.at.y -= 0.05 + 0.045 * bites_off;
         self.bar = hangs.mix(&eats, k);
         self.bar.at.x += p.at.x + p.hips.x;
         self.reach = grips(&self.bar, p.at + Vec2::X * p.hips.x, 0.46);
@@ -1259,7 +1291,7 @@ impl Gym {
         p.squash *= lands.squash * (1.0 - 0.14 * hold(t, 0.42, 0.20, 0.18));
         p.at.y += lands.hop;
         // One foot on it, wings on its hips, and it looks somewhere else.
-        let easy = smooth(0.6, 0.9, t) * (1.0 - smooth(0.0, 0.04, after));
+        let easy = smooth(0.6, 0.9, t) * (1.0 - smooth(0.0, 0.07, after));
         mien::SMUG.looking(-0.8, 0.25).on(p, easy);
         p.foot[0].at += Vec3::new(-0.05, 0.13, 0.08) * foot;
         p.foot[0].pitch += 0.15 * foot;
@@ -1273,7 +1305,8 @@ impl Gym {
             let dip = hold(t - at + 0.09, 0.26, 0.09, 0.12);
             p.roll -= 0.50 * s * dip;
             p.head += Vec3::new(-0.30, 0.50 * s, 0.0) * dip;
-            p.at.x += 0.10 * s * dip;
+            // (No further: on a telephone that is where the screen ends.)
+            p.at.x += 0.05 * s * dip;
             p.squash -= 0.16 * dip;
             mien::CRAVING.looking(0.6 * s, -0.8).on(p, dip);
             p.beak = lerp(p.beak, if t < at { 0.7 } else { 0.0 }, dip);
@@ -1281,10 +1314,10 @@ impl Gym {
         }
         self.stuffs(p, 0);
         // Its foot slips; up comes the stick.
-        let hit = hold(after, 0.75, 0.02, 0.15);
+        let hit = hold(after, 0.75, 0.07, 0.15);
         mien::SQUINT.on(p, hit);
-        p.head.x += 0.32 * hold(after, 0.40, 0.03, 0.30);
-        p.squash += 0.05 * hold(after, 0.16, 0.03, 0.10);
+        p.head.x += 0.32 * hold(after, 0.40, 0.07, 0.30);
+        p.squash += 0.05 * hold(after, 0.16, 0.05, 0.10);
         p.beak *= 1.0 - hit;
         let lies = Bar::new(Vec3::new(0.0, low, 0.80), 0.0, 0.0, 0.0);
         let mut b = held(0.0).mix(&lies, puts * puts);
@@ -1294,7 +1327,7 @@ impl Gym {
         let hits = Bar::new(Vec3::new(-0.60, 0.57, 0.90), 0.61, 0.10, 0.0);
         let flips = smooth(bonk - 0.12, bonk, t);
         b = b.mix(&hits, flips);
-        b.roll += 0.16 * flips * (-6.0 * after.max(0.0)).exp() * osc(after.max(0.0), 9.0);
+        b.roll += 0.16 * smooth(0.0, 0.05, after) * (-6.0 * after.max(0.0)).exp() * osc(after.max(0.0), 9.0);
         self.bar = b;
         self.bar.at.x += p.at.x * (1.0 - puts);
         self.reach = grips(&self.bar, p.at, 0.50);
@@ -1475,7 +1508,7 @@ impl Act for Gym {
         let cross = Vec2::new(CROSS.x.min(c.free(1.0) - 0.25).max(1.0), CROSS.y);
         let stop = self.both.step(c, cross, 2.5);
         // (Whoever has got the pea off its head has done that with a poke. It does not take that amiss.)
-        self.dt = if self.freed.is_some() { c.dt } else { self.both.dt(c) };
+        self.dt = if self.freed.is_some() { c.dt } else { self.both.dt(c) * if self.early { ends::HASTE } else { 1.0 } };
         self.u += self.dt;
         if !std::mem::replace(&mut self.begun, true) {
             self.begin(c);
@@ -1512,6 +1545,7 @@ impl Act for Gym {
                 self.old = None;
             }
         }
+        self.last = *c.pose;
         // The stick has knocked at its head: it blinks.
         self.knock += c.dt;
         let blinks = hold(self.knock, 0.20, 0.03, 0.09);
@@ -1599,7 +1633,12 @@ impl Act for Gym {
         }
         bar.draw(rig, cam);
         for (k, end) in [1.0, -1.0].into_iter().enumerate() {
-            self.plate.draw(rig, cam, &bar, end, self.eaten[k], self.sways.x + self.upright);
+            let (mut plate, mut bites) = (self.plate, self.eaten[k]);
+            if (k, bites) == (self.bitten, BITES) && self.chews < 0.08 {
+                // (The last of it goes into its beak, and is not just gone.)
+                (plate.size, bites) = (plate.size * smooth(0.08, 0.0, self.chews), BITES - 1);
+            }
+            plate.draw(rig, cam, &bar, end, bites, self.sways.x + self.upright);
         }
         if let Some(at) = self.pea {
             let head = rig.hook(Hook::Crown).transform_point3(Vec3::new(0.02, 0.10, 0.03));

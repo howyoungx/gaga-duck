@@ -6,7 +6,7 @@
 //!
 //! What a whole face looks like when it is glad or sleepy or cross is in mien.rs.
 use crate::look::Colours;
-use crate::util::{lerp, smooth};
+use crate::util::{lerp, smooth_inlined as smooth};
 use glam::{Vec2, Vec3};
 
 /// How an eye is drawn. All but `Plain` replace the eye by a sign.

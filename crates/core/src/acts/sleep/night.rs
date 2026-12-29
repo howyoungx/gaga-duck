@@ -52,6 +52,9 @@ const DROPS: [(Vec2, f32, f32, f32); 2] = [(Vec2::new(0.0, 1.09), 0.10, 0.32, 0.
 const DRIES: f32 = 1.4;
 /// With no quilt below them there are only fine ones: so many fly off its rim, so far, and have gone in the air after so long.
 const SPRAY: (usize, f32, f32) = (7, 0.15, 0.30);
+/// So long it takes the bubble itself to fly apart; and the letters of its sleep to come or go.
+const BURSTS: f32 = 0.07;
+pub(super) const FADES: f32 = 0.16;
 
 /// Something it does now and then.
 struct Whim {
@@ -105,11 +108,13 @@ pub(super) struct Night {
     rests: (f32, Vec2),
     mumbles: Option<f32>,
     /// How big the bubble at its nose may be, 0 to 1; seconds until it bursts (above 0), or until there is another one. When the
-    /// last one has burst, and where its middle was (from the bed's middle, to the right and up); and how big it was, if there
-    /// was no quilt below for its drops (else 0).
+    /// last one has burst, and where its middle was (from the bed's middle, to the right and up); how big it was, and whether there
+    /// was a quilt below for its drops.
     pub blown: f32,
     pop: f32,
-    burst: (f64, Vec2, f32),
+    burst: (f64, Vec2, f32, bool),
+    /// So much is there of the letters that rise from its beak: awake, or put away, it has none.
+    pub zs: f32,
     rows: Whim,
     smacks: Whim,
     snugs: Whim,
@@ -140,7 +145,8 @@ impl Night {
             mumbles: None,
             blown: 0.0,
             pop: -6.0,
-            burst: (0.0, Vec2::ZERO, 0.0),
+            burst: (0.0, Vec2::ZERO, 0.0, false),
+            zs: 1.0,
             rows: Whim::new(ROWS),
             smacks: Whim::new(SMACKS),
             snugs: Whim::new(SNUGS),
@@ -230,7 +236,7 @@ impl Sleep {
             let (at, r) = (Cam::new(0.0, 0.0, 1.0, self.stage.tilt).at(self.nose), self.night.bubble());
             // (Whoever is called throws the quilt off before they are dry, or even there.)
             let below = self.play.pull <= 0.0 && !self.called;
-            self.night.burst = (self.clock, Vec2::new(at.x, 0.75 * r - at.y), if below { 0.0 } else { r });
+            self.night.burst = (self.clock, Vec2::new(at.x, 0.75 * r - at.y), r, below);
         }
         self.night.blown = 0.0;
         self.night.pop = -c.rng.range(10.0, 20.0);
@@ -239,11 +245,14 @@ impl Sleep {
     /// Its drops fall onto the quilt, splash a little, and stay there: damp spots, dry in a moment. They go with the quilt when
     /// that is drawn away; and where there is none, nothing gets damp.
     pub(super) fn drops(&self, c: &mut Canvas, cam: &Cam) {
-        let ((at, from, size), u) = (self.night.burst, cam.unit);
+        let ((at, from, size, below), u) = (self.night.burst, cam.unit);
         let t = (self.clock - at) as f32;
         if !(0.0..DROPS[1].2 + DRIES).contains(&t) || self.play.turned > 0.3 || !self.bedded() { return }
         let px = |p: Vec2| Vec2::new(cam.x + p.x * u, cam.y - p.y * u);
-        if size > 0.0 {
+        // For a moment one sees it fly apart.
+        let k = t / BURSTS;
+        if k < 1.0 { draw::bubble(c, px(from), size * (1.0 + 0.4 * k) * u, 1.0 - k) }
+        if !below {
             let (many, far, long) = SPRAY;
             let k = (t / long).min(1.0);
             for i in 0..many {

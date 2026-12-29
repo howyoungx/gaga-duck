@@ -250,17 +250,19 @@ impl Own {
         [1.0f32, -1.0].map(|s| Reach { to: vec3(0.57 * s, 0.50, 0.84), along: vec3(0.4 * s, 0.9, 0.2), out: vec3(0.2 * s, 0.2, 1.0), round: 0.0, grip })
     }
 }
-/// Eyes run along a line in small jumps, and back.
-fn line(t: f32) -> f32 {
+/// Eyes run along a line in small jumps, and back in a large one; its head goes along with them, but that does not jump.
+fn line(t: f32) -> [f32; 2] {
     let u = (t / 1.7).fract() * 5.0;
-    if u < 4.0 { 0.75 - 0.50 * u.floor() } else { 0.75 }
+    let eyes = if u < 4.0 { 0.75 - 0.50 * u.floor() } else { lerp(-0.75, 0.75, smooth(4.0, 4.25, u)) };
+    [eyes, 0.75 - 1.50 * smooth(0.3, 3.6, u) * smooth(5.0, 4.0, u)]
 }
 /// Sits behind the book and reads.
 #[optimize(size)]
 fn reading(p: &mut Pose, t: f32, k: f32) {
     seat(p, k);
-    face(p, &mien::SMILE.strong(0.6), line(t), -0.95, k);
-    nods(p, -0.17, 0.05 * line(t), 0.0, k);
+    let [eyes, head] = line(t);
+    face(p, &mien::SMILE.strong(0.6), eyes, -0.95, k);
+    nods(p, -0.17, 0.05 * head, 0.0, k);
     p.lean.x -= 0.04 * k;
     p.curious *= 1.0 - k;
 }

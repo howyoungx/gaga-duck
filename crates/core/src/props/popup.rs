@@ -639,9 +639,9 @@ pub fn hood_before(rig: &Rig, mut place: Affine3A, worn: &Affine3A, cam: &Cam) -
     place
 }
 
-/// `shut`: its eyes are.
+/// `shut`: how far its eyes are, 0 to 1.
 #[optimize(size)]
-pub fn hood(rig: &mut Rig, place: &Affine3A, shut: bool, cam: &Cam) {
+pub fn hood(rig: &mut Rig, place: &Affine3A, shut: f32, cam: &Cam) {
     HOOD.with(|h| {
         let h = h.get_or_init(Hood::new);
         // (It is so large, and so even, that light is asked for at its corners only.)
@@ -650,7 +650,14 @@ pub fn hood(rig: &mut Rig, place: &Affine3A, shut: bool, cam: &Cam) {
         for s in [1.0, -1.0] {
             // (A mirror turns every triangle inside out, so the other eye is turned round instead: it looks as far to its side.)
             let at = within(place, Affine3A::from_rotation_translation(Quat::from_rotation_y(if s > 0.0 { 0.0 } else { -0.84 }), EYE * vec3(s, 1.0, 1.0)));
-            if shut { &h.lid } else { &h.eye }.iter().for_each(|m| rig.add(m, &at, Paint::GLOSSY, cam));
+            if shut < 0.9 {
+                h.eye.iter().for_each(|m| rig.add(m, &at, Paint::GLOSSY, cam));
+            }
+            if shut > 0.02 {
+                // The lid comes down from above. (On its way it is thicker, or the pupil would come through it.)
+                let lid = toys::at(&at, Vec3::Y * 0.19 * (1.0 - shut), Quat::IDENTITY, vec3(1.0, shut, if shut < 0.9 { 1.4 } else { 1.0 }));
+                h.lid.iter().for_each(|m| rig.add(m, &lid, Paint::GLOSSY, cam));
+            }
             h.lines[1].draw(rig, &at, Vec3::ONE, cam);
         }
     });

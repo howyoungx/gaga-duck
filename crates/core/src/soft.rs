@@ -12,7 +12,7 @@ use crate::pose::Pose;
 use crate::rig::{Part, Region};
 use crate::shape::gradient;
 use crate::synth::Ring;
-use crate::util::{lerp, part, smooth};
+use crate::util::{lerp, part, smooth_inlined as smooth};
 use glam::{Affine3A, EulerRot, Mat3, Quat, Vec2, Vec3};
 use std::f32::consts::TAU;
 

@@ -7,7 +7,7 @@
 //! Who gives way to whom. What a game has to tell (its board, its count, its buttons) stays where it is. The bubble keeps
 //! clear of that and of the edges of the screen: it hangs above the head, or beside it, or before the belly, and its tail
 //! always points at the head. (With a face drawn on it the belly has something to say, too: then the bubble hangs beside
-//! that, or before the feet, and points there.) Hearts keep clear of both: they rise on both sides of a bubble, and end below a board or
+//! that, or on a narrow screen over the wing there, or before the feet, or over its back when it lies on that, and points there.) Hearts keep clear of both: they rise on both sides of a bubble, and end below a board or
 //! the upper edge of the screen, beside its cheeks and not before its face. Acts need not care: a picture is drawn from
 //! the bottom to the top (see `Pet::frame`), and whoever comes later looks up what is `TAKEN`.
 use crate::brain::Wish;
@@ -22,6 +22,10 @@ use std::cell::RefCell;
 /// Seconds it takes to pop up (then it swings no more), and to shrink away.
 const POP: f32 = 0.50;
 const GO: f32 = 0.22;
+/// Other words come, or it has to go to another side of the head: so long what was there before is still seen behind it.
+const OUT: f32 = 0.12;
+/// Something turns up beside it that must not be covered: it does not jump out of its way, it slides, and takes so long for that.
+const SLIDE: f32 = 0.22;
 /// The letters: when the first one comes, how long after it the next (or less, for all of them have to be there within
 /// `TALK`), and how long one of them hops. Reading is slower than that: nobody has to wait.
 const FIRST: f32 = 0.10;
@@ -30,6 +34,8 @@ const TALK: f32 = 0.62;
 const HOP: f32 = 0.20;
 /// So long stands what people wait for, whatever comes (see `Bubble::insist`).
 const READ: f32 = 2.2;
+/// By this part of its time, a little less than half of it, people have read what it says.
+const KNOWN: f32 = 0.48;
 /// So far above what an act calls the top of its head (`Act::crown`) the curl ends when it stands there and breathes.
 const CURL: f32 = 0.07;
 /// Between the tip of its tail and the curl, in 1/96 inch like all sizes here; and how far the tail sticks out. Above the head
@@ -46,6 +52,9 @@ const SOFT: f32 = 5.0;
 /// The button: height, size of its letters.
 const BUTTON: f32 = 23.0;
 const SMALL: f32 = 13.0;
+
+/// What a bubble beside something takes up from there besides its letters: its tail, its paper around them, its shade.
+const EDGES: f32 = GAP + TAIL + 30.0 + SOFT + 3.0;
 
 const PAPER: [u32; 2] = [0xFFFEFA, 0xFFF5DF];
 const EDGE: u32 = 0xE9CFA0;
@@ -170,11 +179,19 @@ pub struct Bubble {
     whole: bool,
     /// These words can as well be left out (see `or_not`).
     light: bool,
-    /// The sky above its head is needed for something else in a moment (see `aside`), and so is that to its right.
+    /// The sky above its head is needed for something else in a moment (see `aside`); and so is that to its right, if they are to be on
+    /// its left.
     aside: bool,
     left: bool,
+    /// No stage comes: beside its head they may take all the room there is (see `no_sky`).
+    roomy: bool,
     /// Its belly says them (see `mutter`), and the bubble hangs there.
     low: Option<Side>,
+    /// It hangs close to what is drawn there, over the wing (see `HUG`); and so far from the middle that mouth ends (see `beyond`).
+    hugs: bool,
+    ends: f32,
+    /// How large the duck is just now (`Pose::size`): so far away from its feet its belly is.
+    pub(crate) large: f32,
     t: f32,
     len: f32,
     /// Till then nothing takes these words away; and what it was to say meanwhile, with the answer to that.
@@ -192,8 +209,10 @@ pub struct Bubble {
     /// The picture may still grow by so many pixels upwards, and downwards; and it has to, for the bubble goes further than that.
     pub(crate) spare: [f32; 2],
     pub(crate) short: [bool; 2],
-    /// How its words are set, on which side of the head it hangs, and since when it is in somebody's way there.
+    /// How its words are set, on which side of the head it hangs, and since when it is in somebody's way there. And for a while it was in
+    /// nobody's.
     set: Option<(Set, Side, Option<f32>)>,
+    good: bool,
     /// The scale of the last picture, and how much of it there was for a duck unit; and as long as it goes along with a duck that gets
     /// smaller or bigger (see `grown`): how much of it there was before that, and whether that was more.
     size: Option<(f32, f32)>,
@@ -201,14 +220,33 @@ pub struct Bubble {
     face: Option<Face>,
     /// Where it was drawn last: the tip of its tail in the picture, and how it was stretched.
     place: Option<(Vec2, Mat2)>,
+    /// The same for as long as it is there, but from the spot under its feet; and what was there before (see `OUT`).
+    last: Option<(Vec2, Mat2)>,
+    old: Option<Old>,
+    /// Where it was to hang in the last picture, seen from the spot under its feet and from the corner of the screen, and where its head
+    /// alone would have had it. And so far it had to slide from where it hung, so long ago.
+    hung: Option<[Vec2; 3]>,
+    slide: (Vec2, f32),
+}
+
+/// It does not vanish from one picture to the next because something else is to be said.
+struct Old {
+    px: Canvas,
+    /// The tip of its tail in `px`; from the spot under its feet; how it was stretched, and how opaque it was.
+    from: Vec2,
+    tip: Vec2,
+    by: Mat2,
+    a: f32,
+    /// Seconds since then.
+    t: f32,
 }
 
 impl Default for Bubble {
     fn default() -> Self {
         text::warm();
         Bubble {
-            words: String::new(), reply: None, then: None, answered: false, whole: false, light: false, aside: false, left: false, low: None, t: 0.0, len: 0.0, must: 0.0, next: None, born: 0.0, float: None,
-            heads: None, seen: [0.0, 0.0, f32::MAX], floor: f32::MAX, spare: [0.0; 2], short: [false; 2], set: None, size: None, before: None, face: None, place: None,
+            words: String::new(), reply: None, then: None, answered: false, whole: false, light: false, aside: false, left: false, roomy: false, low: None, hugs: false, ends: 0.0, large: 1.0, t: 0.0, len: 0.0, must: 0.0, next: None, born: 0.0, float: None,
+            heads: None, seen: [0.0, 0.0, f32::MAX], floor: f32::MAX, spare: [0.0; 2], short: [false; 2], set: None, good: false, size: None, before: None, face: None, place: None, last: None, old: None, hung: None, slide: (Vec2::ZERO, SLIDE),
         }
     }
 }
@@ -219,12 +257,26 @@ impl Bubble {
             self.next = Some((words.to_string(), None));
             return;
         }
+        self.goes();
         self.words = words.to_string();
         (self.reply, self.then) = (None, None);
-        (self.answered, self.whole, self.light, self.aside, self.left, self.low) = (false, false, false, false, false, None);
+        (self.answered, self.whole, self.light, self.aside, self.left, self.roomy, self.low, self.hugs, self.ends) = (false, false, false, false, false, false, None, false, 0.0);
         (self.set, self.face, self.float, self.size, self.before) = (None, None, None, None, None);
-        (self.t, self.born) = (0.0, 0.0);
+        (self.t, self.born, self.good) = (0.0, 0.0, false);
         self.len = 1.6 + words.chars().count() as f32 * 0.16;
+    }
+    /// What is seen of it now makes room for what comes.
+    fn goes(&mut self) {
+        // (Not what is just making room itself: something else is to be seen there.)
+        let stays = self.open() && self.slides() == Vec2::ZERO;
+        (self.hung, self.slide) = (None, (Vec2::ZERO, SLIDE));
+        let Some((tip, by)) = self.last.take().filter(|_| stays) else { return };
+        let a = self.swing().1;
+        if let Some(f) = self.face.take() {
+            let from = f.mid + f.hang.tip;
+            let px = if self.whole { None } else { f.talks(self.t) }.unwrap_or(f.px);
+            self.old = Some(Old { px, from, tip, by, a, t: 0.0 });
+        }
     }
     /// With a button under it that answers for you, and does `then`.
     pub fn say_and_hear(&mut self, words: &str, reply: &str, then: Option<Wish>) {
@@ -238,16 +290,23 @@ impl Bubble {
         self.len += 3.0;
     }
     /// Its belly says this, and not its beak: beside it on this side (1: the right of the picture, -1: the left), or, where there is
-    /// too little room for that, before its feet (0; `Ctx::mutter` finds out). Not while something else must still be read.
+    /// too little room for that, close to what is drawn on it (0.5 and -0.5), or before its feet (0): `beside` finds out. When it lies
+    /// on its belly: over its back (`OVER`). Not while something else must still be read.
     pub(crate) fn mutter(&mut self, words: &str, side: f32) {
         if self.t >= self.must {
             self.say(words);
-            self.low = Some(if side > 0.0 { Side::Right } else if side < 0.0 { Side::Left } else { Side::Down });
+            self.low = Some(if side == OVER { Side::Up } else if side > 0.0 { Side::Right } else if side < 0.0 { Side::Left } else { Side::Down });
+            self.hugs = side != 0.0 && side.abs() < 1.0;
         }
+    }
+    /// The mouth on its belly that says this ends so far from the middle on that side (duck units). Where it hangs close to that there may be
+    /// room for all of it beyond that end: then it hangs there, and not over it.
+    pub(crate) fn beyond(&mut self, ends: f32) {
+        self.ends = ends;
     }
     /// So much room its belly needs on one side to say this there, in 1/96 inch.
     fn broad(words: &str) -> f32 {
-        text::measure(words, LETTER).x.min(12.0 * LETTER) + 30.0 + GAP + TAIL + SOFT + 3.0
+        text::measure(words, LETTER).x.min(12.0 * LETTER) + EDGES
     }
     /// The same for what its belly says just now, on the left and on the right; and for what is said beside its head.
     pub(crate) fn sides(&self) -> [f32; 2] {
@@ -286,6 +345,18 @@ impl Bubble {
     pub(crate) fn aside(&mut self, left: bool) {
         (self.aside, self.left) = (true, left);
     }
+    /// It stands right below the edge of the screen, and there is no sky above its head: what it has just begun to say hangs beside that as
+    /// long as it is there, and not before its belly. `left`: rather on that side.
+    pub(crate) fn no_sky(&mut self, left: bool) {
+        self.aside(left);
+        self.roomy = true;
+    }
+    /// Its belly is turned away from people: whatever that was saying is over, and what its beak has to say comes at once.
+    pub(crate) fn turned_away(&mut self) {
+        if self.low.is_some() && self.len - self.t > GO {
+            (self.must, self.len) = (0.0, self.t + GO);
+        }
+    }
     /// What it has just begun to say can be read at once: there is no time to listen.
     pub fn at_once(&mut self) {
         self.whole = true;
@@ -311,13 +382,19 @@ impl Bubble {
     }
     pub fn hush(&mut self) {
         self.next = None;
-        self.len = self.len.min((self.t + GO).max(self.must));
+        // (What has not even begun to open does not come at all.)
+        let goes = if self.t < 0.035 { 0.0 } else { GO };
+        self.len = self.len.min((self.t + goes).max(self.must));
     }
     fn open(&self) -> bool {
         self.t < self.len
     }
     pub fn words(&self) -> Option<&str> {
         self.open().then_some(&self.words)
+    }
+    /// They have stood there for so long (seconds).
+    pub(crate) fn stood(&self) -> Option<f32> {
+        self.open().then_some(self.t)
     }
     /// How much sky it wants above the head, in 1/96 inch: enough for two lines above the curl of a big duck.
     pub fn height(&self) -> f32 {
@@ -354,6 +431,8 @@ impl Bubble {
     }
     pub fn step(&mut self, dt: f32) {
         self.t += dt;
+        self.old = self.old.take().map(|o| Old { t: o.t + dt, ..o }).filter(|o| o.t < OUT);
+        self.slide.1 += dt;
         if self.t >= self.must {
             self.must = 0.0;
             match self.next.take() {
@@ -369,18 +448,40 @@ impl Bubble {
     }
     pub fn pace(&self) -> f32 {
         let floats = self.float.zip(self.set.as_ref()).is_some_and(|(f, (_, side, _))| (f[side.float()].0 - f[side.float()].1).abs() > 0.004);
-        let still = self.t > self.born + POP && self.t > FIRST + TALK + HOP && self.len - self.t > GO + 0.05 && !floats;
+        let still = self.t > self.born + POP && self.t > FIRST + TALK + HOP && self.len - self.t > GO + 0.05 && !floats && self.old.is_none() && self.slides() == Vec2::ZERO;
         if self.open() && !still { 60.0 } else { 0.0 }
+    }
+    /// So far it still is from where it is to hang.
+    fn slides(&self) -> Vec2 {
+        self.slide.0 * smooth(SLIDE, 0.0, self.slide.1)
+    }
+    /// Its head takes it along at once, wherever that goes. But when it goes further in one picture than its head does, something new is
+    /// in its way there, or is not any more: from here it slides.
+    fn makes_room(&mut self, hang: &Hang, feet: Vec2, s: f32) -> Vec2 {
+        let now = [hang.mid - feet, hang.mid - Vec2::new(self.seen[0], self.seen[1]), hang.best - feet];
+        if let Some(was) = self.hung.replace(now) {
+            // (A stage may stay where it is while the duck runs, or go along with it.)
+            let [by, over, head] = [0, 1, 2].map(|i| now[i] - was[i]);
+            if by.length().min(over.length()) > head.length() + 3.0 * s {
+                self.slide = (self.slides() - (by - head), 0.0);
+            }
+        }
+        self.slides()
     }
     /// How it is stretched now, and how opaque it is.
     fn swing(&self) -> (Mat2, f32) {
-        let (t, left) = (self.t - self.born, self.len - self.t);
-        if left < GO {
-            // A last little breath, then it shrinks towards the beak it came from.
-            let k = 1.0 - left / GO;
+        let goes = self.len - GO;
+        if self.t > goes {
+            // A last little breath, then it shrinks towards the beak it came from. (Cut short while it still opens, it gets no larger.)
+            let (by, a) = if self.born < goes { self.opens(goes - self.born) } else { (Mat2::IDENTITY, 1.0) };
+            let k = (self.t - goes) / GO;
             let s = 1.0 + 0.05 * (k * 4.0).min(1.0) - 0.5 * smooth(0.25, 1.0, k);
-            return (Mat2::from_diagonal(Vec2::splat(s)), 1.0 - smooth(0.35, 1.0, k));
+            return (by * s, a * (1.0 - smooth(0.35, 1.0, k)));
         }
+        self.opens(self.t - self.born)
+    }
+    /// The same, `t` seconds after it popped up.
+    fn opens(&self, t: f32) -> (Mat2, f32) {
         // (In a hurry it hangs still sooner: then its letters are sharp.)
         let pop = if self.whole { 0.6 * POP } else { POP };
         if t >= pop {
@@ -406,14 +507,20 @@ impl Bubble {
 
     /// `top`: the height of its head on the stage. `scale`: pixels per 1/96 inch, for letters that can be read.
     pub fn draw(&mut self, c: &mut Canvas, cam: &Cam, top: f32, scale: f32) {
+        let scale = if self.hugs { SMALLER * scale } else { scale };
         let seen = self.on_screen(c, scale);
         let boards = TAKEN.with_borrow_mut(|t| {
             t.last = Some(([c.w, c.h], Around { boards: Vec::new(), bubble: None, seen, head: cam.x }));
             std::mem::take(&mut t.boards)
         });
         (self.place, self.short) = (None, [false; 2]);
-        let heads = self.heads.take().unwrap_or([top; 3]);
+        let (heads, feet) = (self.heads.take().unwrap_or([top; 3]), Vec2::new(cam.x, cam.y));
+        if let Some(o) = &self.old {
+            let k = smooth(0.0, OUT, o.t);
+            c.place(&o.px, o.from, feet + o.tip, o.by * (1.0 - 0.3 * k), o.a * (1.0 - k));
+        }
         if !self.open() {
+            self.last = None;
             return;
         }
         // (However fast the head comes, it does not get into the tail.)
@@ -425,10 +532,18 @@ impl Bubble {
         let [up, down] = self.spare;
         let floor = if self.low.is_some() { self.floor } else { f32::MAX };
         let seen = Rect { lo: Vec2::new(seen.lo.x, seen.lo.y.min(self.seen[1].max(-up))), hi: Vec2::new(seen.hi.x, (seen.hi.y + down).min(floor.max(seen.hi.y))) };
-        let room = Room { low: self.low, ..Room::new(seen, boards, *cam, float.map(|f| f.0), scale) };
-        let room = if self.aside { Room { left: self.left, ..room.narrow() } } else { room };
+        let room = Room { low: self.low, hugs: self.hugs, ends: self.ends, large: self.large, ..Room::new(seen, boards, *cam, float.map(|f| f.0), scale) };
+        let room = match self.aside {
+            true if self.roomy => Room { left: self.left, aside: true, ..room },
+            true => Room { left: self.left, ..room.narrow() },
+            false => room,
+        };
         let Some((set, side)) = self.settle(&room) else { return };
-        let hang = room.hang(&set, side);
+        let mut hang = room.hang(&set, side, Vec2::ZERO);
+        let slides = self.makes_room(&hang, feet, scale);
+        if slides != Vec2::ZERO {
+            hang = room.hang(&set, side, slides);
+        }
         let (by, a) = self.swing();
         let (per, k) = (scale / cam.unit, self.grown(scale, cam.unit));
         (self.size, self.before) = (Some((scale, per * k)), (k != 1.0).then_some((per * k, k > 1.0)));
@@ -466,12 +581,13 @@ impl Bubble {
         if self.len - self.t > GO {
             TAKEN.with_borrow_mut(|t| t.last.as_mut().map(|l| l.1.bubble = Some(body)));
         }
-        self.place = Some((tip, by));
+        (self.place, self.last) = (Some((tip, by)), Some((tip - feet, by)));
         self.face = Some(face);
     }
 
     /// How its words are set, and where it hangs. That is settled when the words come. Only when something has been in
-    /// its way for a while, and there is a better place, does it go there: it pops up anew.
+    /// its way for a while, and there is a better place, does it go there: it pops up anew. Not once people have read it: then it is simply
+    /// over a little sooner.
     fn settle(&mut self, room: &Room) -> Option<(Set, Side)> {
         let was = self.set.take();
         let mut since = None;
@@ -480,9 +596,17 @@ impl Bubble {
         if let Some((set, side, bad)) = was {
             // On finer pixels than before the same lines take more of them, on coarser ones fewer.
             let set = if set.scale == room.s { set } else { Set::new(set.lines, self.reply.as_deref(), room.s) };
-            let cost = room.hang(&set, side).cost;
-            if cost < 900.0 * room.s * room.s {
+            let Hang { cost, head, .. } = room.hang(&set, side, Vec2::ZERO);
+            let much = 900.0 * room.s * room.s;
+            // (It leaps up to it, and is down again in a moment.)
+            let wait = if cost - head < much { 1.8 * wait } else { wait };
+            let known = self.good && self.low.is_none() && self.reply.is_none() && self.t >= self.must.max(KNOWN * self.len);
+            if cost < much {
+                self.good = true;
                 self.set = Some((set, side, None));
+            } else if known {
+                self.len = self.len.min(self.t + GO);
+                self.set = Some((set, side, bad.or(Some(self.t))));
             } else if self.t - bad.unwrap_or(self.t) < wait || self.len - self.t < 0.8 {
                 self.set = Some((set, side, bad.or(Some(self.t))));
             } else {
@@ -500,6 +624,7 @@ impl Bubble {
                 None if never => None,
                 Some((old, at, before)) if never || cost > before * 0.6 => Some((old, at, Some(self.t))),
                 Some(_) => {
+                    self.goes();
                     self.born = self.t;
                     Some((set, side, None))
                 }
@@ -512,15 +637,44 @@ impl Bubble {
 
 /// So far from the middle of its head the tail of a bubble beside that ends (duck units).
 const CHEEK: f32 = 0.80;
-/// How far from the middle of its belly the tail of a bubble beside that ends (duck units).
+/// How far from the middle of its belly the tail of a bubble beside that ends (duck units), and how high that is.
 pub(crate) const LOIN: f32 = 0.74;
+const WAIST: f32 = 0.46;
+/// The same where the screen is too narrow for that, as on a phone: just beside the mouth that people have drawn. The bubble covers a
+/// wing then, and it is smaller; but whoever speaks is to be seen. So many letters are in a line of it at least.
+const HUG: f32 = 0.34;
+const LIPS: f32 = 0.30;
+const SMALLER: f32 = 0.86;
+const FEW: f32 = 4.0;
+/// Instead of a side: it lies on its belly, and the words come from there all the same. And so high its back is then.
+pub(crate) const OVER: f32 = 2.0;
+const BACK: f32 = 0.74;
+
+/// So much room (pixels, from the middle of its belly) it takes to say something close to a mouth that ends there, `ends` pixels from the
+/// middle, with so many letters in a line. `s`: the scale of its letters.
+pub(crate) fn close(ends: f32, letters: f32, s: f32) -> f32 {
+    ends + SMALLER * s * (letters * LETTER + EDGES)
+}
 
 /// On which side its belly says this (see `Bubble::mutter`): on this one, if there is room for that on the screen, else on the other
-/// one, else on neither. `letters`: see `Pet::letters`.
+/// one; else close to it, where there is more room; else on neither. (±0.5: its mouth is over there just now. Then rather close to it
+/// than on the other side.) `letters`: see `Pet::letters`.
 pub(crate) fn beside(words: &str, side: f32, area: Area, spot: Vec2, unit: f32, letters: f32) -> f32 {
-    let far = LOIN * unit + Bubble::broad(words) * area.scale.max(letters);
-    let free = |s: f32| if s > 0.0 { area.x + area.w - spot.x } else { spot.x - area.x };
-    [side, -side].into_iter().find(|s| free(*s) >= far).unwrap_or(0.0)
+    if side == OVER {
+        return side;
+    }
+    let s = area.scale.max(letters);
+    let free = |d: f32| if d > 0.0 { area.x + area.w - spot.x } else { spot.x - area.x };
+    let far = LOIN * unit + Bubble::broad(words) * s;
+    let near = close(HUG * unit, (text::measure(words, LETTER).x / LETTER).min(FEW), s);
+    if side.abs() == 0.5 && (near..far).contains(&free(side)) {
+        return side;
+    }
+    if let Some(d) = [side, -side].into_iter().find(|d| *d != 0.0 && free(*d) >= far) {
+        return d.signum();
+    }
+    let more = if free(side) >= free(-side) { side } else { -side };
+    if more != 0.0 && free(more) >= near { 0.5 * more.signum() } else { 0.0 }
 }
 
 /// On which side of the head it hangs.
@@ -578,9 +732,12 @@ impl Set {
     fn new(lines: Vec<String>, reply: Option<&str>, s: f32) -> Self {
         let wide = lines.iter().map(|l| text::measure(l, (LETTER * s).round()).x).fold(0.0, f32::max);
         let button = reply.map(|r| Vec2::new(text::measure(r, (SMALL * s).round()).x + 22.0 * s, BUTTON * s) * 0.5);
-        let high = (LINE * s).round() * lines.len() as f32 + if reply.is_some() { 25.0 } else { 18.0 } * s;
-        let half = Vec2::new((wide * 0.5 + 15.0 * s).max(button.map_or(22.0 * s, |b| b.x + 24.0 * s)), high * 0.5).ceil();
+        let half = Vec2::new((wide * 0.5 + 15.0 * s).max(button.map_or(22.0 * s, |b| b.x + 24.0 * s)).ceil(), Set::high(lines.len(), reply, s));
         Set { lines, scale: s, half, button }
+    }
+    /// Half as high as it is with so many lines.
+    fn high(lines: usize, reply: Option<&str>, s: f32) -> f32 {
+        (((LINE * s).round() * lines as f32 + if reply.is_some() { 25.0 } else { 18.0 } * s) * 0.5).ceil()
     }
 }
 
@@ -588,15 +745,18 @@ impl Set {
 #[derive(Clone, Debug)]
 struct Hang {
     side: Side,
-    /// Its middle in the picture.
+    /// Its middle in the picture, and where that would be if nothing was in its way.
     mid: Vec2,
+    best: Vec2,
     /// Seen from its middle: where its tail grows, and the tip of it.
     root: Vec2,
     tip: Vec2,
     /// The button is on the left: on the right is the tail.
     flip: bool,
-    /// How bad that would be, in pixels that are covered or cut off. 0: nobody could wish for more.
+    /// How bad that would be, in pixels that are covered or cut off. 0: nobody could wish for more. So much of that is because its head
+    /// comes too close.
     cost: f32,
+    head: f32,
 }
 
 impl Hang {
@@ -614,8 +774,12 @@ struct Room {
     /// How high the top of the head is for each side (see `Side::float`).
     tops: [f32; 3],
     s: f32,
-    /// It is the belly that speaks, on this side. Or the sky above its head is needed for something else, and that to its right, too.
+    /// It is the belly that speaks, on this side; the bubble is close to what is drawn there, and there that ends; and how large the duck is.
     low: Option<Side>,
+    hugs: bool,
+    ends: f32,
+    large: f32,
+    /// The sky above its head is needed for something else; and that to its right, too.
     aside: bool,
     left: bool,
 }
@@ -623,7 +787,7 @@ struct Room {
 impl Room {
     fn new(seen: Rect, boards: Vec<(Rect, f32)>, cam: Cam, tops: [f32; 3], s: f32) -> Self {
         let (pad, down) = (SOFT * s + 3.0, Vec2::Y * DROP * s);
-        Room { seen: Rect { lo: seen.lo + pad - down, hi: seen.hi - pad - down }, boards, cam, tops, s, low: None, aside: false, left: false }
+        Room { seen: Rect { lo: seen.lo + pad - down, hi: seen.hi - pad - down }, boards, cam, tops, s, low: None, hugs: false, ends: 0.0, large: 1.0, aside: false, left: false }
     }
     /// The same for words that have to stay where they are while a stage unrolls around it (see `Bubble::aside`): on a narrow screen it
     /// goes to the middle for that, and gets so small there that the stage has room. As much as there will be beside its cheek then they
@@ -641,8 +805,10 @@ impl Room {
         match (self.low, side) {
             (None, _) => side.spot(self.tops[side.float()]),
             // Over its feet, and beside its belly below the wing.
-            (_, Side::Down) => Vec3::new(0.0, 0.34, 0.0),
-            _ => Vec3::new(LOIN * side.out().x, 0.46, 0.0),
+            (_, Side::Down) => Vec3::new(0.0, 0.34, 0.0) * self.large,
+            (_, Side::Up) => Vec3::new(0.0, BACK, 0.0) * self.large,
+            _ if self.hugs => Vec3::new(HUG * side.out().x, LIPS, 0.0) * self.large,
+            _ => Vec3::new(LOIN * side.out().x, WAIST, 0.0) * self.large,
         }
     }
 
@@ -675,7 +841,7 @@ impl Room {
             let right = if self.left { 900.0 } else { 300.0 };
             let sides = [(Side::Up, up), (Side::Right, right), (Side::Left, 330.0), (Side::Down, down)];
             for (side, rank) in self.low.map_or(sides, |side| [(side, 0.0); 4]) {
-                let cost = self.hang(&set, side).cost + (rank + ugly) * unit;
+                let cost = self.hang(&set, side, Vec2::ZERO).cost + (rank + ugly) * unit;
                 if best.as_ref().is_none_or(|b| cost < b.2) {
                     best = Some((set.clone(), side, cost));
                 }
@@ -691,11 +857,22 @@ impl Room {
     }
 
     /// The best place on one side of the head: right where it should be, or pushed along by the edge of the screen and by
-    /// boards, or pressed onto the head by them when it jumps. Its tail goes on pointing at the head.
-    fn hang(&self, set: &Set, side: Side) -> Hang {
+    /// boards, or pressed onto the head by them when it jumps. Its tail goes on pointing at the head. `slides`: so far it still is
+    /// from there.
+    fn hang(&self, set: &Set, side: Side, slides: Vec2) -> Hang {
         let (s, half, out) = (self.s, set.half, side.out());
         let along = Vec2::new(out.y.abs(), out.x.abs());
         let mut aim = self.cam.at(self.spot(side)) + out * GAP * s;
+        // (So much of the mouth that says it lies under it all the same.)
+        let mut under = 0.0f32;
+        if self.hugs {
+            let edge = if out.x > 0.0 { self.seen.hi.x } else { self.seen.lo.x };
+            let [now, room] = [aim.x, edge - (2.0 * half.x + TAIL * s) * out.x].map(|x| (x - self.cam.x) * out.x);
+            let mouth = (self.ends * self.cam.unit + GAP * s).max(now);
+            let there = mouth.min(room).max(now);
+            aim.x += (there - now) * out.x;
+            under = mouth - there;
+        }
         let (left, right) = (self.seen.lo.x + 9.0 * s, self.seen.hi.x - 9.0 * s);
         if self.cam.x < left || self.cam.x > right {
             // It peeps in from behind the edge of the screen: the curl is at the edge, and below it half a face. Nothing
@@ -715,6 +892,11 @@ impl Room {
             Side::Up if set.button.is_some() => beside + 5.0 * s,
             Side::Up => 0.14 * half.x + s,
             Side::Down => 0.0,
+            // Close to a mouth its upper edge is where it is with one line: more of them go down from there, and not up over that mouth.
+            _ if self.hugs => {
+                let more = half.y - Set::high(1, None, s);
+                (end.y - more) * 0.8 + 5.0 * s - more
+            }
             _ => end.y * 0.8 + 5.0 * s,
         };
         let tail = if set.button.is_some() && side == Side::Up { LONG } else { TAIL };
@@ -730,7 +912,9 @@ impl Room {
             // Pressed onto the head: its tail may get shorter, but the curl is not to be hidden.
             let on = ((best - mid).dot(out) - 5.0 * s).max(0.0) * 2.0 * (half * along).element_sum();
             let lost = (((aim - mid) * along).element_sum().abs() - (end * along).element_sum() - 14.0 * s).max(0.0);
-            4.0 * covers + 8.0 * (off - 1.0).max(0.0) + 3.0 * on + 60.0 * s * lost + 0.5 * s * (mid - best).length()
+            // (That is worth a second line, but not a third one.)
+            let on_mouth = 40.0 * s * under.min(12.0 * s);
+            (4.0 * covers + 8.0 * (off - 1.0).max(0.0) + 3.0 * on + 60.0 * s * lost + 0.5 * s * (mid - best).length() + on_mouth, 3.0 * on)
         };
         let first = fit(best);
         let mut found = (cost(first), first);
@@ -740,12 +924,12 @@ impl Room {
             for (to, way) in [(lo, along), (hi, along), (back, out.abs())] {
                 let mid = fit(first * (Vec2::ONE - way) + to * way);
                 let c = cost(mid);
-                if c < found.0 && (mid - first).dot(out) < 1.0 {
+                if c.0 < found.0.0 && (mid - first).dot(out) < 1.0 {
                     found = (c, mid);
                 }
             }
         }
-        let (cost, mid) = found;
+        let ((cost, head), mid) = (found.0, found.1 + slides);
 
         // The tail, seen from the middle.
         let to = aim - mid;
@@ -764,7 +948,7 @@ impl Room {
             (y, to.y.clamp(y - 14.0 * s, y + 14.0 * s))
         };
         let (root, tip) = (along * root - out * (far - 6.0 * s), along * tip - out * long.clamp(far + 4.0 * s, far + tail * s));
-        Hang { side, mid, root, tip, flip, cost }
+        Hang { side, mid, best, root, tip, flip, cost, head }
     }
 }
 
@@ -903,6 +1087,21 @@ mod tests {
         let mut c = Canvas::new(w, h);
         b.draw(&mut c, &Cam::new(x, h as f32 - 10.0, 100.0, 0.1), 0.0, 1.0);
         (b, c)
+    }
+
+    /// However early it is hushed, it goes on from what one has seen of it.
+    #[test]
+    fn hushed_while_it_opens_it_goes_from_there() {
+        let seen = |b: &Bubble| if b.open() { let (by, a) = b.swing(); a * by.determinant().abs() } else { 0.0 };
+        for n in 0..40 {
+            let mut b = Bubble::default();
+            b.say("先说好，就泡一会儿。");
+            (0..n).for_each(|_| b.step(1.0 / 60.0));
+            let was = if n == 0 { 0.0 } else { seen(&b) };
+            b.hush();
+            b.step(1.0 / 60.0);
+            assert!((seen(&b) - was).abs() < 0.2, "hushed after {n} pictures it goes from {was:.2} to {:.2}", seen(&b));
+        }
     }
 
     #[test]
@@ -1122,7 +1321,85 @@ mod tests {
         let area = Area { x: 100.0, y: 0.0, w: 1000.0, h: 800.0, scale: 1.0 };
         let on = |x: f32, side: f32, area: Area| beside("楼上说的不算。", side, area, Vec2::new(x, 780.0), 74.0, 0.0);
         assert_eq!([on(600.0, 1.0, area), on(600.0, -1.0, area), on(1000.0, 1.0, area), on(200.0, -1.0, area)], [1.0, -1.0, -1.0, 1.0]);
-        assert_eq!(on(295.0, 1.0, Area { w: 390.0, ..area }), 0.0);
+        // On a phone it is close to its belly, where there is more room; and where not even four letters fit there it is before its feet.
+        let phone = Area { w: 390.0, ..area };
+        assert_eq!([on(295.0, 1.0, phone), on(295.0, -1.0, phone), on(300.0, 1.0, phone), on(290.0, -1.0, phone)], [0.5, -0.5, -0.5, 0.5]);
+        assert_eq!(on(210.0, 1.0, Area { w: 220.0, ..area }), 0.0);
+        // Where its mouth is just now its words are, too, if they fit there at all.
+        assert_eq!([on(600.0, 0.5, area), on(980.0, 0.5, area), on(310.0, 0.5, phone), on(1050.0, 0.5, area)], [1.0, 0.5, 0.5, -1.0]);
+        assert_eq!(on(210.0, OVER, Area { w: 220.0, ..area }), OVER);
+    }
+
+    /// On a narrow screen that is close to the mouth that is drawn on it, and hides nothing of that; and when it lies on its belly, over
+    /// its back.
+    #[test]
+    fn its_belly_is_heard_where_there_is_little_room() {
+        for (u, s) in [(120.0, 1.2), (130.0, 1.3), (180.0, 1.3)] {
+            for words in ["我。", "楼上说的不算。", "它刚才偷偷练了三遍，我数的。"] {
+                for (side, at, free) in [
+                    (0.5, Vec2::new(HUG, LIPS), Rect { lo: Vec2::new(-0.9, -0.70), hi: Vec2::new(0.30, -0.10) }),
+                    (-0.5, Vec2::new(-HUG, LIPS), Rect { lo: Vec2::new(-0.30, -0.70), hi: Vec2::new(0.9, -0.10) }),
+                    (OVER, Vec2::new(0.0, BACK), Rect { lo: Vec2::new(-0.9, -0.60), hi: Vec2::new(0.9, 0.0) }),
+                ] {
+                    let mut b = Bubble::default();
+                    b.mutter(words, side);
+                    let feet = Vec2::new(1.5 * u, 3.0 * u);
+                    let mut c = Canvas::new((3.0 * u) as usize, (3.4 * u) as usize);
+                    b.within(0.0, 0.0, c.w as f32);
+                    let cam = Cam::new(feet.x, feet.y, u, 0.21);
+                    let what = format!("{words} at {u}, side {side}");
+                    let free = Rect { lo: feet + free.lo * u, hi: feet + free.hi * u };
+                    for dt in [0.06, 0.05, 0.05, 0.05, 0.79] {
+                        b.step(dt);
+                        c.clear(c.w, c.h);
+                        b.draw(&mut c, &cam, 2.05, s);
+                        assert!(!shows_in(&c, free), "{what}: it hides the mouth at {}", b.t);
+                        let out = (0..c.px.len()).filter(|i| c.px[*i][3] > 0 && ([0, c.w - 1].contains(&(i % c.w)) || i / c.w == 0)).count();
+                        assert_eq!(out, 0, "{what}: over the edge at {}", b.t);
+                    }
+                    let (tip, _) = b.place.unwrap();
+                    let to = (tip - feet) / u * Vec2::new(1.0, -1.0);
+                    assert!((to - at).abs().max_element() < 0.24, "{what}: it points at {to}");
+                }
+            }
+        }
+    }
+
+    /// Close to its mouth they get longer only downwards: with two lines, or three, their upper edge is where it is with one, below that mouth.
+    #[test]
+    fn beside_its_mouth_more_lines_go_down() {
+        for (u, s) in [(120.0, 1.2), (150.0, 1.2), (180.0, 1.3)] {
+            for side in [0.5, -0.5] {
+                let edges = ["我。", "楼上说的不算。", "它刚才偷偷练了三遍，我数的。"].map(|words| {
+                    let mut b = Bubble::default();
+                    b.mutter(words, side);
+                    let mut c = Canvas::new((3.0 * u) as usize, (3.6 * u) as usize);
+                    b.within(0.0, 0.0, c.w as f32);
+                    b.step(1.0);
+                    b.draw(&mut c, &Cam::new(1.5 * u, 3.0 * u, u, 0.21), 2.05, s);
+                    let rows: Vec<usize> = (0..c.h).filter(|y| c.px[y * c.w..(y + 1) * c.w].iter().any(|p| p[3] > 200)).collect();
+                    (b.set.as_ref().unwrap().0.lines.len(), rows[0] as f32, rows[rows.len() - 1] as f32)
+                });
+                assert!(edges[0].0 == 1 && edges[2].0 >= 2 && edges[2].2 > edges[0].2 + 0.8 * LINE * s, "{u}, {side}: {edges:?}");
+                assert!(edges.iter().all(|e| (e.1 - edges[0].1).abs() <= 1.0), "{u}, {side}: lines, upper and lower edge {edges:?}");
+            }
+        }
+    }
+
+    /// Its belly is turned away from people: what that was saying is over at once, and what its beak says is not.
+    #[test]
+    fn a_belly_that_nobody_sees_is_silent() {
+        let after = |low: bool| {
+            let mut b = Bubble::default();
+            if low { b.mutter("它脸红了。", 1.0) } else { b.say("今天也很圆。") }
+            b.step(0.5);
+            for _ in 0..30 {
+                b.turned_away();
+                b.step(1.0 / 60.0);
+            }
+            b.words().is_some()
+        };
+        assert_eq!([after(true), after(false)], [false, true]);
     }
 
     /// When it jumps out, too far and back, its tail does not move: where there is no room for so big a jump it is a smaller one. And
@@ -1552,6 +1829,48 @@ mod tests {
         }
         assert!(bad.is_empty(), "{} {bad:#?}", bad.len());
         assert!(said.len() >= 24, "{}: {said:?}", said.len());
+    }
+
+    /// The same on telephones for as long as they do something together: the ceiling is a button of the page, or a card.
+    const CARDS: [Screen; 5] =
+        [Screen(390.0, 486.0, 130.0, 60.0), Screen(360.0, 394.0, 119.4, 55.4), Screen(390.0, 312.0, 104.7, 55.2), Screen(360.0, 298.0, 80.0, 40.2), Screen(320.0, 260.0, 80.0, 28.0)];
+
+    /// Under a low ceiling it leaps into its tub, and there is no room for a bubble above its head any more. By then people have read what it
+    /// says: it does not open once more before its belly for the rest of its time.
+    #[test]
+    fn words_that_have_been_read_do_not_open_again_somewhere_else() {
+        use crate::acts::together::DEEDS;
+        let (mut duck, mut bad, mut said) = (There::new(), Vec::new(), 0);
+        for on in CARDS.into_iter().chain([PHONES[0], DESK]) {
+            for deed in DEEDS {
+                for nth in 0..3 {
+                    duck.go(on, nth);
+                    duck.0.means = if on.0 < 1000.0 { crate::pet::Means::Touch } else { crate::pet::Means::Desk };
+                    duck.0.play(crate::acts::by_name("do", deed.name).unwrap(), 0.3);
+                    let mut was: Option<(String, Side, f32)> = None;
+                    for i in 0..2700 {
+                        duck.tick();
+                        // (A picture now and then is enough to see where they hang.)
+                        let Some(side) = (duck.0.words().is_some() && i % 4 == 0).then(|| duck.side()).flatten() else { continue };
+                        let b = &duck.0.bubble;
+                        match &mut was {
+                            Some(w) if w.0 == b.words && b.t > w.2 => {
+                                if w.1 != side {
+                                    bad.push(format!("{on:?}, {} {nth}, {:.2} s: 「{}」 from {:?} to {side:?}; it has stood for {:.2} of {:.2} s", deed.name, i as f32 / 60.0, b.words, w.1, b.t, b.len));
+                                }
+                                (w.1, w.2) = (side, b.t);
+                            }
+                            _ => {
+                                said += 1;
+                                was = Some((b.words.clone(), side, b.t));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{} of {said}: {bad:#?}", bad.len());
+        assert!(said > 200, "{said}");
     }
 
     /// The page shows it smaller while it plays. Its letters are set for that at once, but the duck takes a moment to get there, and the

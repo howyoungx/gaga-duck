@@ -598,6 +598,48 @@ fn it_hides_the_corn_between_two_pages() {
     r.until(2.0, "it says why", |r| r.said("read.stuck") == 1);
 }
 
+/// The ribbon of the book has caught on its tuft, and just then it is wanted elsewhere, or somebody lifts it. It has hung down on one side
+/// of its face until now, and does not swing over to the other one; it goes back into the book and is gone with that, and not from one
+/// picture to the next.
+#[test]
+fn a_ribbon_that_is_not_out_yet_goes_with_the_book() {
+    for end in ["hat", "page"] {
+        let begins = || Reader::new(0).with(&format!("read,umbrella+{end}"));
+        // (So long it takes until that is out of the book.)
+        let out = begins().until(45.0, "it wears it", |r| r.l.p.wears().is_some());
+        // (Whoever lifts it needs a moment for that.)
+        for (how, all) in [("sent away", [0.36, 0.20, 0.04]), ("fed", [0.36, 0.20, 0.04]), ("lifted", [0.40, 0.34, 0.28])] {
+            for before in all {
+                let mut r = begins();
+                r.go(out - before);
+                // To the left of its beak, to the right of that, and all of it.
+                let sides = |r: &mut Reader| [r.seen(-1.4..-0.12, 0.6..2.6, ribbon), r.seen(0.12..1.4, 0.6..2.6, ribbon), r.seen(-1.6..1.6, -0.6..3.4, ribbon)];
+                let mut all = vec![sides(&mut r)];
+                let at = r.px(0.0, 1.45);
+                match how {
+                    "sent away" => r.l.p.command(id::HIDE),
+                    "fed" => r.l.p.command(id::EAT),
+                    _ => {
+                        r.l.p.frame();
+                        r.l.p.pointer(Pointer::Down(at));
+                    }
+                }
+                for i in 1..=24 {
+                    if how == "lifted" {
+                        r.l.p.pointer(Pointer::Move(at - Vec2::Y * 7.0 * i as f32));
+                    }
+                    r.step();
+                    all.push(sides(&mut r));
+                }
+                let text = format!("{end}, {how} {before} s before it is out: {all:.3?}");
+                assert!(all.iter().all(|a| a[0] < 0.02), "the other side: {text}");
+                assert!(all.windows(2).all(|w| w[0][2] - w[1][2] < 0.08), "all at once: {text}");
+                assert!(all[24][2] < 0.01, "it stays: {text}");
+            }
+        }
+    }
+}
+
 /// It whistles, its beak in the air, and then it is with the book again: it gets there, and does not jump.
 #[test]
 fn its_head_does_not_jump() {

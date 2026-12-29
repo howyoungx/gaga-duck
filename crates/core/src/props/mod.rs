@@ -7,6 +7,7 @@ pub mod bundle;
 pub mod calendar;
 pub mod chick;
 pub mod crate_box;
+pub mod crayon;
 pub mod desk;
 pub mod egg;
 #[cfg(test)]

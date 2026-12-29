@@ -7,7 +7,7 @@
 use crate::pose::Pose;
 use crate::raster::hex;
 use crate::shape::*;
-use crate::util::smooth;
+use crate::util::smooth_inlined as smooth;
 use glam::{Quat, Vec2, Vec3};
 
 /// Joints.

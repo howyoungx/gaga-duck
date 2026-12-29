@@ -5,7 +5,7 @@ mod common;
 use common::{at, Life};
 use gaga_core::acts;
 use gaga_core::acts::together::DEEDS;
-use gaga_core::glam::{vec2, Vec2};
+use gaga_core::glam::{vec2, vec3, Vec2};
 use gaga_core::memory::Past;
 use gaga_core::menu::id;
 use gaga_core::pet::{Area, Ask, Means, Pointer};
@@ -525,6 +525,37 @@ fn its_eyes_are_covered_in_every_mood() {
     }
 }
 
+/// They find it while it has its wings before its eyes, from the front or when it has turned aside for its laugh: up it leaps from the way it
+/// stands, and is not another duck in the next picture.
+#[test]
+fn found_it_leaps_from_the_way_it_stood() {
+    for (aside, waits) in [(false, 0.3), (false, 1.0), (true, 0.0), (true, 0.2), (true, 0.5)] {
+        let mut l = desk("screen");
+        until(&mut l, 3.0, |l| l.p.pose().head.x < -0.2);
+        if aside {
+            until(&mut l, HIDES, |l| l.p.pose().yaw.abs() > 1.15);
+        }
+        runs(&mut l, waits);
+        l.p.frame();
+        // (Its forehead: there one sees that it turns about as well.)
+        let brow = |l: &Life| l.p.where_is(vec3(0.0, 1.45, 0.62));
+        let (at, mut was) = (spot(&l, 0.0, 1.0), brow(&l));
+        l.p.pointer(Pointer::Down(at));
+        let mut all = vec![];
+        for i in 0..8 {
+            if i == 3 {
+                l.p.pointer(Pointer::Up(at));
+            }
+            l.step(1.0 / 60.0);
+            let now = brow(&l);
+            all.push(now.distance(was) / l.p.unit());
+            was = now;
+        }
+        assert!(all[0] < 0.15, "aside: {aside}, after {waits} s: in the first picture its forehead goes {all:.2?} duck units");
+        until(&mut l, 0.6, |l| cheers(l));
+    }
+}
+
 /// It goes as long as nobody stirs, a body's length, and stands still when somebody does: they need not go away for that. And when it
 /// has been found it has nothing more to say about not being there.
 #[test]
@@ -837,6 +868,52 @@ fn the_two_chicks_come_and_go_in_a_cloud() {
     }
     assert!(most < 600, "{most} pixels are gone in one picture");
     until(&mut l, 3.0, |l| l.p.together().is_none());
+}
+
+/// So much of the first of two pictures is bare in the second one, wherever those are on the desktop.
+fn bares(a: &(Vec2, usize, Vec<[i32; 4]>), b: &(Vec2, usize, Vec<[i32; 4]>)) -> usize {
+    let by = a.0 - b.0;
+    let there = |i: usize| {
+        let (x, y) = ((i % a.1) as f32 + by.x, (i / a.1) as f32 + by.y);
+        if x >= 0.0 && y >= 0.0 && (x as usize) < b.1 { b.2.get(y as usize * b.1 + x as usize).map_or(0, |p| p[3]) } else { 0 }
+    };
+    a.2.iter().enumerate().filter(|(i, p)| p[3] > 200 && there(*i) < 60).count()
+}
+
+/// It is wanted elsewhere while it is in the pot, or while a cloud hides how it gets in there. What is there already goes by in its own time;
+/// the cloud that it comes out of stands on the ground, before the pot; and out of that comes a duck that stands there, and none that
+/// comes up out of the ground.
+#[test]
+fn out_of_the_pot_it_comes_in_a_cloud_on_the_ground() {
+    for end in ["early", "chicks"] {
+        for (waits, what) in [(0.0, id::HIDE), (0.03, id::HIDE), (0.08, id::HIDE), (0.08, id::BED), (0.7, id::HIDE), (1.1, id::HIDE), (1.1, id::BED)] {
+            let mut l = desk(&format!("yours+{end}"));
+            until(&mut l, 9.0, |l| said(l, "cross"));
+            until(&mut l, 6.0, |l| l.p.words().is_none());
+            until(&mut l, 3.0, |l| l.p.pose().at.y < -0.3);
+            runs(&mut l, waits);
+            let (u, ground) = (l.p.unit(), l.p.spot.y);
+            let mut last = picture(&mut l);
+            l.p.command(what);
+            let (mut gone, mut low, mut deep) = (0, 0, 0.0f32);
+            for i in 0..22 {
+                l.step(1.0 / 60.0);
+                let now = picture(&mut l);
+                gone = gone.max(bares(&last, &now));
+                low = low.max(now.2.iter().enumerate().filter(|(i, p)| p[3] > 200 && now.0.y + (i / now.1) as f32 > ground + 0.40 * u).count());
+                // (As soon as one can see it, it stands there.)
+                if i > 6 {
+                    deep = deep.min(l.p.pose().at.y);
+                }
+                last = now;
+            }
+            let how = format!("{end}, {waits} s after it has got in there, {what}");
+            assert!(gone < 12_000, "{how}: {gone} pixels are bare from one picture to the next");
+            // (The two who were under the crate have a cloud of their own.)
+            assert!(low < 4000, "{how}: {low} pixels are far below the ground");
+            assert!(deep > -0.12, "{how}: it comes up out of the ground, from {deep}");
+        }
+    }
 }
 
 /// Being found is worth something there and then: whoever sends it away in the middle has played with it all the same.

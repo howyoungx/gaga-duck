@@ -188,10 +188,11 @@ impl Weather {
         }
         self.prints.retain(|p| p.t < DRY * p.wet && p.at.x.abs() < 6.0 && p.at.y.abs() < 0.6);
         self.dries &= !self.prints.is_empty();
-        // Out of sight: nobody sees it dry up.
-        if self.pool_at.x.abs() > 6.0 || (self.pool_at.y - FORE).abs() > 0.6 {
+        // Out of sight: nobody sees it dry up. (When the duck is lifted off it, that is soon: it gets smaller on the way there.)
+        if self.pool_at.x.abs() > 6.0 {
             self.pool = 0.0;
         }
+        self.pool = self.pool.min(smooth(0.6, 0.15, (self.pool_at.y - FORE).abs()));
     }
     /// The duck went the other way: what lies on the desktop stays there.
     fn move_by(&mut self, d: Vec2) {

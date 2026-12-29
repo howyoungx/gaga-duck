@@ -15,8 +15,9 @@ const STATE = ['hour', 'minute', 'ahead', 'bedtime', 'asleep', 'away', 'mood', '
 const CALM = 210
 /// Whatever is marked like this lies above the duck.
 const ABOVE = '[data-above]'
+const BUTTONS = 'a, button, input, select, label, summary'
 
-export async function gaga(stage, { program = fetch(new URL('gaga.wasm', import.meta.url)), ground = () => stage.clientHeight, roof = () => 0, zoom = () => 1, x: startX = 0.5, kept = '' } = {}) {
+export async function gaga(stage, { program = fetch(new URL('gaga.wasm', import.meta.url)), ground = () => stage.clientHeight, roof = () => 0, zoom = () => 1, hangs = () => false, x: startX = 0.5, kept = '' } = {}) {
   const file = await program
   if (!file.ok) throw new Error(`gaga.wasm: ${file.status}`)
   const code = await (WebAssembly.compileStreaming ? WebAssembly.compileStreaming(file) : file.arrayBuffer().then(b => WebAssembly.compile(b)))
@@ -109,7 +110,7 @@ export async function gaga(stage, { program = fetch(new URL('gaga.wasm', import.
   let fine = 1, finest = 1
   // The picture lies in the program's memory; `home` is where that was when it was last looked at. When the memory has
   // moved, Safari does not even let us ask the old picture whether it is still there.
-  let picture = null, home = null, from = 0, size = ''
+  let picture = null, home = null, from = 0, size = '', corner = [0, 0]
   const show = () => {
     const [x, y, wide, high, px, l, t, r, b] = numbers(Int32Array, w.frame(), 9)
     let all = false
@@ -130,6 +131,7 @@ export async function gaga(stage, { program = fetch(new URL('gaga.wasm', import.
     // Only what has changed, if this canvas has seen the rest.
     if (all) ink.putImageData(picture, 0, 0)
     else if (r > l) ink.putImageData(picture, 0, 0, l, t, r - l, b - t)
+    corner = [x, y]
     canvas.style.transform = `translate3d(${x / fine}px,${y / fine + state.roof}px,0)`
   }
   /// For the style sheet: is it to be seen?
@@ -149,6 +151,7 @@ export async function gaga(stage, { program = fetch(new URL('gaga.wasm', import.
     if (finest - fine < 0.1) fine = finest
     state.roof = roof()
     w.desktop(stage.clientWidth, ground() - state.roof, fine, z)
+    w.hangs(hangs() ? 1 : 0)
   }
   // As sharp as the screen allows if that leaves time to spare, coarser if it does not: half a frame is enough, for a duck
   // that hangs from a finger costs twice as much as one that stands. Not in its first seconds: until the browser has made
@@ -173,6 +176,8 @@ export async function gaga(stage, { program = fetch(new URL('gaga.wasm', import.
   const settle = comes => {
     const tell = waits
     waits = null
+    // Who has asked for it looks on now, also with a hand that keeps still.
+    if (comes) touched = performance.now() + 1500
     tell?.(comes)
   }
 
@@ -193,7 +198,7 @@ export async function gaga(stage, { program = fetch(new URL('gaga.wasm', import.
   /// Lets it live up to this moment. What it does and wants comes out of here.
   const live = t => {
     w.clock(...now())
-    w.world((t - touched) / 1000, t - typed < 2000 ? 1 : 0, hush || document.fullscreenElement ? 1 : 0)
+    w.world(Math.max(t - touched, 0) / 1000, t - typed < 2000 ? 1 : 0, hush || document.fullscreenElement ? 1 : 0)
     const n = w.tick(Math.min(Math.max(t - last, 0) / 1000, 0.25))
     last = t
     for (let i = 0; i < n; i++) {
@@ -285,14 +290,32 @@ export async function gaga(stage, { program = fetch(new URL('gaga.wasm', import.
     const b = stage.getBoundingClientRect()
     return [(e.clientX - b.left) * fine, (e.clientY - b.top - state.roof) * fine]
   }
+  /// Below the ground, among the buttons on which it stands.
+  const low = e => e.clientY - stage.getBoundingClientRect().top > ground() + 4
+  /// It stands in front of everything on the page but this: what lies above it there, and those buttons. The tub for its bath comes nearer to
+  /// us than the duck, and hangs over them for some seconds: whoever presses one of them still means that. A game keeps all that is around
+  /// it. (But where the duck only runs after the mouse there is nothing to press. That comes over the cards on the way: whoever presses one
+  /// there means that, or the sign on it that ends the game.)
+  const above = e => {
+    if (e.target.closest?.(ABOVE)) return true
+    if (!e.target.closest?.(BUTTONS)) return false
+    return state.grips ? act === 'catch' && e.pointerType === 'mouse' && blank(e) : low(e)
+  }
+  /// Nothing can be seen there of the duck, nor of what belongs to it. (Where a game takes presses as well it leaves a trace of colour that
+  /// nobody sees. Asked of the program and not of the canvas: that would have to be fetched back first.)
+  const blank = e => {
+    const [x, y] = spot(e).map((v, i) => Math.floor(v) - corner[i]), { width, height } = canvas
+    return x < 0 || y < 0 || x >= width || y >= height || new Uint8Array(w.memory.buffer)[(from >>> 0) + (y * width + x) * 4 + 3] < 8
+  }
   /// The spot of the duck that is meant by a press here, or nothing. Fingers are thick, and a mouse is not.
   const aim = (e, finger) => {
-    if (gone || !here() || e.target.closest?.(ABOVE)) return null
+    if (gone || !here() || above(e)) return null
     const [x, y] = spot(e)
     // Above its roof a press is meant for the page, whatever comes by there.
     if (y < 0) return null
-    // (But a finger on a button means that, even close to the duck: nobody would get to press it as long as that stands there.)
-    const thick = finger && !e.target.closest?.('a, button, input, select, label') ? 16 : 0
+    // (But a finger on a button means that, even close to the duck: nobody would get to press it as long as that stands there. And between
+    // two buttons it does not reach up to the duck.)
+    const thick = finger && !low(e) && !e.target.closest?.(BUTTONS) ? 16 : 0
     const [hit, tx, ty] = numbers(Float32Array, w.aim(x, y, thick * fine), 3)
     return hit ? { x, y, tx, ty } : null
   }
@@ -325,10 +348,12 @@ export async function gaga(stage, { program = fetch(new URL('gaga.wasm', import.
   document.addEventListener('mousedown', e => { if (held) e.preventDefault() }, true)
   document.addEventListener('pointermove', e => {
     if (gone || (held ? held.id !== e.pointerId : e.pointerType === 'touch')) return
+    // (The button came up where nobody has told us.)
+    if (held && e.pointerType === 'mouse' && !(e.buttons & 1)) return up(3)(e)
     const [x, y] = spot(e)
     w.pointer(0, x + (held?.dx ?? 0), y + (held?.dy ?? 0))
     if (held) held.far = Math.max(held.far, Math.hypot(x - held.x, y - held.y) / fine)
-    if (!held) root.classList.toggle('on-duck', here() && w.cursor() === 1 && !e.target.closest?.(ABOVE))
+    if (!held) root.classList.toggle('on-duck', here() && w.cursor() === 1 && !above(e))
     const off = Math.hypot(x / fine - state.x, y / fine + state.roof - state.y) / state.unit
     if (held || off < 5) hurry()
     if (held || off < 3) sound.near()
@@ -351,7 +376,13 @@ export async function gaga(stage, { program = fetch(new URL('gaga.wasm', import.
   }
   document.addEventListener('pointerup', up(2))
   document.addEventListener('pointercancel', up(3))
-  stage.addEventListener('lostpointercapture', up(3))
+  // (Some browsers take the mouse away from us as soon as any of its buttons comes up. If that was another one the hand is still there. Asked
+  // for a pointer that has nothing pressed they give nothing back, and do not say so.)
+  stage.addEventListener('lostpointercapture', e => {
+    if (held?.id !== e.pointerId) return
+    try { stage.setPointerCapture(e.pointerId) } catch { /* the finger is gone */ }
+    if (!stage.hasPointerCapture(e.pointerId)) up(3)(e)
+  })
   root.addEventListener('mouseleave', far)
   // Something that it holds open for people: over that the wheel turns pages, and the page stays where it is. (Only while they do
   // something together the browser has to ask before it scrolls.)

@@ -399,3 +399,26 @@ fn nothing_of_it_is_cut_off() {
         assert!(storm || torn(&l), "seed {i}: {:?}", l.did);
     }
 }
+
+/// The page that has come off lies before the calendar, and when that is put away it gets smaller with it: and so does its shade.
+#[test]
+fn the_page_takes_its_shade_along() {
+    let mut l = Life::new(at(0, 15, 0));
+    begin(&mut l, EVE, 23, 0);
+    l.go(6.0);
+    assert!(stands(&mut l));
+    l.p.play(acts::by_name("midnight", "").unwrap(), 0.3);
+    // (It is not that late, and so the old page is there again in a moment.)
+    let mut there = vec![];
+    for _ in 0..60 * 6 {
+        l.step(1.0 / 60.0);
+        let (from, f) = (l.p.spot.x + 1.0 * l.p.unit(), l.p.frame());
+        let beside = |i: usize| (f.x + (i % f.body.w) as i32) as f32 > from;
+        there.push([&f.body, &f.air].iter().flat_map(|c| c.px.iter().enumerate()).filter(|(i, _)| beside(*i)).map(|(_, p)| p[3] as f32 / 255.0).sum::<f32>());
+    }
+    let gone: Vec<usize> = (1..there.len()).filter(|k| there[*k] < 1.0 && there[k - 1] >= 1.0).collect();
+    assert!(!gone.is_empty(), "it does not go: {there:?}");
+    for k in gone {
+        assert!(there[k - 1] < 40.0, "after {:.2} s {:.0} pixels of it are gone at once", k as f32 / 60.0, there[k - 1]);
+    }
+}

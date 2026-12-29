@@ -2,7 +2,7 @@
 //!
 //! All places on the desktop are in its real pixels. Everything on the duck is in duck units (see pose.rs).
 //! What fingers do to it is in touch.rs, the menu in menu.rs, what is kept on disk in save.rs.
-use crate::acts::{self, gloom::{self, Pines}, sign::{self, Held}, together::{self, Pad, Worn}, weather::Weather, year::{self, Year}, Act, Ctx, Flow, Room, Skin, Touch};
+use crate::acts::{self, gloom::{self, Pines}, pond::Pond, sign::{self, Held}, together::{self, Pad, Worn}, weather::Weather, year::{self, Year}, Act, Ctx, Flow, Room, Skin, Touch};
 use crate::book::{self, Book};
 use crate::brain::{self, Brain, Wish};
 use crate::bubble::{self, keep_clear, Bubble};
@@ -17,14 +17,15 @@ use crate::mood::{today, Band, Mood};
 use crate::pace;
 use crate::pose::{Pose, Stand};
 use crate::raster::Raster;
+use crate::reach::Reach;
 use crate::reads::{self, Reads};
-use crate::rig::{Cam, Part, Region, Rig};
+use crate::rig::{Cam, Part, Region, Rig, TILT};
 use crate::soft::{Feel, Node, Soft, JELLY};
 use crate::synth::{Cue, Throat};
 use crate::touch::Press;
-use crate::util::{glide, smooth, Bags, Now, Rng};
+use crate::util::{glide, lerp, smooth, Bags, Now, Rng};
 use glam::{Vec2, Vec3};
-use std::f32::consts::TAU;
+use std::f32::consts::{PI, TAU};
 
 pub use crate::touch::{Cursor, Pointer};
 
@@ -172,6 +173,9 @@ pub struct Pet {
     /// What it says is written at this scale at least: on a phone, a game leaves the duck so small that nobody could
     /// read it. 0: as big as everything else on its screen.
     pub letters: f32,
+    /// What stands before its feet may hang over the lower edge of the free space: on a telephone that is where the page has its own
+    /// buttons, and they take presses all the same. (Everywhere else it is a taskbar; see `together::clears`.)
+    pub hangs: bool,
     /// How far the edge of the screen pushed it back just now (duck units).
     wall: Vec2,
     pub now: Now,
@@ -190,15 +194,23 @@ pub struct Pet {
     pub asked: bool,
     /// It has taken that up by itself: nobody has touched it for that, nor asked for it.
     pub(crate) own: bool,
-    /// An act that was cut short, while it packs up its things (`Act::pack`).
+    /// An act that was cut short, while it packs up its things (`Act::pack`), and where the duck stood then: they stay there, whatever
+    /// that does next.
     pub(crate) rest: Option<Box<dyn Act>>,
+    pub(crate) stood: Vec2,
     pub(crate) pose: Pose,
     /// The pose as the acts alone make it, without life, hand and springs; and the one it glides over from.
     pub(crate) plain: Pose,
     from: Pose,
+    /// So far the act has turned it since then: on and on the way round it has begun, even when the other one gets shorter.
+    turned: f32,
+    /// How the last act was looked at when it ended (see `eye`).
+    eyed: [f32; 3],
+    /// What its wings held on to when it was given a sign: they need a moment to let go of that.
+    lets: [Reach; 2],
     fade: f32,
     fade_len: f32,
-    /// How much picture that act had: the pose is still half of its making.
+    /// How much picture that act had: the pose is still half of its making. Later only what is left of it that is still needed.
     old: Room,
     /// So much more picture than its act has asked for, on the left, above, on the right and below (duck units). Pulled,
     /// thrown or cut short, things fly where nobody has foreseen it (see `frame`).
@@ -215,6 +227,8 @@ pub struct Pet {
     pub(crate) year: Option<Year>,
     /// What is left on it of what they have done together.
     pub(crate) worn: Option<Worn>,
+    /// What people have drawn on it, say: that is in here and nowhere else (`Ctx::keeps`).
+    pub(crate) keeps: crate::acts::Keeps,
     /// Where they have just pressed what goes on between them (acts/together/pad.rs).
     pub(crate) pad: Pad,
     /// How it says that it will not while it does it already, and for how long it has done so (acts/together/balk.rs).
@@ -222,6 +236,8 @@ pub struct Pet {
     /// Its menu is open, and it reads along.
     pub(crate) reads: Reads,
     pub(crate) rig: Rig,
+    /// The camera of the last picture: `rig` is bent for that. None: there was none yet.
+    lens: Option<Cam>,
     raster: Raster,
     pub(crate) body: Canvas,
     air: Canvas,
@@ -236,7 +252,7 @@ pub struct Pet {
     /// What there was last time in front of it, and on `air`. None: whatever is there now is new.
     pub(crate) shown: Option<[Drawn; 2]>,
     /// All that the shadows depend on, as they lie on `air`: the duck's, and that of its calendar.
-    shade: (Option<[f32; 15]>, Option<[f32; 3]>),
+    shade: (Option<[f32; 16]>, Option<[f32; 3]>),
     /// Seconds since the last picture, and how fast the duck moved from that to the one before (pixels a second, on a
     /// screen of the usual fineness). None: other things are there than before, so nobody knows.
     since: f32,
@@ -289,6 +305,8 @@ const SPILL: f32 = 0.4;
 const SPILLS: f32 = 2.4;
 /// Between two pictures: whoever has seen none for longer than that has been away (seconds).
 const GAP: f32 = 1.0;
+/// So long a wing needs to come back from what it held.
+const LETS_GO: f32 = 0.2;
 /// Nobody waits longer for an answer, whatever it has in its beak (seconds).
 const WAITS: f32 = 2.2;
 const NOWHERE: Area = Area { x: 0.0, y: 0.0, w: 1280.0, h: 720.0, scale: 1.0 };
@@ -314,6 +332,7 @@ impl Pet {
             unit: UNITS[1],
             growth: 0.0,
             letters: 0.0,
+            hangs: false,
             wall: Vec2::ZERO,
             now,
             skew: 0.0,
@@ -328,9 +347,13 @@ impl Pet {
             asked: false,
             own: false,
             rest: None,
+            stood: Vec2::ZERO,
             pose: Pose::default(),
             plain: Pose::default(),
             from: Pose::default(),
+            turned: 0.0,
+            eyed: [TILT, 0.0, 2.05],
+            lets: Default::default(),
             fade: 0.0,
             fade_len: 0.0,
             old: Room::default(),
@@ -344,10 +367,12 @@ impl Pet {
             sky: Weather::default(),
             year: None,
             worn: None,
+            keeps: None,
             pad: Pad::default(),
             pout: None,
             reads: Reads::default(),
             rig,
+            lens: None,
             raster: Raster::new(8, 8),
             body: Canvas::default(),
             air: Canvas::default(),
@@ -499,7 +524,7 @@ impl Pet {
 
     /// The program has started: hatches, says hello, sleeps on or is still away, whatever time and memory say.
     pub fn begin(&mut self) {
-        (self.sign, self.pines) = (None, Pines::default());
+        (self.sign, self.pines, self.worn, self.keeps) = (None, Pines::default(), None, None);
         let off = self.now.unix - self.mood.last;
         self.off = off.max(0.0);
         if off < 0.0 {
@@ -544,7 +569,7 @@ impl Pet {
     /// The same while it still grows or shrinks. Who hides behind the edge of the screen, or is on its way out, has its place there.
     pub fn stays_in(&mut self) {
         if !self.act.strays() {
-            self.spot = self.keep(self.spot);
+            self.shift(self.keep(self.spot) - self.spot);
         }
         self.home = self.keep(self.home);
     }
@@ -554,7 +579,8 @@ impl Pet {
     }
     /// The screens have changed: it lives there now, or as near to it as there is a screen.
     pub fn put(&mut self, p: Place) {
-        (self.spot, self.home, self.memory.edge) = (p.home, p.home, p.edge);
+        self.shift(p.home - self.spot);
+        (self.home, self.memory.edge) = (p.home, p.edge);
         self.come_home();
         if crate::acts::edge::left(self) {
             self.memory.edge = 0;
@@ -580,6 +606,15 @@ impl Pet {
     fn script(&self) -> f32 {
         self.area().scale.max(self.letters)
     }
+    /// So far from it is what it has left behind (`rest`), duck units, y down like the desktop. (Fingers are quick, and that is gone in a
+    /// moment: from there on it goes along, or the picture would have to be as large as the whole way.)
+    fn left(&self) -> Vec2 {
+        if self.rest.is_some() { ((self.stood - self.spot) / self.unit()).clamp_length_max(2.0) } else { Vec2::ZERO }
+    }
+    /// The desktop itself moves, or its screens are others now, and the duck goes along with all that is there.
+    pub fn shift(&mut self, by: Vec2) {
+        (self.spot, self.stood) = (self.spot + by, self.stood + by);
+    }
     /// The stage of the last game is just being put away.
     pub(crate) fn rolls_up(&self) -> bool {
         self.rest.as_ref().is_some_and(|r| r.stage().is_some())
@@ -603,6 +638,7 @@ impl Pet {
 
     /// Ends what it is doing and begins something else, gliding over within `fade` seconds.
     pub fn play(&mut self, act: Box<dyn Act>, fade: f32) {
+        self.eyed = self.eye();
         // Cut short while it is still gliding over: then it is still where the act before that one had it.
         self.old = if self.fade < self.fade_len { self.old.with(self.act.room()) } else { self.act.room() };
         self.spill = [0.0; 4];
@@ -612,16 +648,25 @@ impl Pet {
                 // In the middle of a game: what people have won in it is written down.
                 self.asks.push(Ask::Save);
             }
-            self.rest = Some(old);
+            self.cues.extend(old.parting());
+            (self.rest, self.stood) = (Some(old), self.spot);
         }
         self.act_t = 0.0;
         self.pines.end();
         self.dark = None;
         (self.asked, self.own) = (false, false);
         acts::trip::nears(&mut self.plain);
-        self.from = self.plain;
+        (self.from, self.turned) = (self.plain, 0.0);
         self.fade = 0.0;
         self.fade_len = fade;
+        self.trims();
+    }
+    /// As soon as it stands as the new act has it, nothing needs the picture of the old one any more but its hearts: they still fly about
+    /// there for a while.
+    fn trims(&mut self) {
+        if self.fade >= self.fade_len {
+            self.old = self.fx.holds(self.old, self.act.room());
+        }
     }
     /// Quiet company: so many more seconds on its egg (see `Ctx::brooding`).
     pub fn brooding(&self) -> Option<f64> {
@@ -695,7 +740,8 @@ impl Pet {
     }
     /// Its belly says this, on this side of it if there is room (see `Ctx::mutter`).
     pub fn mutter(&mut self, words: &str, side: f32) {
-        self.bubble.mutter(words, bubble::beside(words, side, self.area(), self.spot, self.unit(), self.letters));
+        let spot = self.spot + Vec2::X * self.act.voice() * self.unit();
+        self.bubble.mutter(words, bubble::beside(words, side, self.area(), spot, self.unit() * self.pose.size, self.letters));
     }
     /// What stands in its bubble now.
     pub fn words(&self) -> Option<&str> {
@@ -750,8 +796,12 @@ impl Pet {
         // One stage after the other: a game does not begin before that of the last one has been put away. (Nor with a press from before:
         // its stage would be there at once.)
         let waits = self.rolls_up() && self.act.stage().is_some();
-        let at = self.spot - self.corner();
-        let skin = Skin { rig: &self.rig, cam: Cam::new(at.x, at.y, unit, self.act.tilt()) };
+        // (The skin is as it is in the last picture, so that is looked at through the camera of that: a page may have other pixels by now.)
+        let cam = self.lens.unwrap_or_else(|| {
+            let at = self.spot - self.corner();
+            Cam::new(at.x, at.y, unit, self.eye()[0])
+        });
+        let skin = Skin { rig: &self.rig, cam };
         let flow = {
             let mut c = Ctx {
                 dt,
@@ -786,6 +836,7 @@ impl Pet {
                 areas: &self.areas,
                 unit,
                 letters: self.letters,
+                hangs: self.hangs,
                 walk: &mut step,
                 wall: std::mem::take(&mut self.wall),
                 hand: &self.hand,
@@ -794,12 +845,17 @@ impl Pet {
                 skin,
                 bubble: &mut self.bubble,
                 sign: &mut self.sign,
+                keeps: &mut self.keeps,
             };
             if waits { Flow::Stay } else { self.act.step(&mut c) }
         };
         self.pad.step(self.act.pads(), self.hand.pointer, area.scale, dt);
-        if self.rest.as_mut().is_some_and(|r| !r.pack(dt)) {
-            self.rest = None;
+        if let Some(r) = &mut self.rest {
+            let some = r.pack(dt);
+            r.comes(&mut self.from);
+            if !some {
+                self.rest = None;
+            }
         }
         let was = self.spot;
         self.spot += step * unit;
@@ -813,8 +869,16 @@ impl Pet {
             }
         }
         self.fade += dt;
+        self.trims();
         let k = if self.fade_len > 0.0 { smooth(0.0, self.fade_len, self.fade) } else { 1.0 };
         let mut pose = if k < 1.0 { gloom::over(&self.from, &goal, k) } else { goal };
+        if k < 1.0 {
+            // (Once, and not in every picture: with its back to us both ways are as long, and it would start on one of them and end on the
+            // other.)
+            self.turned += (goal.yaw - self.from.yaw - self.turned + PI).rem_euclid(TAU) - PI;
+            pose.yaw = self.from.yaw + self.turned * k;
+            Pond::out(&self.from, &goal, k, &mut pose);
+        }
         self.plain = pose;
         together::pouts(self, &mut pose, dt);
         reads::wear(self, &mut pose, dt);
@@ -859,18 +923,25 @@ impl Pet {
             if !s.hold(&mut pose, self.act.name(), &mut self.rig, &self.soft, self.spot / unit, dt) {
                 self.sign = None;
             }
+            for (r, was) in self.rig.reach.iter_mut().zip(&mut self.lets) {
+                was.grip -= dt / LETS_GO;
+                if was.grip > r.grip {
+                    *r = *was;
+                }
+            }
         }
         if self.sign.is_none() {
             // The next one comes out of nothing.
             self.plain.stand = Stand { size: 0.0, grip: [0.0; 2], ..Stand::default() };
             for (r, to) in self.rig.reach.iter_mut().zip(self.act.reach()) {
                 // Whoever is cut short lets go at once: the wing needs a moment to come back.
-                let left = r.grip - dt / 0.2;
+                let left = r.grip - dt / LETS_GO;
                 if to.grip > 0.0 {
                     *r = to;
                 }
                 r.grip = to.grip.max(left).max(0.0);
             }
+            self.lets = self.rig.reach;
         }
         let lifted = self.fingers(&pose, dt);
         if !self.spot.is_finite() {
@@ -935,6 +1006,7 @@ impl Pet {
         (self.press, self.hand, self.soft) = (Press::None, Hand::default(), Soft::default());
         (self.pose, self.plain) = (Pose::default(), Pose::default());
         self.spot = if self.home.is_finite() { self.home } else { Vec2::ZERO };
+        self.stood = self.spot;
         self.come_home();
         self.play(Box::new(acts::idle::Idle::default()), 0.0);
         self.redraw();
@@ -960,15 +1032,48 @@ impl Pet {
     }
 
     /// Where its face is on the desktop, while it just stands about there, or lets people wait: a menu beside that lets them see how it
-    /// reads along.
+    /// reads along. It goes down to where its beak gets while it swallows at something to eat, and hops at a game. Who lies there flat has
+    /// its face somewhere else: then it is around its eyes and its beak, with some room for it to turn its head.
     pub fn face(&self) -> Option<Area> {
+        const BROW: Vec3 = Vec3::new(0.44, 1.38, 0.48);
+        const BEAK: Vec3 = Vec3::new(0.23, 1.02, 0.78);
+        const ROOM: f32 = 0.14;
         let (u, free) = (self.unit(), (!self.act.busy() || self.doing() == together::BALK) && !self.asleep() && !self.hidden && self.doing() != "edge" && self.gone().is_none());
-        free.then(|| Area { x: self.spot.x - 0.82 * u, y: self.spot.y - 2.05 * u, w: 1.64 * u, h: 1.15 * u, scale: self.area().scale })
+        if !free {
+            return None;
+        }
+        let area = |a: Vec2, b: Vec2| Area { x: a.x, y: a.y, w: b.x - a.x, h: b.y - a.y, scale: self.area().scale };
+        let up = self.spot - Vec2::new(0.82, 2.05) * u;
+        let down = up + Vec2::new(1.64, 1.37 + self.droops()) * u;
+        let (cam, turned) = (self.desk_cam(), Vec3::new(-1.0, 1.0, 1.0));
+        let spots = [BROW, BROW * turned, BEAK, BEAK * turned].map(|q| cam.at(Rig::place(&self.pose, q)));
+        let (from, to) = spots.iter().fold((spots[0], spots[0]), |(a, b), q| (a.min(*q), b.max(*q)));
+        Some(if from.cmpge(up).all() && to.cmple(down).all() { area(up, down) } else { area(from - ROOM * u, to + ROOM * u) })
+    }
+    /// So much further down than on an ordinary day the tip of its beak is, for it hangs its head when it does not feel well (duck units).
+    fn droops(&self) -> f32 {
+        let (well, mut worn) = (Pose::default(), Pose::default());
+        self.mood.wear(&mut worn);
+        // (The tip of the lower half; and the camera looks down a little.)
+        let tip = |p: &Pose| Cam::new(0.0, 0.0, 1.0, self.act.tilt()).at(Rig::place(p, Vec3::new(0.0, 1.06, 0.80))).y;
+        (tip(&worn) - tip(&well)).max(0.0)
     }
 
     /// The camera in desktop pixels (for the picture itself see `frame`).
     pub(crate) fn desk_cam(&self) -> Cam {
-        Cam::new(self.spot.x, self.spot.y, self.unit(), self.act.tilt())
+        Cam::new(self.spot.x, self.spot.y, self.unit(), self.eye()[0])
+    }
+    /// How the act is looked at: how much from above, how far beside its spot what it says hangs, and how high the top of its head is
+    /// for that. Every act has its own way, and what the last one had glides over to that along with the pose: else all that is there
+    /// would be somewhere else from one picture to the next.
+    fn eye(&self) -> [f32; 3] {
+        let own = [self.act.tilt(), self.act.voice(), self.act.crown(&self.pose)];
+        // (In bed at once, for nobody has seen it get there: then nothing is left of what there was before.)
+        if self.fade >= self.fade_len || self.act.asleep() {
+            return own;
+        }
+        let k = smooth(0.0, self.fade_len, self.fade);
+        std::array::from_fn(|i| lerp(self.eyed[i], own[i], k))
     }
     /// The top left corner of the picture on the desktop.
     pub(crate) fn corner(&self) -> Vec2 {
@@ -976,13 +1081,16 @@ impl Pet {
         Vec2::new((self.spot.x - r.left * unit).floor(), (self.spot.y - r.up * unit).floor())
     }
     pub(crate) fn room(&self) -> Room {
-        let mut r = self.rest.iter().fold(self.act.room(), |a, r| a.with(r.room()));
+        // (What it has left behind is drawn there; in steps, or the picture would be made anew all the time.)
+        let (by, more) = (self.left(), |v: f32| (v.max(0.0) * 2.0).ceil() * 0.5);
+        let mut r = self.rest.iter().fold(self.act.room(), |a, r| {
+            let r = r.room();
+            a.with(Room { left: r.left + more(-by.x), right: r.right + more(by.x), up: r.up + more(-by.y), down: r.down + more(by.y) })
+        });
         for s in [self.sky.room(), self.year.as_ref().map(Year::room), self.pad.room(self.spot, self.unit)].into_iter().flatten() {
             r = r.with(s);
         }
-        if self.fade < self.fade_len {
-            r = r.with(self.old);
-        }
+        r = r.with(self.old);
         // Fingers draw it out further than it ever goes by itself, most of all the wings that hold a sign out.
         if !self.soft.pinches.is_empty() {
             let side = if self.sign.is_some() { 2.35 } else { 2.0 };
@@ -992,9 +1100,14 @@ impl Pet {
         // shoots up when it yawns or bounces: else its words would jump to its side in the middle of a sentence.)
         if self.bubble.words().is_some() {
             let k = self.script() / self.unit * self.bubble.grown(self.script(), self.unit);
-            r.up = r.up.max(self.act.crown(&Pose::default()) + 0.25 + self.bubble.height() * k);
-            let [left, right] = self.bubble.sides().map(|s| if s > 0.0 { bubble::LOIN + s * k } else { 0.0 });
-            r = r.with(Room { left, right, up: 0.0, down: 0.0 });
+            let last = if self.fade < self.fade_len { self.eyed[2] } else { 0.0 };
+            r.up = r.up.max(self.act.crown(&Pose::default()).max(last) + 0.25 + self.bubble.height() * k);
+            // (Nothing of it is drawn off the screen.)
+            let (a, x) = (self.area(), self.act.voice());
+            let edge = [self.spot.x - a.x, a.x + a.w - self.spot.x].map(|e| e / self.unit);
+            let far = self.bubble.sides().map(|s| if s > 0.0 { bubble::LOIN * self.pose.size + s * k } else { 0.0 });
+            let side = |i: usize, x: f32| if far[i] > 0.0 { (far[i] + x).min(edge[i]).max(0.0) } else { 0.0 };
+            r = r.with(Room { left: side(0, -x), right: side(1, x), up: 0.0, down: 0.0 });
         }
         r
     }
@@ -1059,7 +1172,8 @@ impl Pet {
         let r = self.sheet();
         let (w, h) = (((r.left + r.right) * unit).ceil() as usize, ((r.up + r.down) * unit).ceil() as usize);
         let Vec2 { x, y } = self.corner();
-        let cam = Cam::new(self.spot.x - x, self.spot.y - y, unit, self.act.tilt());
+        let [tilt, voice, crown] = self.eye();
+        let cam = Cam::new(self.spot.x - x, self.spot.y - y, unit, tilt);
         if (w, h) != (self.raster.w, self.raster.h) {
             self.raster.resize(w, h);
             self.rig.trim();
@@ -1068,11 +1182,13 @@ impl Pet {
         // Nobody sees less, however fine the screen is.
         self.raster.still = 0.2 * scale;
         self.rig.bend(&self.pose, &self.soft, &cam);
+        self.lens = Some(cam);
         self.rig.pin(&self.pose, &self.soft);
-        // What an act that was cut short is still putting away, and the act itself.
-        let acts = || self.rest.iter().chain([&self.act]);
-        for a in acts() {
-            a.props(&mut self.rig, &cam);
+        // What an act that was cut short is still putting away, there where it was, and the act itself.
+        let there = cam.beside(self.left() * unit);
+        let acts = || self.rest.iter().map(|r| (r, &there)).chain([(&self.act, &cam)]);
+        for (a, cam) in acts() {
+            a.props(&mut self.rig, cam);
         }
         if let Some(y) = &self.year {
             y.draw(&mut self.rig, &cam);
@@ -1092,7 +1208,7 @@ impl Pet {
                 self.body.clear(w, h);
             }
             self.body.forget();
-            acts().for_each(|a| a.behind(&mut self.body, &cam));
+            acts().for_each(|(a, cam)| a.behind(&mut self.body, cam));
             if !alone || !self.body.used() {
                 break;
             }
@@ -1161,18 +1277,18 @@ impl Pet {
         let click = self.hand.clicked(self.area().scale).map(|h| (h.to - Vec2::new(x, y), AROUND * self.area().scale));
         let rims = if duck && !(alone && part == [0; 4] && self.rig.click == click) { self.rig.rim(&mut self.body, scale, alone, click) } else { [0; 4] };
         self.body.forget();
-        acts().for_each(|a| a.front(&mut self.body, &cam));
+        acts().for_each(|(a, cam)| a.front(&mut self.body, cam));
         self.pad.draw(&mut self.body, Vec2::new(x, y));
         // The shadow lies on the desktop, but not on the duck: it is drawn again when one of them has changed there.
         let mut stands = Pose { squash: self.pose.squash + self.soft.squash, ..self.pose };
         stands.foot.iter_mut().zip(self.soft.slipped()).for_each(|(f, by)| f.at += by);
-        let shade = (self.act.casts().then(|| Fx::under(&stands, &cam)), self.year.as_ref().map(Year::under));
+        let shade = (self.act.casts().then(|| Fx::under(&stands, &cam, self.act.grounded())), self.year.as_ref().map(Year::under));
         let low = (cam.y - 0.5 * unit).max(0.0) as usize;
         let kept = shade == self.shade && !self.air.used() && part[3] <= low;
         if !kept {
             self.air.clear(w, h);
             if shade.0.is_some() {
-                self.fx.shadow(&mut self.air, &self.body, &stands, &cam);
+                self.fx.shadow(&mut self.air, &self.body, &stands, &cam, self.act.grounded());
             }
             if let Some(y) = &self.year {
                 y.shade(&mut self.air, &self.body, &cam);
@@ -1183,8 +1299,8 @@ impl Pet {
         self.air.forget();
         self.sky.floor(&mut self.air, &self.body, &cam);
         // (What was cut short has things on the ground until they are put away.)
-        acts().for_each(|a| a.ground(&mut self.air, &self.body, &cam));
-        acts().for_each(|a| a.air(&mut self.air, &cam));
+        acts().for_each(|(a, cam)| a.ground(&mut self.air, &self.body, cam));
+        acts().for_each(|(a, cam)| a.air(&mut self.air, cam));
         self.sky.air(&mut self.air, &self.body, &cam);
         let a = self.area();
         let edge = [a.x - x, a.y - y, a.x + a.w - x];
@@ -1193,13 +1309,13 @@ impl Pet {
         self.bubble.within(edge[0], edge[1], edge[2]);
         self.bubble.floor = a.y + a.h - y;
         let sheet = if self.bubble.reply().is_some() { &mut self.body } else { &mut self.air };
-        let from = Cam::new(cam.x + self.act.voice() * unit, cam.y, unit, self.act.tilt());
-        let crown = self.act.crown(&self.pose);
+        let from = Cam::new(cam.x + voice * unit, cam.y, unit, tilt);
         if duck && self.bubble.words().is_some() {
             let beak = self.rig.now(Part::BeakLow, &cam).map(|p| cam.at(p).y).fold(f32::MIN, f32::max);
             self.bubble.head(&cam, crown, self.rig.peak(), beak);
         }
         self.bubble.spare = [self.spill[1], self.spill[3]].map(|s| (SPILLS - s) * unit);
+        self.bubble.large = self.pose.size;
         self.bubble.draw(sheet, &from, crown, scale);
         flat |= self.body.used();
         // (`clean` still shows what was drawn before a page was turned up.)
@@ -1386,6 +1502,94 @@ mod tests {
             assert!(!run(&mut p, 10.0).is_empty(), "seed {seed}: a game is heard");
         }
         assert!(films > 12, "only {films} of them have played a film: that proves nothing");
+    }
+
+    /// Its menu is open, right below its face. What people have their pointer on in there makes it swallow, hop and shrink; and it may be
+    /// letting them wait already. Its beak never gets behind the menu.
+    #[test]
+    fn no_menu_beside_its_face_covers_its_beak() {
+        use crate::menu::id::{CATCH, DO, EAT, ROPE, SIGN};
+        let start = Now { unix: 1.8e9, hour: 15, month: 1, day: 15, weekday: 5, ..Now::default() };
+        let foods = (EAT..EAT + crate::props::food::NAMES.len() as u32).chain([ROPE, CATCH, SIGN, DO]);
+        // (So far to the side the menu opens, and so far down in it their pointer is, in pixels.)
+        let all = foods.map(|l| (l, "")).chain(["peeks", "deaf", "deflates"].map(|w| (ROPE, w))).flat_map(|l| [(40.0, 20.0), (40.0, 90.0), (-60.0, 90.0), (120.0, 250.0)].map(|at| (70.0, l, at)));
+        // (Out of sorts it hangs its head.)
+        let low = [5.0, 15.0, 30.0, 45.0].into_iter().flat_map(|mood| [(ROPE, (40.0, 20.0)), (EAT, (-60.0, 90.0)), (SIGN, (120.0, 250.0))].map(|(l, at)| (mood, (l, ""), at)));
+        let mut bad = vec![];
+        for (mood, (line, waits), (side, down)) in all.chain(low) {
+            let mut p = Pet::new(7, start);
+            p.mood.set(mood);
+            (p.areas, p.spot) = (vec![Area { x: 0.0, y: 0.0, w: 1600.0, h: 1200.0, scale: 1.0 }], Vec2::new(800.0, 700.0));
+            p.memory.born = start.unix - 40.0 * 86_400.0;
+            p.play(acts::by_name(if waits.is_empty() { "idle" } else { "balk" }, waits).unwrap(), 0.0);
+            let (mut low, mut rim) = (f32::MIN, f32::MAX);
+            for i in 1..=270 {
+                p.tick(1.0 / 60.0, start.later(i as f64 / 60.0));
+                match i {
+                    ..30 => continue,
+                    30 => { p.menu(); }
+                    36 => {
+                        p.over(line);
+                        let face = p.face().unwrap();
+                        p.pointer(Pointer::Move(Vec2::new(p.spot.x + side, face.y + face.h + down)));
+                    }
+                    _ => {}
+                }
+                // (A third of the pictures tell as much as all.)
+                if i % 3 > 0 {
+                    continue;
+                }
+                p.frame();
+                let (corner, face) = (p.corner(), p.face().expect("the menu does not know where its face is"));
+                let cam = Cam::new(p.spot.x - corner.x, p.spot.y - corner.y, p.unit(), p.act.tilt());
+                // (With the line around it.)
+                let beak = p.rig.now(Part::BeakLow, &cam).map(|q| cam.at(q).y).fold(f32::MIN, f32::max) + corner.y + crate::light::pen(p.unit());
+                let up = |y: f32| (p.spot.y - y) / p.unit();
+                (low, rim) = (if up(beak) < up(low) { beak } else { low }, face.y + face.h);
+            }
+            if low > rim {
+                bad.push(format!("mood {mood}, line {line} {waits}, {side} {down}: the menu covers {:.1} pixels of its beak", low - rim));
+            }
+        }
+        assert!(bad.is_empty(), "{bad:#?}");
+    }
+
+    /// Flat on its belly it has its face beside the place where that is while it stands: whoever asks where it is, a menu, is told where its
+    /// eyes and its beak really are. And of whoever stands there the same as ever.
+    #[test]
+    fn one_that_lies_there_has_its_face_somewhere_else() {
+        let start = Now { unix: 1.8e9, hour: 15, month: 1, day: 15, weekday: 5, ..Now::default() };
+        for (mood, act) in [(0.0, "gloom"), (12.0, "sit"), (12.0, "low"), (60.0, "idle")] {
+            let mut p = Pet::new(7, start);
+            p.mood.set(mood);
+            (p.areas, p.spot) = (vec![Area { x: 0.0, y: 0.0, w: 1600.0, h: 1200.0, scale: 1.0 }], Vec2::new(800.0, 700.0));
+            p.home = p.spot;
+            p.memory.born = start.unix - 40.0 * 86_400.0;
+            p.play(acts::by_name(act, "").unwrap(), 0.0);
+            let (mut out, mut asked) = (0.0f32, 0);
+            for i in 1..=900 {
+                p.tick(1.0 / 60.0, start.later(i as f64 / 60.0));
+                // (Wherever it looks, and as soon as it has got there.)
+                if i < 240 || i % 6 > 0 || p.doing() != act {
+                    continue;
+                }
+                let (Some(f), u) = (p.face(), p.unit()) else { continue };
+                asked += 1;
+                if act == "idle" {
+                    let [x, y, w, h] = [f.x - p.spot.x, f.y - p.spot.y, f.w, f.h].map(|v| (v / u * 100.0).round() as i32);
+                    assert!([x, y, w] == [-82, -205, 164] && (137..145).contains(&h), "it stands there, and its face is at {x} {y}, {w} by {h}");
+                }
+                for m in [1.0, -1.0] {
+                    // The outer rim of its eye, the lower one, and the corner of its beak.
+                    for q in [Vec3::new(0.44 * m, 1.26, 0.45), Vec3::new(0.34 * m, 1.13, 0.55), Vec3::new(0.22 * m, 1.04, 0.74)] {
+                        let q = p.where_is(q);
+                        out = [f.x - q.x, q.x - f.x - f.w, f.y - q.y, q.y - f.y - f.h].into_iter().fold(out, |o, v| o.max(v / u));
+                    }
+                }
+            }
+            assert!(asked > 60, "{act}: its menu can be opened in {asked} of 110 pictures");
+            assert!(out < 0.04, "{act}: its eyes and its beak are up to {out} duck units outside of what the menu knows as its face");
+        }
     }
 
     /// Whatever breaks, it is not gone for good.

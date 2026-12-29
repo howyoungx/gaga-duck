@@ -185,7 +185,7 @@ fn duck(s: f32, size: f32, pose: &Pose, said: usize, t: f32, seen: [f32; 3], fx:
     // Hearts look where the bubble was a moment ago.
     b.draw(&mut air, &cam, 2.05 + pose.at.y, s);
     air.clear(body.w, body.h);
-    f.shadow(&mut air, &body, pose, &cam);
+    f.shadow(&mut air, &body, pose, &cam, 1.0);
     f.draw(&mut air, &cam);
     b.draw(&mut air, &cam, 2.05 + pose.at.y, s);
     body.over(&air);
@@ -413,7 +413,7 @@ fn time() {
         b.draw(&mut c, &cam, 2.05, 1.0);
     });
     let body = Canvas::new(350, 320);
-    clock("shadow", &mut || f.shadow(&mut c, &body, &Pose::default(), &cam));
+    clock("shadow", &mut || f.shadow(&mut c, &body, &Pose::default(), &cam, 1.0));
     let mut stage = Canvas::new(552, 380);
     let cam = Cam::new(276.0, 333.0, 100.0, TILT);
     let mut g = Hud::new(Vec2::new(0.0, 1.43), Vec2::new(2.76, 1.90), 41);

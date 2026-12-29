@@ -14,6 +14,8 @@ const make = (tag, set = {}, ...inside) => {
 export function menus(duck, chosen) {
   const few = window.matchMedia('(max-width: 640px), (hover: none)')
   let box = null, shade = null, panels = [], opener = null, hover = 0, right = true, unread = false
+  /// The line at which the mouse points, and where that was when it was last pressed.
+  let under = null, pressed = {}
 
   const close = back => {
     if (!box) return
@@ -75,7 +77,10 @@ export function menus(duck, chosen) {
     r.addEventListener('click', () => take(item, r, depth))
     // The duck reads along. (On a phone nobody has pointed at the first line: it is just there.)
     r.addEventListener('focus', () => { if (box && !unread) duck.over(first(item)) })
-    if (!few.matches) r.addEventListener('pointerenter', () => {
+    if (!few.matches) for (const what of ['pointerenter', 'pointermove']) r.addEventListener(what, e => {
+      // (A menu grows while it opens. Nobody has pointed at a line that goes by beneath a mouse that has kept still since it was pressed.)
+      if (under === r || e.clientX === pressed.x && e.clientY === pressed.y) return
+      under = r
       clearTimeout(hover)
       r.focus({ preventScroll: true })
       // Long enough to cross a neighbour on the way into the open submenu.
@@ -87,6 +92,7 @@ export function menus(duck, chosen) {
         if (item.items) deeper(item, r, depth)
       }, 130)
     })
+    r.addEventListener('pointerleave', () => { if (under === r) under = null })
     return r
   }
 
@@ -241,7 +247,10 @@ export function menus(duck, chosen) {
   }
 
   // Anything that happens elsewhere puts it away, as people know it.
-  document.addEventListener('pointerdown', e => { if (box && !box.contains(e.target)) close() }, true)
+  document.addEventListener('pointerdown', e => {
+    pressed = { x: e.clientX, y: e.clientY }
+    if (box && !box.contains(e.target)) close()
+  }, true)
   document.addEventListener('keydown', e => { if (box && e.key === 'Escape') close(true) })
   window.addEventListener('blur', () => close())
   window.addEventListener('resize', () => close())

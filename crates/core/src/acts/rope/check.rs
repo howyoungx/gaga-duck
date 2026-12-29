@@ -34,6 +34,8 @@ struct Seen {
     spots: Vec<(f32, i8)>,
     /// How far the lowest spot of its feet is above the top of its head (below zero: it is not).
     feet: f32,
+    /// How much of it lies behind one of its feet (units of its length).
+    trodden: f32,
 }
 /// As long as a grip, and a little more.
 const GRIP: f32 = 0.25;
@@ -53,7 +55,9 @@ impl Seen {
         let ends = [line[0], line[rope::N - 1]].map(|p| beak.transform_point3(p));
         let top = cam.at(rig.hook(Hook::Crown).translation.into());
         // (When it skips by itself it has both grips in its wings.)
-        let (far, depth) = (lengths(&all), depths(rig, cam, &all));
+        let (far, depth) = (lengths(&all), depths(rig, cam, &all, &PARTS));
+        let on = depths(rig, cam, &all, &PARTS[3..]);
+        let trodden = far.windows(2).zip(on.windows(2)).filter(|(_, d)| d.iter().all(|d| d.1 > d.0)).map(|(s, _)| s[1] - s[0]).sum();
         let held = if r.game { 0.0 } else { GRIP };
         let [from, to] = [held, far[far.len() - 1] - held].map(|x| far.partition_point(|s| *s < x));
         let free = from.min(to)..to;
@@ -63,7 +67,7 @@ impl Seen {
         let shown = spots.windows(2).filter(|w| w[0].1.min(w[1].1) >= 0).map(|w| w[1].0 - w[0].0).sum();
         let feet = rig.now(Part::FootL, cam).chain(rig.now(Part::FootR, cam)).map(|p| p.y).fold(f32::MAX, f32::min);
         let feet = feet - rig.now(Part::Skin, cam).map(|p| p.y).fold(0.0, f32::max);
-        Seen { t: r.t, scene: r.scene, rest: r.rest.map(|q| r.t - q.1), line, cuts, fold: folds(&all, 2.0 * THICK), ends, eyes, top, near, shown, spots, feet }
+        Seen { t: r.t, scene: r.scene, rest: r.rest.map(|q| r.t - q.1), line, cuts, fold: folds(&all, 2.0 * THICK), ends, eyes, top, near, shown, spots, feet, trodden }
     }
     fn bends(&self, what: &str, most: f32) {
         let (turn, at) = self.fold;
@@ -75,11 +79,11 @@ impl Seen {
     }
 }
 
-/// How near each of these spots is to us, and what of the duck is seen in the same place of the picture (`f32::MIN`: nothing).
-fn depths(rig: &Rig, cam: &Cam, spots: &[Vec3]) -> Vec<(f32, f32)> {
+/// How near each of these spots is to us, and what of these parts of the duck is seen in the same place of the picture (`f32::MIN`: nothing).
+fn depths(rig: &Rig, cam: &Cam, spots: &[Vec3], parts: &[Part]) -> Vec<(f32, f32)> {
     let mut order: Vec<(usize, [f32; 4], f32)> = spots.iter().enumerate().map(|(i, p)| (i, cam.see(*p), f32::MIN)).collect();
     order.sort_by(|a, b| a.1[0].total_cmp(&b.1[0]));
-    for part in PARTS {
+    for &part in parts {
         let at: Vec<[f32; 4]> = rig.now(part, cam).map(|p| cam.see(p)).collect();
         for t in rig.flesh(part).idx.chunks_exact(3) {
             let [a, b, c] = [t[0], t[1], t[2]].map(|i| at[i as usize]);
@@ -291,6 +295,36 @@ fn a_record_is_a_party_once() {
     }
 }
 
+/// On sevens a chick quacks, and one can read that over its head. When somebody trips over that very jump the sign comes up there as
+/// well, on the right: the word makes way for it at once, and covers nothing of what is written on it.
+#[test]
+fn a_quack_does_not_cover_the_sign() {
+    let mut quacks = 0;
+    for seed in 1..=8 {
+        let mut show = Show::new(seed, Rope::new(true));
+        let mut hand = plays(|n| (n < 6).then_some(0.0));
+        while show.rope.borrow().rules.n < 4 {
+            assert!(show.goes_on() && show.t < 8.0);
+            hand(&mut show);
+        }
+        // (With a pause at an even number it is the turn of the one on the right.)
+        show.pet.menu();
+        (0..60).for_each(|_| assert!(show.goes_on()));
+        show.pet.menu_closed();
+        let (from, mut trips) = (show.t, false);
+        while show.t < from + 9.0 && show.goes_on() {
+            hand(&mut show);
+            let r = show.rope.borrow();
+            let (word, sign) = (r.stage.side() > 0.0, r.hud.signs());
+            quacks += (word && sign == 0.0) as u32;
+            trips |= r.rest.is_some_and(|q| q.2) && sign == 1.0;
+            assert!(!word || sign < 0.34, "game {seed}, {:.2} s: {} is there, and {:.0} % of the sign", show.t, r.stage.word(), 100.0 * sign);
+        }
+        assert!(trips, "game {seed}: it did not trip, or no sign came");
+    }
+    assert!(quacks > 60, "{quacks} pictures with a quack on the right");
+}
+
 /// Caught by its ankles the rope stops there, goes slack and lies down on the ground before its feet. It is never seen across its
 /// chest, nor do both halves of it end in its belly: be it the first jump or the seventh, leaning to the left or to the right,
 /// too soon, too late or none at all.
@@ -321,6 +355,33 @@ fn what_it_trips_over_lies_at_its_feet() {
         }
     }
     breaks.at_most(0);
+}
+
+/// It gets its feet out of the rope that has caught them under its belly: that lies before them all the while.
+#[test]
+fn the_rope_it_trips_over_is_never_behind_a_foot() {
+    let (mut bad, mut looked) = (vec![], 0);
+    for n in [1, 2, 4, 7] {
+        for off in [Some(1.6), None] {
+            let mut show = Show::new(n as u64, Rope::new(true));
+            let mut hand = plays(|k| if k < n { Some(0.0) } else { off.filter(|_| k == n) });
+            let mut ran = false;
+            while show.t < 4.0 + 0.9 * n as f64 && show.goes_on() {
+                hand(&mut show);
+                ran |= show.rope.borrow().rules.st() == St::Run;
+                if show.rope.borrow().rules.n + 1 < n {
+                    continue;
+                }
+                let Some(s) = show.look() else { continue };
+                let Some(since) = s.rest.filter(|since| ran && s.scene == Scene::Play && *since < 0.7) else { continue };
+                looked += 1;
+                if s.trodden > THICK {
+                    bad.push(format!("jump {n}, {off:?}, {since:.2} s after that: {:.2} of the rope", s.trodden));
+                }
+            }
+        }
+    }
+    assert!(looked > 200 && bad.is_empty(), "{} of {looked} pictures {bad:#?}", bad.len());
 }
 
 /// All eight of them, from the first moment to the last wave of the chicks.

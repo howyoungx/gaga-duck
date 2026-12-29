@@ -229,7 +229,7 @@ impl Act for Cocoa {
             let place = if self.stuck > -0.3 { self.goes(rig, place) } else { place };
             let place = self.things.put(0, sized(place, LARGE));
             // (A hat has been licked out to the last drop: that is how it got stuck.)
-            toys::mug(rig, &place, if self.stuck > 0.0 { 0.0 } else { 1.0 - 0.8 * drunk }, cam);
+            toys::mug(rig, &place, if self.stuck > 0.0 { 0.0 } else { 1.0 - 0.8 * drunk }, &if self.stuck > 0.0 { cam.worn() } else { *cam });
         }
         let beak = rig.hook(Hook::Beak);
         self.beak.set(beak.translation.into());

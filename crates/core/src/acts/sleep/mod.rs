@@ -382,6 +382,7 @@ impl Sleep {
         self.pile.step(Vec3::ZERO, QUILT, dt);
         self.puff.step(Vec3::ZERO, QUILT, dt);
         for t in [&mut self.fell, &mut self.slip, &mut self.capless, &mut self.tear].into_iter().flatten() { *t += dt }
+        self.night.zs = (self.night.zs + if self.beat == Beat::Asleep { dt } else { -dt } / night::FADES).clamp(0.0, 1.0);
         self.light.step(self.lamp.map(Light::seen), dt / self.fade.max(0.01));
     }
 
@@ -502,7 +503,14 @@ impl Act for Sleep {
         if self.ready { self.stage.tilt } else { TILT }
     }
     fn casts(&self) -> bool {
-        !self.ready || !self.in_bed()
+        !self.ready || self.grounded() > 0.0
+    }
+    fn grounded(&self) -> f32 {
+        match self.beat {
+            // How far is it on its way into the bed? (Before it leaves the ground it crouches there.)
+            Beat::Hop => smooth(0.45, 1.0, self.stage.off.length() / self.night.from.length().max(0.01)),
+            _ => !self.in_bed() as u8 as f32,
+        }
     }
     fn furnished(&self) -> bool {
         true
@@ -535,6 +543,7 @@ impl Act for Sleep {
         if !self.there() || self.kit.get_mut().is_none() { return false }
         let t = self.packing.get_or_insert(0.0);
         *t += dt;
+        self.night.zs = (self.night.zs - dt / night::FADES).max(0.0);
         self.light.leave(dt / morning::PACK * 1.5);
         if let Some(k) = self.kit.get_mut() {
             k.between(self.light.ends, self.light.k);
@@ -556,7 +565,9 @@ impl Act for Sleep {
             b => rate(b),
         };
         self.t += self.dt;
-        self.now = Moment { pull: if self.beat < Beat::Tuck { bed::LOOSE } else { 0.0 }, ..Moment::default() };
+        // (Whoever goes leaves the quilt as it is.)
+        let pull = if self.beat == Beat::Gone { self.now.pull } else if self.beat < Beat::Tuck { bed::LOOSE } else { 0.0 };
+        self.now = Moment { pull, ..Moment::default() };
         self.swing(c.dt);
         // It hops until it stands, whatever the duck does meanwhile. The lamp's glow comes when it is still.
         self.stage.loose = self.fell.filter(|t| *t < evening::STANDS).map(|t| evening::falling(t, self.behind()));

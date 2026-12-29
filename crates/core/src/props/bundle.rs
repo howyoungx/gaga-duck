@@ -14,7 +14,7 @@ mod reeds;
 mod sign;
 
 use crate::rig::{Cam, Paint, Rig};
-use crate::util::lerp;
+use crate::util::{lerp, smooth};
 pub use clay::Shine;
 pub use lamp::FLAME;
 pub use post::Card;
@@ -64,8 +64,12 @@ pub fn letter(rig: &mut Rig, place: &Affine3A, open: f32, cam: &Cam) {
 pub fn stand(rig: &mut Rig, at: Vec3, up: f32, sway: f32, open: f32, cam: &Cam) {
     let duck = &reeds::Guest::duck(rig, at, cam);
     for (k, (x, z, size)) in [(-0.42f32, -0.34, 0.88), (0.40, -0.26, 0.94), (0.0, 0.0, 1.0)].into_iter().enumerate() {
-        let up = (up * 1.15 - 0.15 * size).max(0.01);
-        let shape = Vec3::new(size * lerp(0.55, 1.0, up.min(1.0)), size * up, size);
+        let up = up * 1.15 - 0.15 * size;
+        if up <= 0.0 {
+            continue;
+        }
+        // (Pressed flat they would still lie there as wide as they stand: the last bit of them gets narrow, too.)
+        let shape = Vec3::new(size * lerp(0.55, 1.0, up.min(1.0)), size * up, size) * smooth(0.0, 0.12, up);
         let sway = sway * (1.1 - 0.2 * size);
         // Those behind lean away as a whole, stiff bulrushes and all; their feet stay on the ground.
         let (aside, open) = if k < 2 { (0.66 * x.signum() * open, 0.15 * open) } else { (0.0, 1.25 * open) };

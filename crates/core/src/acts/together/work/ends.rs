@@ -14,6 +14,8 @@ struct Sheet {
     sways: f32,
     /// Until then it hangs in the air as if nobody had told it.
     hangs: f32,
+    /// Seconds since it has come out of wherever it was.
+    t: f32,
 }
 
 #[derive(Default)]
@@ -86,7 +88,7 @@ impl Ends {
     #[optimize(size)]
     pub fn props(&self, rig: &mut Rig, cam: &Cam, size: f32) {
         let small = size * smooth(0.0, 0.25, self.left);
-        for t in self.sheets.iter().map(|s| Thing::new(s.at, turned(s.turn.y, s.turn.x, s.turn.z)).sized(small)).filter(Thing::there) {
+        for t in self.sheets.iter().map(|s| Thing::new(s.at, turned(s.turn.y, s.turn.x, s.turn.z)).sized(small * smooth(-0.02, 0.08, s.t))).filter(Thing::there) {
             desk::sheet(rig, &t.place(), cam);
         }
     }
@@ -110,12 +112,13 @@ impl Ends {
             let r = |c: &mut Ctx, a: f32| c.rng.range(-a, a);
             let v = vec3(wide * s + r(c, 0.2), up * (1.0 - 0.35 * s * s) + r(c, 0.4), 0.5 + r(c, 0.3));
             let at = if hangs > 0.0 { from + vec3(0.95 * s, 0.75 * (1.0 - s * s) + r(c, 0.25), 0.2) } else { from + vec3(0.45 * s, 0.0, 0.0) };
-            self.sheets.push(Sheet { at, v: if hangs > 0.0 { Vec3::ZERO } else { v }, turn: vec3(r(c, 0.7), r(c, 0.6), r(c, 0.9)), sways: r(c, 3.0), hangs: hangs + 0.06 * i as f32 });
+            self.sheets.push(Sheet { at, v: if hangs > 0.0 { Vec3::ZERO } else { v }, turn: vec3(r(c, 0.7), r(c, 0.6), r(c, 0.9)), sways: r(c, 3.0), hangs: hangs + 0.06 * i as f32, t: 0.0 });
         }
     }
     #[optimize(size)]
     fn sails(&mut self, dt: f32) {
         for s in &mut self.sheets {
+            s.t += dt;
             if s.hangs > 0.0 {
                 s.hangs -= dt;
                 continue;

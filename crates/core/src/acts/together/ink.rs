@@ -109,15 +109,26 @@ impl Ink {
         was - self.dots()
     }
 
+    /// Lines that somebody else has laid down on the duck.
+    pub fn of(lines: Vec<Vec<Dot>>) -> Self {
+        Ink { lines, ..Ink::default() }
+    }
+    /// All of its lines, dot by dot: for whoever looks for a mouth among them.
+    pub fn rows(&self) -> &[Vec<Dot>] {
+        &self.lines
+    }
+
     /// Puts it into the picture (`Act::props`). `by`: what is drawn there, on this line at this place of the duck at rest, is seen so far
     /// to the right of it and so far above it (duck units, along the skin): so a mouth opens that somebody has drawn.
     pub fn show(&self, rig: &mut Rig, cam: &Cam, pen: &Pen, by: &dyn Fn(usize, Vec3) -> Vec2) {
-        if pen.fresh <= 0.0 {
-            return;
-        }
+        self.paint(rig, cam, &|_| Some(*pen), by);
+    }
+    /// The same with a pen of its own for each line. None: that line is left out.
+    pub fn paint(&self, rig: &mut Rig, cam: &Cam, pens: &dyn Fn(usize) -> Option<Pen>, by: &dyn Fn(usize, Vec3) -> Vec2) {
         let mut m = Mesh::default();
-        let (half, colour) = (0.5 * pen.wide, hex(pen.colour));
         for (k, line) in self.lines.iter().enumerate() {
+            let Some(pen) = pens(k).filter(|p| p.fresh > 0.0) else { continue };
+            let (half, colour) = (0.5 * pen.wide, hex(pen.colour));
             // Where every dot is, which way it faces, and its colour.
             let row: Vec<(Vec3, Vec3, Vec3)> = line.iter().map(|d| {
                 let (at, out) = rig.stands(d, cam);
@@ -147,7 +158,7 @@ impl Ink {
             }
         }
         if !m.idx.is_empty() {
-            rig.add(&m, &Affine3A::IDENTITY, Paint::SOFT, cam);
+            rig.add(&m, &Affine3A::IDENTITY, Paint::GENTLE, cam);
         }
     }
 }
@@ -258,7 +269,7 @@ impl Ink {
 /// So close to each other lie the dots of such a line (duck units): then it stays on the skin wherever that is round.
 const CLOSE: f32 = 0.03;
 /// A line that is drawn on the plane before a spot, laid down on the duck.
-fn laid(rig: &Rig, spot: &Spot, line: &[Vec2]) -> Vec<Dot> {
+pub fn laid(rig: &Rig, spot: &Spot, line: &[Vec2]) -> Vec<Dot> {
     let right = spot.up.cross(spot.out);
     let here = rig.around(spot.part, spot.at, line.iter().map(|p| p.length()).fold(0.0, f32::max) + 0.30);
     let mid = rig.lies(&rig.near_in(&here, spot.at)) + spot.out * 0.02;

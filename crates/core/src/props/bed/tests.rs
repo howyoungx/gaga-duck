@@ -1027,6 +1027,52 @@ fn the_first_touch_draws_no_line_on_the_quilt() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
+/// There are three ways to draw it. As long as somebody sleeps in it quietly, most of it is a photograph; when the quilt moves, all that lies
+/// on it and its near side are drawn anew; and so is what can be in the way of somebody who gets in and out. Where one of them takes over
+/// from another nothing may jump: the lamp stands before that side, and a corner of the quilt hangs down behind it.
+#[test]
+fn it_is_the_same_bed_however_it_is_drawn() {
+    let (mut rig, soft, cam) = (Rig::new(), Soft::default(), Cam::new(440.5, 420.5, 200.0, tilt()));
+    let whole = stage::Stage { slippers: Some([Affine3A::IDENTITY; 2]), cap: stage::Cap::On(Affine3A::IDENTITY), body: 1.0, head: 1.0, ..Default::default() };
+    let lamp = cam.at(place().transform_point3(bulb()));
+    let mut bad = vec![];
+    // (By day, by the light of the lamp, and when that is turned down for the night: then the photograph is mixed of two.)
+    for (night, burns) in [(false, 1.0), (true, 1.0), (true, 0.7), (true, 0.4)] {
+        let mut kit = Kit::new(&rig, night, Scene::Asleep);
+        kit.between(lights_at(night), burns);
+        let mut picture = |pull: f32, gets_in: bool| {
+            let (mut c, now) = (Canvas::new(880, 640), Moment { pull, ..Moment::default() });
+            rig.bend(&lying(), &soft, &cam);
+            rig.pin(&lying(), &soft);
+            if gets_in { kit.perform(&mut rig, &cam, &now, &whole) } else { kit.draw(&mut rig, &cam, &now) }
+            for front in [false, true] {
+                if front { rig.draw(&mut crate::raster::Raster::new(c.w, c.h), &mut c.px, &lying(), true, cam.unit) }
+                if gets_in { kit.scenery(&mut c, &cam, &whole, front, false) } else { kit.still(&mut c, &cam, front) }
+            }
+            c
+        };
+        let quiet = picture(0.0, false);
+        // Its near side is that of the photograph, all along to where the quilt hangs down over it.
+        let mut still = Canvas::new(quiet.w, quiet.h);
+        for front in [false, true] { kit.still(&mut still, &cam, front) }
+        let by = (0..60).map(|k| {
+            let at = cam.at(place().transform_point3(Vec3::new(-HALF - 0.04, 0.34, -0.30 + 0.01 * k as f32)));
+            let i = at.y as usize * quiet.w + at.x as usize;
+            (0..3).map(|c| quiet.px[i][c].abs_diff(still.px[i][c])).max().unwrap()
+        }).max().unwrap();
+        if by > 2 { bad.push(format!("night: {night}, the lamp at {burns}: along its near side there is another colour, by {by}")) }
+        // (Whoever gets in has the quilt off: then it is only around the lamp that all has to be the same.)
+        for (how, c, far) in [("the quilt moves", picture(1e-4, false), f32::MAX), ("somebody gets in", picture(LOOSE, true), 0.45 * cam.unit)] {
+            // (An edge may be a pixel further: only where nothing like it is beside it there is something else.)
+            let alike = |i: usize, j: usize| (0..3).all(|k| quiet.px[i][k].abs_diff(c.px[j][k]) <= 48);
+            let other = (0..c.px.len()).filter(|i| quiet.px[*i][3] == 255 && Vec2::new((i % c.w) as f32, (i / c.w) as f32).distance(lamp) < far);
+            let other = other.filter(|i| !(0..9).any(|k| (i + k % 3 + k / 3 * c.w).checked_sub(1 + c.w).is_some_and(|j| j < c.px.len() && alike(*i, j)))).count();
+            if other > 60 { bad.push(format!("night: {night}, the lamp at {burns}, when {how}: {other} pixels are not those of the bed it sleeps in quietly")) }
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
 /// Made little by little it is the very same bed; and that takes as many steps as whoever waits for it reckons with.
 #[test]
 fn a_bed_made_little_by_little_is_the_same_bed() {

@@ -14,7 +14,7 @@ use crate::pose::{Foot, Pose};
 use crate::rig::Rig;
 use crate::soft::Node;
 use crate::synth::{Cue, Sound};
-use crate::util::{bump, hold, lerp, smooth};
+use crate::util::{bump, glide, hold, lerp, smooth};
 use glam::{Vec2, Vec3};
 use std::f32::consts::{PI, TAU};
 
@@ -71,6 +71,9 @@ struct Sole {
     from: Vec2,
     from_yaw: f32,
     q: f32,
+    /// How far its heel is off the ground, 0 to 1; and how far that was when it was lifted: whoever sets off has both of them flat.
+    peel: f32,
+    from_peel: f32,
 }
 
 pub struct Duck {
@@ -122,6 +125,8 @@ pub struct Duck {
     due: f32,
     /// How red it is from a pepper.
     heat: f32,
+    /// How much it holds its breath because something is about to come down, 0 to 1.
+    tense: f32,
     t: f32,
 }
 
@@ -151,6 +156,18 @@ const CALL: f32 = 3.6;
 const HOP: [f32; 2] = [0.34, 0.15];
 
 const AGES: f32 = 99.0;
+
+/// Where the body at `x` is a moment later when the beak is at `goal`: `rest` is how far that is ahead of it when all is calm. The
+/// further ahead it is, the harder does it pull.
+fn pulled(mut x: f32, goal: f32, rest: f32, quick: f32, dt: f32) -> f32 {
+    let k = (dt * 240.0).ceil().max(1.0);
+    for _ in 0..k as usize {
+        let o = goal - x;
+        let u = (o / FAR).clamp(-0.94, 0.94);
+        x += (o - rest) * (quick / (1.0 - u * u)) * dt / k;
+    }
+    x
+}
 
 fn around(yaw: f32, x: f32) -> Vec2 {
     Vec2::new(x * yaw.cos(), -x * yaw.sin())
@@ -200,6 +217,7 @@ impl Duck {
             belly: 0.0,
             due: 0.0,
             heat: 0.0,
+            tense: 0.0,
             t: 0.0,
         }
     }
@@ -299,10 +317,9 @@ impl Duck {
         self.aim(&mut p, n, dt);
         self.feet(c, bits, &mut p, n);
         self.rest(c, &mut p, n);
-        if n.prey.is_some_and(|q| q.1 < 0.4) {
-            // Nobody blinks now.
-            p.life = 0.0;
-        }
+        // Nobody blinks now, and it holds its breath: not from one moment to the next, else its belly would jump.
+        glide(&mut self.tense, n.prey.is_some_and(|q| q.1 < 0.4) as u8 as f32, 0.05, dt);
+        p.life = 1.0 - self.tense;
         *c.pose = p;
     }
 
@@ -333,13 +350,9 @@ impl Duck {
         c.soft.kick(Node::Tail, on * 1.5 + Vec3::Y);
         c.soft.bounce(-1.5 * hard);
         c.cues.push(Cue { pan: pan(self.x), ..Cue::new(Sound::Slide, 1.35, 0.26 * hard) });
-        for _ in 0..5 {
-            let v = Vec2::new(dir * c.rng.range(1.0, 3.4), c.rng.range(0.4, 1.3));
-            bits.add(Kind::Dust, Vec2::new(self.x + dir * c.rng.range(0.2, 0.5), 0.07), v, c.rng);
-        }
-        for _ in 0..5 {
-            let v = Vec2::new(dir * c.rng.range(1.2, 3.4), c.rng.range(1.0, 2.2));
-            bits.add(Kind::Grass, Vec2::new(self.x + dir * 0.4, 0.05), v, c.rng);
+        for _ in 0..8 {
+            let v = Vec2::new(dir * c.rng.range(1.0, 4.2), c.rng.range(0.3, 1.3));
+            bits.add(Kind::Dust, Vec2::new(self.x + dir * c.rng.range(0.2, 0.6), 0.07), v, c.rng);
         }
     }
     /// How much it leans back against its stop.
@@ -357,23 +370,31 @@ impl Duck {
         if self.still > 0.3 && self.turned > 0.9 && behind {
             // Nobody leads it, and there it comes down, behind its back.
             (self.side, self.turned) = (-self.side, 0.0);
-        } else if n.v * self.side < -1.4 && o < 0.24 || n.v * self.side < 1.4 && o < -0.04 && (self.turned > 0.7 || self.still == 0.0) {
+        } else if n.v * self.side < -1.4 && o < 0.24 || n.v * self.side < 1.4 && o < -0.04 && (self.turned > 0.7 || n.v.abs() > 1.0) {
             // It goes the other way, or stands there with its beak behind itself. (Who has just turned round to run is
-            // still behind his own beak, too.)
+            // still behind his own beak, too. But nobody who has turned round of itself turns back in the next picture, because its beak
+            // has twitched.)
             self.side = -self.side;
         }
         let (rest, x) = (self.side * REST * n.side, self.x);
         // (Under its bubble it swings from one side to the other, in no hurry.)
-        let quick = lerp(6.0, 2.5, n.floats);
-        let k = (dt * 240.0).ceil().max(1.0);
-        for _ in 0..k as usize {
-            let o = goal - self.x;
-            let u = (o / FAR).clamp(-0.94, 0.94);
-            self.x += (o - rest) * (quick / (1.0 - u * u)) * dt / k;
-        }
-        self.x = self.x.clamp(n.beak.x - FAR * 0.94, n.beak.x + FAR * 0.94);
+        self.x = pulled(x, goal, rest, lerp(6.0, 2.5, n.floats), dt).clamp(n.beak.x - FAR * 0.94, n.beak.x + FAR * 0.94);
         let v = (self.x - x) / dt.max(1e-4);
         self.v += (v - self.v) * (1.0 - (-dt * 28.0).exp());
+    }
+
+    /// Where its body will be if its beak goes through these places, one every `dt` seconds, beginning now.
+    pub fn follows<const N: usize>(&self, beaks: [f32; N], dt: f32) -> [f32; N] {
+        let (mut x, mut side) = (self.x, self.side);
+        std::array::from_fn(|k| {
+            if k > 0 {
+                if (beaks[k] - beaks[k - 1]) * side < -1.4 * dt && (beaks[k] - x) * side < 0.24 {
+                    side = -side;
+                }
+                x = pulled(x, beaks[k], side * REST, 6.0, dt);
+            }
+            x
+        })
     }
 
     fn body(&mut self, p: &mut Pose, n: &Aim, dt: f32) {
@@ -714,7 +735,7 @@ impl Duck {
             let there = home(i);
             if u < swing && (go > 0.0 || s.q < 1.0) {
                 if s.q >= 1.0 {
-                    (s.from, s.from_yaw) = (s.at, s.yaw);
+                    (s.from, s.from_yaw, s.from_peel) = (s.at, s.yaw, s.peel);
                 }
                 s.q = (u / swing).min(0.999);
                 let ahead = (v * ((swing - u) + stand * 0.5) / hz).clamp(-0.55, 0.55);
@@ -732,7 +753,6 @@ impl Duck {
                 let pitch = [1.06, 0.94][i] * c.rng.range(0.95, 1.06);
                 c.cues.push(Cue { pan: pan(x) + 0.05 * m[i], delay: late, ..Cue::new(Sound::Step, pitch, gain.max(0.3)) });
                 if fast > 0.6 * RUN {
-                    bits.add(Kind::Grass, Vec2::new(s.at.x, 0.05), Vec2::new(-v * 0.25, c.rng.range(0.8, 1.6)), c.rng);
                     for _ in 0..2 {
                         let v = Vec2::new(-v * c.rng.range(0.05, 0.2), c.rng.range(0.1, 0.5));
                         bits.add(Kind::Dust, Vec2::new(s.at.x, 0.06), v, c.rng);
@@ -749,7 +769,12 @@ impl Duck {
             let at = Vec2::new(d.x * yaw.cos() - d.y * yaw.sin(), d.x * yaw.sin() + d.y * yaw.cos());
             let k = (fast / RUN).min(1.0);
             let up = if s.q < 1.0 { (s.q.powf(0.75) * PI).sin() } else { 0.0 };
-            let peel = if s.q < 1.0 { 1.0 - smooth(0.0, 0.7, s.q) } else { smooth(0.6, 1.0, (u - swing) / stand) * smooth(0.4, 2.0, fast) };
+            let peel = if s.q < 1.0 {
+                lerp(s.from_peel, 1.0, smooth(0.0, 0.3, s.q)) * (1.0 - smooth(0.0, 0.7, s.q))
+            } else {
+                smooth(0.6, 1.0, (u - swing) / stand) * smooth(0.4, 2.0, fast)
+            };
+            s.peel = peel;
             p.foot[i] = Foot {
                 at: Vec3::new(at.x - FOOT[i], up * (0.09 + 0.07 * k) + 0.07 * peel * k, at.y),
                 pitch: -peel * (0.35 + 0.35 * k) + 0.30 * up * smooth(0.45, 0.9, s.q) + 0.45 * brace,

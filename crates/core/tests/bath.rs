@@ -517,6 +517,31 @@ fn nothing_of_it_stays_on_the_desktop() {
     }
 }
 
+/// It lets them wait, a foot on either side of the brim: there they stand until one of them slips off, and the other one longer than that.
+#[test]
+fn its_feet_stand_on_the_brim_it_hangs_on() {
+    let mut l = afternoon();
+    l.p.frame();
+    let ground = l.p.feet().map(|f| f.y);
+    l.p.play(by_name("balk", "bath.hangs,bath").unwrap(), 0.0);
+    let (mut bad, mut looked) = (vec![], 0);
+    for n in 1..130 {
+        l.step(STEP);
+        l.p.frame();
+        let t = n as f64 * STEP;
+        // How high above the ground they are. (The tub is so high, and they stand a little nearer to us than at rest.)
+        let up = [0, 1].map(|i| (ground[i] - l.p.feet()[i].y) / l.p.unit());
+        for i in (0..2).filter(|i| (0.85..[1.80, 2.10][*i]).contains(&t)) {
+            looked += 1;
+            // (All of it trembles.)
+            if (up[i] - 0.545).abs() > 0.05 {
+                bad.push(format!("{t:.2} s: foot {i} is {:.3} up", up[i]));
+            }
+        }
+    }
+    assert!(looked > 120 && bad.is_empty(), "{} of {looked}: {bad:#?}", bad.len());
+}
+
 /// It talks back with the tub on its head, or hangs on the brim: when it gives in, that same tub is the one it gets into. Nothing blinks.
 #[test]
 fn the_tub_it_talks_back_with_is_the_one_it_uses() {
@@ -901,6 +926,47 @@ fn with_the_tub_on_its_head_it_can_be_picked_up_and_knocked_at() {
     }
 }
 
+/// How much of the duck there is above wood, or on it (square units), in the middle of the picture: with the tub on its head none, wherever
+/// that has just gone.
+fn through(l: &mut Life) -> f32 {
+    let (u, spot) = (l.p.unit(), l.p.spot);
+    let f = l.p.frame();
+    let (w, x) = (f.body.w, spot.x - f.x as f32);
+    let mut n = 0;
+    for x in (x - 0.6 * u) as usize..(x + 0.6 * u) as usize {
+        let line: Vec<[i32; 3]> = (0..f.body.h).map(|y| f.body.px[y * w + x]).map(|q| if q[3] > 200 { [q[0], q[1], q[2]].map(|v| v as i32) } else { [0; 3] }).collect();
+        // (The line around its belly is as brown, but thin. Its beak is redder, and the shade on its down is brighter.)
+        let wood = |[r, g, b]: &[i32; 3]| *r > g + 14 && *g > b + 14 && (80..200).contains(b) && *r < 238 && r - b < 125;
+        let low = line.windows(8).rposition(|w| w.iter().all(wood));
+        // Its down, and its beak.
+        n += line[..low.unwrap_or(0)].iter().filter(|[r, g, b]| *r > 240 && (*b > 200 || *g < 175 && *b < 90)).count();
+    }
+    n as f32 / (u * u)
+}
+
+/// Whoever knocks at that tub gets an answer, and does not see its head come through the wood: it looks out in front, and takes it off.
+#[test]
+fn a_knock_at_the_tub_does_not_let_its_head_through() {
+    for after in [0.5, 0.7, 1.0, 1.3, 1.6, 1.9, 2.1] {
+        let mut l = afternoon();
+        l.p.play(by_name("balk", "bath.lid,bath").unwrap(), 0.3);
+        secs(&mut l, after);
+        l.p.frame();
+        let at = on(&l, vec2(0.0, 1.15));
+        l.p.pointer(Pointer::Down(at));
+        secs(&mut l, 0.05);
+        l.p.pointer(Pointer::Up(at));
+        let mut all = vec![];
+        for _ in 0..22 {
+            all.push(through(&mut l));
+            l.step(STEP);
+        }
+        let most = all.iter().copied().fold(0.0, f32::max);
+        assert!(most < 0.04, "knocked at after {after} s, {most} square units of it come through the wood: {all:.3?}");
+        assert_eq!(l.p.together(), Some(bath()));
+    }
+}
+
 /// A click beside its cheek puts the sponge down. The second one, right after that, goes nowhere else either; on its cheek it pinches it
 /// (`a_click_puts_the_sponge_down`).
 #[test]
@@ -932,6 +998,28 @@ fn the_other_one_takes_the_crown_along() {
         let all = [-1.0, 1.0].map(|s| foam(l, vec2(1.35 * s - 0.45, 1.52), vec2(1.35 * s + 0.45, 2.1)));
         all[0].max(all[1]) > 0.03 && foam(l, vec2(-0.4, 1.7), vec2(0.4, 2.7)) < 0.01
     });
+}
+
+/// Something else is chosen while it has the tub on its head: that goes up and off its head as it is, and only then it is gone. It does not
+/// shrink around its face until nothing but a splinter lies before that.
+#[test]
+fn whatever_they_choose_the_tub_goes_up_off_its_head() {
+    for after in [0.6, 0.8, 1.0, 1.4, 1.8, 2.0, 2.2] {
+        for what in [id::EAT, id::BED, id::HIDE] {
+            let mut l = afternoon();
+            l.p.play(by_name("balk", "bath.lid,bath").unwrap(), 0.3);
+            secs(&mut l, after);
+            l.p.command(what);
+            let mut all = vec![];
+            for _ in 0..24 {
+                l.step(STEP);
+                all.push(through(&mut l));
+            }
+            assert_ne!(l.p.doing(), "balk");
+            let most = all.iter().copied().fold(0.0, f32::max);
+            assert!(most < 0.04, "{what} after {after} s: {most} square units of it are seen above the wood: {all:.3?}");
+        }
+    }
 }
 
 /// It has said something as a grandfather. It is one no longer: that is not to hang above a king.

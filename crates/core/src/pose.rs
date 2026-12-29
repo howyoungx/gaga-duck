@@ -32,6 +32,8 @@ pub struct Pose {
     pub crane: Vec3,
     pub wing: [Wing; 2],
     pub foot: [Foot; 2],
+    /// How much a foot stands on something that is up there with it, 0 to 1: it stays where it is, and its leg reaches down to it.
+    pub planted: [f32; 2],
     /// 0 shut, 1 wide open.
     pub beak: f32,
     /// A mouthful blows the cheeks up: 0 as they are, 1 a good bite.
@@ -126,6 +128,7 @@ impl Default for Pose {
             crane: Vec3::ZERO,
             wing: [Wing::default(); 2],
             foot: [Foot::default(); 2],
+            planted: [0.0; 2],
             beak: 0.0,
             cheek: [0.0; 2],
             gulp: 1.0,
@@ -164,6 +167,7 @@ impl Pose {
             crane: self.crane.lerp(o.crane, t),
             wing: [wing(self.wing[0], o.wing[0]), wing(self.wing[1], o.wing[1])],
             foot: [foot(self.foot[0], o.foot[0]), foot(self.foot[1], o.foot[1])],
+            planted: [f(self.planted[0], o.planted[0]), f(self.planted[1], o.planted[1])],
             beak: f(self.beak, o.beak),
             cheek: [f(self.cheek[0], o.cheek[0]), f(self.cheek[1], o.cheek[1])],
             gulp: o.gulp,

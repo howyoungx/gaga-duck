@@ -8,7 +8,7 @@ use crate::mien;
 use crate::mood::Band;
 use crate::pet::Pet;
 use crate::pose::Pose;
-use crate::rig::Cam;
+use crate::rig::{Cam, Rig};
 use crate::soft::Node;
 use crate::synth::Sound::{self, *};
 use crate::util::{glide, hold, smooth};
@@ -179,7 +179,8 @@ pub fn pose(name: &str, p: &mut Pose, t: f32, s: f32) -> f32 {
             p.hips.x = -0.13 * on * s;
             p.lean.z = 0.15 * on * s;
             p.head.z = -0.09 * on * s;
-            p.foot[i].at = vec3(-0.05 * s, 0.17, -0.02) * up;
+            // (Pulled up under the edge of its belly, not out in front of it.)
+            p.foot[i].at = Rig::just(vec3(-0.05 * s, 0.18, -0.02)) * up;
             p.foot[i].pitch = -0.30 * up;
             p.foot[j].at.x = 0.10 * on * s;
             p.wing[i].raise = 0.16 * up;

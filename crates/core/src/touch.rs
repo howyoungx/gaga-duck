@@ -179,7 +179,7 @@ impl Pet {
             *d *= k;
         }
         self.act.finer(&new);
-        (self.spot, self.home) = (new(self.spot), new(self.home));
+        (self.spot, self.stood, self.home) = (new(self.spot), new(self.stood), new(self.home));
     }
 
     /// Off the desktop with it.
@@ -228,6 +228,10 @@ impl Pet {
             if !p.is_finite() {
                 return false;
             }
+            // In case the end of the last press never came: fingers must not stick. They came off where they were seen last, not here.
+            if let Pointer::Down(_) = e {
+                self.loses();
+            }
             self.hand.pointer = Some(p);
         }
         match e {
@@ -253,8 +257,6 @@ impl Pet {
                 true
             }
             Pointer::Down(p) => {
-                // In case the end of the last press never came: fingers must not stick.
-                self.release();
                 let corner = self.corner();
                 if self.bubble.answered(p - corner) {
                     self.mood.care(Care::Answer, self.now);
@@ -290,7 +292,7 @@ impl Pet {
                 }
                 self.release()
             }
-            Pointer::Lost => self.release(),
+            Pointer::Lost => self.loses(),
             Pointer::Wheel(p, by) => {
                 let at = self.on_stage(p);
                 let ours = by.is_finite() && self.act.rolls(at);
@@ -445,6 +447,13 @@ impl Pet {
         }
     }
 
+    /// Whatever is pressed is let go, and nobody knows where.
+    fn loses(&mut self) -> bool {
+        if self.press == Press::Act {
+            self.touches.push(Touch::Lost);
+        }
+        self.release()
+    }
     fn release(&mut self) -> bool {
         match std::mem::replace(&mut self.press, Press::None) {
             Press::None => return false,
@@ -583,6 +592,42 @@ mod tests {
             (c.pose.life, c.pose.curious, c.pose.yaw) = (0.0, 0.0, self.0);
             crate::acts::Flow::Stay
         }
+    }
+
+    /// It writes down what a hand does to it.
+    struct Slate(std::rc::Rc<std::cell::RefCell<Vec<Touch>>>);
+    impl crate::acts::Act for Slate {
+        fn name(&self) -> &'static str {
+            "slate"
+        }
+        fn step(&mut self, c: &mut crate::acts::Ctx) -> crate::acts::Flow {
+            self.0.borrow_mut().extend_from_slice(c.touches);
+            crate::acts::Flow::Stay
+        }
+        fn wants(&self, _at: Vec2, _on: Option<Region>) -> bool {
+            true
+        }
+    }
+
+    /// Nobody has seen the hand let go, and now it presses somewhere else (or a key does that for it): it came off where it was last, and
+    /// has not dragged what it held over to there. (And it says that nobody has seen that.)
+    #[test]
+    fn a_hand_lets_go_where_it_was_last() {
+        let noon = Now { unix: 1_800_284_400.0, hour: 15, minute: 0, month: 1, day: 18, weekday: 1 };
+        let mut p = Pet::new(3, noon);
+        p.areas = vec![Area { x: 0.0, y: 0.0, w: 1600.0, h: 900.0, scale: 1.0 }];
+        p.spot = Vec2::new(800.0, 700.0);
+        let seen = std::rc::Rc::default();
+        p.play(Box::new(Slate(std::rc::Rc::clone(&seen))), 0.0);
+        p.tick(1.0 / 60.0, noon);
+        let [from, to, cross] = [Vec2::new(780.0, 660.0), Vec2::new(810.0, 650.0), Vec2::new(950.0, 400.0)];
+        for e in [Pointer::Down(from), Pointer::Move(to), Pointer::Down(cross), Pointer::Up(cross)] {
+            assert!(p.pointer(e), "{e:?}");
+        }
+        let at = [from, to, cross].map(|q| p.on_stage(q));
+        p.tick(1.0 / 60.0, noon.later(1.0 / 60.0));
+        let [from, to, cross] = at;
+        assert_eq!(seen.borrow()[..], [Touch::Down(from), Touch::Move(to), Touch::Lost, Touch::Up(to), Touch::Down(cross), Touch::Up(cross)]);
     }
 
     /// Carried, it runs in the air with whole feet: they never look out of its belly with their toes only.

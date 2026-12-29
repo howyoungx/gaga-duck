@@ -20,9 +20,10 @@ const LATE: f64 = 50.0;
 const GONE: f32 = 8.0;
 /// The rope waits for the next press. For so long a press between them is a jump; then whatever lies behind has it.
 pub const READY: f32 = 10.0;
-/// A hand that has pressed rests there as long as it has not moved further than this (duck units); but no longer than so, or, if
-/// it is a finger, of which nobody knows, than so (seconds).
-pub const HAND: f32 = 0.28;
+/// A hand that has pressed rests there as long as it has not moved further than this (duck units), or, where the duck is small, than so
+/// many pixels at a scale of 100 %; but no longer than so, or, if it is a finger, of which nobody knows, than so (seconds).
+const HAND: f32 = 0.28;
+const PALM: f32 = 28.0;
 const RESTS: [f32; 2] = [READY, 2.0];
 /// Nobody has touched the computer for so long: the pointer lies where it lay, but people have left.
 const EMPTY: f32 = 60.0;
@@ -48,8 +49,10 @@ pub struct People {
     away: f32,
     off: f32,
     seen: bool,
-    /// Where they have pressed last, and how long ago: as long as the hand is still there.
+    /// Where they have pressed last, and how long ago: as long as the hand is still there. And how far from there it still is (duck
+    /// units).
     pub rests: Option<(Vec2, f32)>,
+    pub palm: f32,
     menu: bool,
     /// Nobody has seen the game for so long. 0: they do.
     lost: f32,
@@ -141,14 +144,18 @@ impl Rope {
         // (Whoever is not there does not jump: nobody trips over that. As soon as it is time for it they have gone, however little
         // time they had for that.)
         let must = self.rules.st() == St::Run && self.rules.hop().is_none() && self.now > self.ideal() + LATE;
+        let palm = self.hud.palm(HAND.max(PALM * c.area.scale / c.unit));
         let p = &mut self.people;
         let fingers = c.means == Means::Touch;
-        p.rests = p.rests.map(|(at, t)| (at, t + c.dt)).filter(|(at, t)| *t < RESTS[fingers as usize] && (fingers || to.is_some_and(|to| to.distance(*at) < HAND)));
+        p.palm = palm;
+        p.rests = p.rests.map(|(at, t)| (at, t + c.dt)).filter(|(at, t)| *t < RESTS[fingers as usize] && (fingers || to.is_some_and(|to| to.distance(*at) < palm)));
         let was = p.there();
         match to {
             _ if c.world.hush => (p.away, p.off) = (p.away + c.dt, FAR),
             Some(to) if !p.keys && !p.bar && matches!(self.scene, Scene::Enter | Scene::Play | Scene::End(_) | Scene::Leave) => {
-                p.off = stage::beyond(to);
+                // (Whoever has just pressed is there, wherever that was: the board reaches higher up than all the rest.)
+                let pressed = p.rests.is_some_and(|(at, _)| to.distance(at) < palm);
+                p.off = if pressed { 0.0 } else { stage::beyond(to) };
                 p.away = if p.off == 0.0 { 0.0 } else { (p.away + c.dt).max(if must { SLIP[0] + c.dt } else { 0.0 }) };
                 p.seen |= p.off == 0.0;
             }
@@ -354,7 +361,6 @@ impl Rope {
             Scene::Play if begun && p.menu && c.bubble.words().is_some() => None,
             Scene::Play if begun && (p.menu || p.count.is_some() || !p.there()) => Some("等你回来"),
             Scene::Play if !glance => Some(if tripped { trip } else if begun { on } else { first }),
-            Scene::Leave => self.carries,
             _ => None,
         }
     }

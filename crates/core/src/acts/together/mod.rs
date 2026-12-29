@@ -13,6 +13,7 @@ use crate::pet::{Ask, Pet};
 use crate::pose::Pose;
 use crate::reads;
 use crate::rig::Cam;
+use crate::util::{bump, smooth};
 use glam::Vec2;
 
 mod balk;
@@ -81,6 +82,9 @@ pub struct Deed {
     pub seen: fn(&mut Pose, f32, f32, f32),
     /// What is left on it afterwards, and for how many seconds (mark.rs).
     pub mark: Option<(f64, fn() -> Box<dyn Mark>)>,
+    /// So far below the spot where it stands something of this reaches, duck units: its feet when it sits, the foot of the tub (`clears`).
+    /// tests/together.rs measures it.
+    pub low: f32,
     /// A little scene for "gym.next", three seconds at most; without one it only says it (tale.rs).
     pub next: Option<fn() -> Box<dyn Act>>,
     /// Once they have done it twice it practises by itself now and then: a little play without a word or a sound, and when somebody
@@ -105,6 +109,7 @@ const NONE: Deed = Deed {
     balks: &[],
     seen: reads::shrinks,
     mark: None,
+    low: 0.0,
     next: None,
     alone: None,
     along: None,
@@ -121,7 +126,7 @@ const ALL: &[Deed] = &[
     bath::DEED,
     belly::DEED,
 ];
-const READY: usize = 5;
+const READY: usize = 6;
 // (The unit tests know them all: they borrow one to try what all have in common.)
 pub const DEEDS: &[Deed] = ALL.split_at(if cfg!(test) { ALL.len() } else { READY }).0;
 const _: () = assert!(DEEDS.len() <= SLOTS);
@@ -210,6 +215,23 @@ fn makes_room(c: &Ctx, reaches: [f32; 2]) -> f32 {
     if lacks[0] + lacks[1] > 0.0 { 0.5 * (lacks[1] - lacks[0]) } else { lacks[1].max(0.0) - lacks[0].max(0.0) }
 }
 
+/// Where the free part of the screen ends the taskbar begins, and people press its buttons all day long. For what reaches `low` below its
+/// feet it goes further up, as much as it takes, and later home again, as after a walk. `t`: seconds since it has begun with that. Returns
+/// how far it still has to go. (On a telephone there is no taskbar, and no room above it either: see `Pet::hangs`.)
+fn clears(c: &mut Ctx, low: f32, t: f32) -> f32 {
+    if c.hangs {
+        return 0.0;
+    }
+    let (up, down) = ((c.spot.y - c.area.y) / c.full(), (c.area.y + c.area.h - c.spot.y) / c.full());
+    // (Its curl has to stay on the screen, too.)
+    let by = (low - down).min(up - 2.1).max(0.0);
+    c.walk.y -= by * (1.0 - (-12.0 * smooth(0.0, 0.2, t) * c.dt).exp());
+    by
+}
+/// It does that with a hop, so many seconds long and so high.
+const HOP: f32 = 0.42;
+const HOPS: f32 = 0.13;
+
 /// The middle of the cross is never closer to the upper edge of the screen (duck units).
 const TOP: f32 = 0.20;
 
@@ -229,6 +251,8 @@ pub struct Both {
     /// Seconds since it has begun, and when the last thing was said.
     t: f32,
     spoke: f32,
+    /// How much of a hop it takes to stand clear of the taskbar: 1 a whole one, 0 it stands high enough already.
+    hops: f32,
     /// What it has been worth so far, 0 to 25; it has been counted; and what is left of it is on.
     paid: f32,
     done: bool,
@@ -248,6 +272,7 @@ impl Both {
             closes: false,
             t: 0.0,
             spoke: -APART,
+            hops: 0.0,
             paid: 0.0,
             done: false,
             marked: false,
@@ -268,7 +293,12 @@ impl Both {
             self.past = Some(c.memory.deeds[self.deed]);
             self.tired = c.mood.games.iter().filter(|t| (0.0..TIRED).contains(&(c.now.unix - **t))).count() >= 2;
         }
+        let first = self.t == 0.0;
         self.t += c.dt;
+        let up = clears(c, DEEDS[self.deed].low, self.t);
+        if first {
+            self.hops = (up / 0.15).min(1.0);
+        }
         self.huff.step(c);
         // (It stands as high up on the screen as it can, or is large on a small one: then the cross comes down with the edge.)
         let top = (c.spot.y - c.area.y) / c.unit - TOP;
@@ -287,6 +317,10 @@ impl Both {
     /// Last thing in every step: lays how it looks at them over whatever it does.
     pub fn wear(&self, pose: &mut Pose) {
         self.huff.wear(pose);
+        let hop = self.hops * bump(self.t / HOP);
+        pose.at.y += HOPS * hop;
+        pose.squash += 0.03 * hop;
+        pose.wing.iter_mut().for_each(|w| w.raise += 0.30 * hop);
     }
     /// For `Act::wants`: that press is for the cross.
     pub fn wants(&self, at: Vec2) -> bool {
@@ -295,6 +329,10 @@ impl Both {
     /// For `Act::cross`.
     pub fn cross(&self) -> Option<Vec2> {
         self.stop.place()
+    }
+    /// For `Act::pack`: the cross goes. True: it still shows.
+    pub fn packs(&mut self, dt: f32) -> bool {
+        self.stop.packs(dt)
     }
     /// For `Act::front`, last of all.
     pub fn front(&self, c: &mut Canvas, cam: &Cam) {

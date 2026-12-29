@@ -122,13 +122,10 @@ pub fn ways(act: &str) -> impl Iterator<Item = &'static str> {
 fn own(act: &str) -> &'static [(&'static str, fn() -> Box<dyn Act>)] {
     super::find(act).map_or(&[], |k| DEEDS[k].balks)
 }
-/// These have a stage, and need the sky over its head for what they show there: whatever it says just before hangs beside it.
+/// These have a stage, and need the sky over its head for what they show there, and on its right a chick holds up a sign that says what
+/// to do: whatever it says just before hangs on its left.
 fn staged(act: &str) -> bool {
     matches!(act, "rope" | "catch")
-}
-/// On its right a chick holds up a sign that says what to do.
-fn signed(act: &str) -> bool {
-    act == "rope"
 }
 
 /// What it does about it that people want something of it.
@@ -277,7 +274,7 @@ fn says(p: &mut Pet, how: usize, what: &'static str) {
     p.pout = Some(Pout { words: words.to_string(), ..Pout::new(Some(how), what) });
     p.answers(words);
     if staged(what) {
-        p.bubble.aside(signed(what));
+        p.bubble.aside(true);
     }
 }
 /// The same for the studio and for tests, by name. False: there is no such way.
@@ -369,8 +366,8 @@ impl Balk {
     fn tell(&mut self, c: &mut Ctx, what: Say) {
         c.tell(what);
         self.feet = c.bubble.words().is_some_and(|w| w.contains('脚'));
-        if let Some(game) = self.then.as_ref().map(|a| a.name()).filter(|a| staged(a)) {
-            c.bubble.aside(signed(game));
+        if self.then.as_ref().is_some_and(|a| staged(a.name())) {
+            c.bubble.aside(true);
         }
     }
     /// It lets them wait in one of the ways it has for everything. False: that is over.

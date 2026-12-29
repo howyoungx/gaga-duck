@@ -351,7 +351,7 @@ impl Brood {
         // The egg stands up. There is no room for the two of them.
         let up = 0.16 * hold(t - STIRS[2], 0.45, 0.16, 0.15);
         p.hips.y += up;
-        p.foot.iter_mut().for_each(|f| f.at.y += up);
+        p.foot.iter_mut().for_each(|f| f.at += Rig::just(Vec3::Y * up));
         let oh = hold(t - STIRS[0], OFF - STIRS[0] + 0.5, 0.05, 0.3);
         mien::SURPRISED.strong(0.6).under(p, oh);
         p.face.look = [0.8 * s * k!(t; 0.45 0, 0.55 1, 0.85 1, 0.95 -1, 1.2 -1, 1.3 0), -0.9 * hold(t - 1.35, 0.6, 0.08, 0.1)];
@@ -900,6 +900,7 @@ mod tests {
     use super::*;
     use crate::acts::idle::Idle;
     use crate::pet::Pet;
+    use crate::rig::Part;
     use crate::touch::Pointer;
     use crate::util::Now;
 
@@ -933,6 +934,59 @@ mod tests {
             [v.raise - w.raise, 0.5 * (v.swing - w.swing), (f.at - g.at).length(), 0.7 * (f.pitch - g.pitch)].map(f32::abs)
         });
         body.chain(limbs).fold(4.0 * (a.squash - b.squash).abs(), f32::max)
+    }
+
+    /// It sits, and shows us its soles: of the legs behind them there is as good as nothing to be seen.
+    #[test]
+    fn sitting_on_its_egg_it_shows_its_soles_and_no_legs() {
+        let mut p = pet(5, "15");
+        for n in 0..12 {
+            run(&mut p, 8.0 + n as f64 * 0.5, |_, _| ());
+            let (w, h) = { let f = p.frame(); (f.body.w, f.body.h) };
+            let legs = p.rig.fronts(w, h, |m, at, _| [([Part::FootL as u8, Part::FootR as u8].contains(&m) && at.y > 0.17) as u8 as f32; 3]).iter().filter(|c| c[0] > 127).count();
+            assert!(p.doing() == "brood" && legs < 35, "{:.1} s: {legs} pixels of its legs", p.now.unix - NOON.unix);
+        }
+    }
+
+    /// The egg stirs, and it gets up: its feet hang on its belly in every picture.
+    #[test]
+    fn getting_up_from_its_egg_it_takes_its_feet_along() {
+        let (mut p, mut bad, mut seen) = (pet(5, "15"), vec![], 0);
+        run(&mut p, 15.0, |_, _| ());
+        while p.now.unix < NOON.unix + 21.0 {
+            let t = p.now.unix - NOON.unix + 1.0 / 60.0;
+            p.tick(1.0 / 60.0, NOON.later(t));
+            let (w, h) = { let f = p.frame(); (f.body.w, f.body.h) };
+            p.rig.strip();
+            seen += p.pose.foot.iter().any(|f| f.at.y > 0.1) as u32;
+            if let Some(foot) = (0..2).find(|f| !p.rig.hangs(w, h, *f)) {
+                bad.push(format!("foot {foot} floats at {t:.2} s"));
+            }
+        }
+        assert!(seen > 30 && bad.is_empty(), "it has its feet up in {seen} pictures: {bad:#?}");
+    }
+
+    /// Something else is to be done, and it lets its feet down from the egg: they sink to the ground, and do not drop in the last moment.
+    #[test]
+    fn called_off_its_egg_it_lets_its_feet_sink() {
+        use crate::menu::id::{BED, EAT, HIDE};
+        for (at, what) in [(5.65, BED), (8.0, BED), (9.3, BED), (8.0, EAT), (8.0, HIDE)] {
+            let mut p = pet(5, "60");
+            run(&mut p, at, |_, _| ());
+            p.command(what);
+            let (mut was, mut most) = ([[Vec2::ZERO; 2]; 2], (0.0f32, 0));
+            for n in 0..30 {
+                p.tick(1.0 / 60.0, NOON.later(p.now.unix - NOON.unix + 1.0 / 60.0));
+                p.frame();
+                let feet = p.feet().map(|f| f / p.unit());
+                for i in (0..2).filter(|_| n > 1) {
+                    let far = (feet[i] - 2.0 * was[1][i] + was[0][i]).length();
+                    most = if far > most.0 { (far, n) } else { most };
+                }
+                was = [was[1], feet];
+            }
+            assert!(most.0 < 0.11, "called off for {what} at {at} s: {} pictures later a foot goes {:.3} further than in the one before", most.1, most.0);
+        }
     }
 
     #[test]

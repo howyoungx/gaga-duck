@@ -3,7 +3,7 @@
 //!
 //! The sign belongs to no act. `Held` keeps it in its wings whatever the act writes into the pose: so it stays there when
 //! it is pinched, carried about and set down. As soon as an act wants the wings for something else, it is gone.
-use super::keys::{doze, grin, k, osc, wig, wings};
+use super::keys::{doze, grin, k, keys, osc, wig, wings};
 use super::{Act, Ctx, Flow, Room};
 use crate::bubble::Rect;
 use crate::canvas::{capsule, ink, Canvas};
@@ -509,7 +509,8 @@ impl Scene {
                 p.stand = spin(if whole { -TAU * way } else { -PI * (1.0 - way) });
                 p.stand.at.y = 0.14 * hold(t, len, 0.14, 0.12);
                 wings(p, 0.9 * hold(t, len, 0.1, 0.1), 0.9);
-                p.squash = k!(t; 0 1, 0.10 0.95, 0.28 1.05, 0.50 1);
+                // (It comes down on the ground with a bang, and the bang presses the duck flat: `Proud` goes on from there.)
+                p.squash = keys(t, &[(0.0, 1.0), (0.10, 0.95), (len - 0.20, 1.05), (len, 0.88)]);
                 p.face.smile = 0.6;
             }
             Scene::Stow => {
@@ -591,12 +592,16 @@ pub struct Play {
     t: f32,
     /// People have asked for it: only then it makes noises.
     loud: bool,
+    /// How lively it is, and how much it looks at whoever is there (`Pose::life`, `Pose::curious`): every scene has its own of both.
+    heeds: Option<[f32; 2]>,
 }
+/// In so many seconds it turns its head to them when a scene begins in which it looks at them, or away again.
+const TURNS: f32 = 0.10;
 
 impl Play {
     fn new(text: usize, script: Vec<Scene>, loud: bool) -> Self {
         // It begins a moment later: so what is to happen at second 0 is still to come.
-        Play { text, script, then: None, side: 0.0, t: -0.001, loud }
+        Play { text, script, then: None, side: 0.0, t: -0.001, loud, heeds: None }
     }
     /// Takes out a sign, or turns the one it holds. Now and then something goes wrong first, but not when it has just
     /// put one away.
@@ -783,6 +788,11 @@ impl Act for Play {
             }
             self.cue(scene, t, before, c);
             if self.t < len {
+                // (Not in one picture.)
+                let to = [c.pose.life, c.pose.curious];
+                let now = self.heeds.get_or_insert(to);
+                now.iter_mut().zip(to).for_each(|(a, b)| *a += (b - *a).clamp(-c.dt / TURNS, c.dt / TURNS));
+                (c.pose.life, c.pose.curious) = (now[0], smooth(0.0, 1.0, now[1]));
                 return Flow::Stay;
             }
             self.script.remove(0);
@@ -1148,6 +1158,26 @@ mod tests {
         }
         things.dedup();
         assert_eq!(things, [0, 1, 2]);
+    }
+
+    /// It looks up from what it reads out, and back again: that takes some pictures, and not one.
+    #[test]
+    fn its_head_does_not_flip_from_side_to_side() {
+        let (mut p, now) = duck();
+        for seed in 0..10 {
+            p.rng = crate::util::Rng::new(seed);
+            p.sign = None;
+            p.play(crate::acts::by_name("sign", "report").unwrap(), 0.3);
+            let mut at = vec![];
+            for _ in 0..60 * 7 {
+                p.tick(1.0 / 60.0, now);
+                at.push(p.where_is(vec3(0.0, 1.45, 0.62)));
+            }
+            let far: Vec<f32> = at.windows(2).map(|w| w[0].distance(w[1])).collect();
+            for (k, f) in far.windows(3).enumerate() {
+                assert!(f[1] < 7.0 || f[1] < 3.0 * f[0].max(f[2]), "seed {seed}, after {:.2} s: its head goes {:.1} pixels in one picture, after {:.1} and before {:.1}", k as f32 / 60.0, f[1], f[0], f[2]);
+            }
+        }
     }
 
     /// Pinched while it proudly holds up the wrong thing, it still finds out.

@@ -107,7 +107,8 @@ impl Year {
         if (FALLS..=1.0).contains(&self.tear.x) {
             let at = self.calendar().page();
             let near = smooth(FALLS, 1.0, self.tear.x) * (1.0 - at.y).max(0.0);
-            fx::shade(c, body, cam.at(at.with_y(0.0)), round(0.48), 0.30 * near);
+            // (It goes with its calendar, and its shade with it.)
+            fx::shade(c, body, cam.at(at.with_y(0.0)), round(0.48 * up), 0.30 * near);
         }
     }
 
@@ -312,7 +313,11 @@ impl Act for Midnight {
     }
     fn step(&mut self, c: &mut Ctx) -> Flow {
         let t = c.t;
-        let Some(year) = c.year.as_mut() else { return Flow::Done };
+        let Some(year) = c.year.as_mut() else {
+            // There is no page to tear off any more. It stays as it is until something else begins.
+            *c.pose = c.plain;
+            return Flow::Done;
+        };
         if (BITES..GIVES).contains(&t) {
             year.pull(k!(t; 1.05 0.02, 1.32 0.17, 1.48 0.09, 1.80 0.30, 1.92 0.25, 2.05 0.42));
         }
@@ -447,7 +452,10 @@ impl Act for Peek {
         const TAKES: f32 = 2.05;
         const DROPS: f32 = 3.45;
         let t = c.t;
-        let Some(year) = c.year.as_mut() else { return Flow::Done };
+        let Some(year) = c.year.as_mut() else {
+            *c.pose = c.plain;
+            return Flow::Done;
+        };
         if (TAKES..DROPS).contains(&t) {
             year.pull(k!(t; 2.05 0.02, 2.40 0.22, 2.70 0.20, 3.05 0.245, 3.45 0.23));
         }

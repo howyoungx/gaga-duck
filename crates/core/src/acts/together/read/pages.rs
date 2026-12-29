@@ -88,7 +88,8 @@ impl Read {
         let claps = part(1.18, CLAPS, u);
         let (open, turn) = (lerp(CLOSED, OPEN, claps * claps), -0.5 * PI * (1.0 - smooth(0.0, 1.0, claps)));
         let size = self.big * smooth(0.40, 0.92, u).max(0.02) * lerp(0.55, 1.0, out);
-        let high = 0.28 * size * lerp(1.0, (LEANS).cos(), claps) + 0.03 * bump(claps) + 0.045 * claps;
+        // (Open it settles down on its lower edge, and there it stays: see `opened`.)
+        let high = 0.28 * size * lerp(1.0, (LEANS).cos(), claps) + 0.03 * bump(claps) + 0.045 * claps * smooth(CLAPS + 0.22, CLAPS + 0.04, u);
         // (While it turns round behind the book, that is a little further away from it: its wing goes by there. And so it is while its
         // behind comes after it.)
         let clear = 0.20 * hold(u - 0.92, 0.46, 0.06, 0.16) + 0.26 * hold(u - 0.58, 0.40, 0.08, 0.10);
@@ -345,6 +346,7 @@ impl Read {
     fn lies(&mut self, c: &mut Ctx) {
         if self.mids >= 9.0 {
             self.mids = 0.0;
+            self.cut();
             self.both.say(c, "lay");
             self.talks = 0.0;
             c.sound(Flap, 1.1, 0.5);
@@ -720,7 +722,7 @@ impl Read {
             for f in &mut p.foot {
                 f.pitch += 0.35 * falls;
             }
-            wings(p, 1.2 * falls, -0.2 * falls);
+            wings(p, lerp(0.6 * slaps, 1.2, falls), lerp(0.9 * slaps, -0.2, falls));
             self.grip = 0.0;
             p.life *= 1.0 - falls;
             mien::DIZZY.on(p, hold(v, 1.45, 0.05, 0.12));

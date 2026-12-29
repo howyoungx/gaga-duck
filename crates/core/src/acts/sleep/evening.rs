@@ -655,15 +655,15 @@ fn caught(from: Affine3A, to: &Affine3A, k: f32) -> Affine3A {
 }
 
 /// `t` from 0 to 1: how far away each piece of the bed has been put. The rug is drawn in under it before it goes: the bed's
-/// shade is printed on that.
-pub(super) fn folding(t: f32) -> [Affine3A; stage::PIECES.len()] {
+/// shade is printed on that. `ducks`: by so much of its height each of them ducks before it goes.
+pub(super) fn folding(t: f32, ducks: f32) -> [Affine3A; stage::PIECES.len()] {
     use stage::Piece::*;
     stage::PIECES.map(|piece| {
         let (late, long) = match piece { Rug => (0.0, 0.46), Frame => (0.12, 0.70), Mattress => (0.08, 0.70), Lamp => (0.05, 0.70), _ => (0.0, 0.70) };
         let u = part(late, late + long, t);
         // It ducks first. (It does not get any wider: it may stand right at the edge of the screen.)
         let k = 1.0 - part(0.25, 1.0, u).powi(2);
-        let flat = if u < 0.25 { 1.0 - 0.12 * (u / 0.25 * PI).sin() } else { 1.0 };
+        let flat = if u < 0.25 { 1.0 - ducks * (u / 0.25 * PI).sin() } else { 1.0 };
         let to = vec3(0.0, if piece == Rug { 0.0 } else { 0.45 }, 0.0);
         let k = k.max(0.001);
         Affine3A::from_translation(to * (1.0 - k)) * Affine3A::from_scale(vec3(k, k * flat, k))

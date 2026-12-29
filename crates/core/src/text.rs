@@ -209,7 +209,7 @@ const PAIRS: &str = "鸭子 我们 你们 他们 它们 自己 今天 明天 昨
     谢谢 帮忙 休息 睡觉 吃饭 喝水 走路 散步 游泳 跳绳 绳子 被子 枕头 玉米 小虾 青豆 生菜 西瓜 小鱼 零食 肚子 翅膀 羽毛 脚丫 尾巴 \
     嘴巴 眼睛 眼皮 脑袋 屁股 姨妈 朋友 芦苇 池塘 石头 树叶 月亮 太阳 星星 窗台 屏幕 鼠标 键盘 电脑 工作 会议 周末 分钟 小时 地方 \
     东西 事情 声音 味道 样子 真的 所以 因为 但是 如果 只是 刚才 刚刚 马上 慢慢 悄悄 偷偷 认真 认识 厉害 奇怪 舒服 可爱 本来 \
-    最好 纪录 橘子 胡萝 萝卜 乌龟 小鸡 大声 说话 心里 心情 脚印 力气 回应 水边 桥头 桥上 半小 点点";
+    最好 纪录 橘子 胡萝 萝卜 乌龟 小鸡 大声 说话 心里 心情 脚印 力气 回应 水边 桥头 桥上 半小 点点 特别 好意 意思 会儿";
 
 /// Breaks words into lines that are not longer than `most` (in sizes of a letter): where a reader would take a breath,
 /// not inside a number, and without losing a word. `even`: lines about as long as each other, for a bubble; else full
@@ -237,7 +237,8 @@ fn wrap_one(words: &str, most: f32, even: bool) -> Vec<String> {
             return Some(0.0);
         }
         let (a, b) = (l[i - 1], l[i]);
-        if CLOSE.contains(b) || LEAN.contains(b) || OPEN.contains(a) {
+        // (A dash that comes first goes on with what somebody has broken off: it stays with the word it goes on with.)
+        if CLOSE.contains(b) || LEAN.contains(b) || OPEN.contains(a) || l[..i].iter().all(|c| *c == '—') {
             None
         } else if a.is_ascii_graphic() && b.is_ascii_graphic() {
             // Only when nothing else helps: a word without end.
@@ -413,5 +414,23 @@ mod tests {
                 assert!(lines.iter().any(|l| l.contains("12:30")) || !words.contains("12:30"), "{lines:?}");
             }
         }
+    }
+
+    /// A dash that comes first goes on with a sentence that somebody has broken off. It is never alone on a line; and words stay in one piece
+    /// in the shortest lines that a bubble has, too (five letters).
+    #[test]
+    fn a_dash_stays_with_the_word_it_goes_on_with() {
+        for words in ["——现在。", "——的手。", "——好久。", "——特别高兴。", "——它什么都不怕。", "——没好意思说。", "——一会儿。"] {
+            for n in 10..=18 {
+                let lines = wrap(words, n as f32 * 0.5, true);
+                assert_eq!(lines.concat(), words);
+                assert!(lines[0].starts_with("——") && lines[0].chars().any(|c| !"—，。".contains(c)), "{lines:?}");
+                for w in ["现在", "好久", "特别", "高兴", "什么", "不怕", "好意", "意思", "会儿"] {
+                    assert!(!words.contains(w) || lines.iter().any(|l| l.contains(w)), "{w} is broken: {lines:?}");
+                }
+            }
+        }
+        // In the middle of a sentence a line may end after it.
+        assert_eq!(wrap("它今天——特别高兴。", 6.0, true), ["它今天——", "特别高兴。"]);
     }
 }

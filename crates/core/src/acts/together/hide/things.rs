@@ -15,7 +15,7 @@ use crate::rig::{Cam, Rig};
 use super::{part, smooth};
 use crate::util::{back_out, bump, glide, lerp, Wob};
 use glam::{vec2, vec3, Affine3A, EulerRot, Quat, Vec2, Vec3};
-use std::cell::OnceCell;
+use std::cell::{Cell, OnceCell};
 
 /// A puff of smoke, and it is something else. `at`: its middle on the stage, `r`: how far it goes, `t`: seconds since then.
 #[derive(Clone, Copy)]
@@ -27,6 +27,9 @@ pub struct Cloud {
 /// So long it is there; and in this moment nobody can see through it.
 pub const CLOUD: f32 = 0.50;
 pub const THICK: f32 = 0.10;
+/// Cut short there is only a third of a second for that: it goes by so much faster, and is thick after so long.
+const HASTE: f32 = 1.7;
+const HIDES: f32 = 0.06;
 
 impl Cloud {
     #[optimize(size)]
@@ -212,6 +215,9 @@ pub struct Things {
     was: Vec3,
     /// Seconds since it was cut short.
     gone: Option<f32>,
+    /// The cloud that the duck comes out of then; and where the middle of the duck was in the last picture.
+    around: Option<Cloud>,
+    mid: Cell<Vec2>,
 }
 
 impl Things {
@@ -221,8 +227,9 @@ impl Things {
     }
     #[optimize(size)]
     pub fn step(&mut self, dt: f32) {
-        self.clouds.iter_mut().for_each(|q| q.t += dt);
+        self.clouds.iter_mut().chain(&mut self.around).for_each(|q| q.t += dt);
         self.clouds.retain(|q| q.t < CLOUD);
+        self.around = self.around.filter(|q| q.t < CLOUD);
         self.pot.rocks.step(0.0, 2.4, 0.13, dt);
         // Thrown up they stay behind for a moment.
         let up = if dt > 0.0 { ((self.crate_.at.y - self.was.y) / dt).clamp(-6.0, 6.0) } else { 0.0 };
@@ -256,16 +263,25 @@ impl Things {
     #[optimize(size)]
     pub fn pack(&mut self, dt: f32) -> bool {
         if self.gone.is_none() && (self.planted || self.crate_.worn) {
-            // Out of the earth or out of the crate it comes in a cloud, and that is there at once.
-            let x = if self.planted { 0.42 * self.pot.x } else { self.crate_.at.x };
-            self.clouds = vec![Cloud { at: vec2(x, 0.80), r: 1.22, t: 0.06 }];
+            // Out of the earth or out of the crate it comes in a cloud. (That stays around it wherever it goes: somebody may have lifted it.
+            // And whatever cloud there is already goes by behind that, or what it hides would stand there bare until this one is large.)
+            self.around = Some(Cloud { at: Vec2::ZERO, r: 1.22, t: 0.0 });
         }
-        if std::mem::take(&mut self.crate_.worn) {
+        let t = self.gone.get_or_insert(0.0);
+        *t += dt;
+        // (Until one cannot see through that, it stands there with the crate on its head.)
+        if *t > HIDES && std::mem::take(&mut self.crate_.worn) {
             self.crate_.size = 0.0;
         }
-        *self.gone.get_or_insert(0.0) += dt;
-        self.step(dt);
-        self.left() > 0.0 && (self.crate_.size > 0.0 || self.pot.size > 0.0 || !self.clouds.is_empty())
+        self.step(dt * HASTE);
+        self.left() > 0.0 && (self.crate_.size > 0.0 || self.pot.size > 0.0) || !self.clouds.is_empty() || self.around.is_some()
+    }
+    /// Out of the pot: as soon as one cannot see through that cloud, it stands on the ground. (It would come up out of that, else, long
+    /// after the cloud is gone.)
+    pub fn comes(&self, from: &mut Pose) {
+        if self.planted && self.gone.is_some_and(|t| t > HIDES) {
+            from.at.y = from.at.y.max(0.0);
+        }
     }
     /// The crate is made before it comes, while they look at something else: first it is put together, and then its front is painted.
     /// (Each of that takes as long as a picture or two, and it is to fall as smoothly as everything else.)
@@ -283,11 +299,11 @@ impl Things {
     #[optimize(size)]
     pub fn props(&self, rig: &mut Rig, cam: &Cam) {
         let left = self.left();
-        if let (true, Some(t), Some(q)) = (self.planted, self.gone, self.clouds.last()) {
-            // (None of it below the ground, and at first none of it beside the cloud.)
-            let far = 1.0 + 7.0 * smooth(0.14, 0.30, t);
-            rig.only(cam, &|p| (p.y + 0.02).min(far - (p.truncate() - q.at).length()));
-        } else if self.planted {
+        // (Planted it has its middle below the ground. The cloud stands above that, or it would lie over the taskbar.)
+        let mid = rig.beside(vec3(0.0, 0.95, 0.0)).translation;
+        self.mid.set(vec2(mid.x, mid.y.max(0.80)));
+        // (As soon as one cannot see through its cloud all of it is there. The cloud is larger than the duck.)
+        if self.planted && self.gone.is_none_or(|t| t <= HIDES) {
             // Above the rim, all of it; and what is above the earth, only inside of the pot. (Which may be rocking just then.)
             let own = self.pot.place().inverse();
             rig.only(cam, &|p| {
@@ -298,6 +314,7 @@ impl Things {
         let b = Crate { size: self.crate_.size * left, ..self.crate_ };
         if b.size > 0.01 {
             let place = b.place();
+            let cam = &if b.worn { cam.worn() } else { *cam };
             if b.worn {
                 let own = place.inverse();
                 rig.only(cam, &|p| {
@@ -334,6 +351,9 @@ impl Things {
             toys::stands(c, cam.at(vec3(self.pot.x, 0.0, 0.02)), 0.25 * LARGE * size * cam.unit, 0.9);
         }
         self.clouds.iter().for_each(|q| q.draw(c, cam));
+        if let Some(q) = self.around {
+            Cloud { at: self.mid.get(), ..q }.draw(c, &cam.worn());
+        }
     }
 }
 

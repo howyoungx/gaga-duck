@@ -56,7 +56,7 @@ document.addEventListener('click', hear)
 <script>
 // The numbers on this page, all in this one place. null: not measured yet, and whatever needs it stays hidden.
 const FACTS = {
-  zip: 2.9,       // MB: GAGA-windows.zip
+  zip: 3.0,       // MB: GAGA-windows.zip
   memory: 9,      // MB: private memory of GAGA.exe on the desktop, on a real Windows (tools/real.py, step `idle`); in bed `asleep`
 }
 const facts = () => document.querySelectorAll('[data-fact]').forEach(e => {
@@ -140,6 +140,11 @@ const facts = () => document.querySelectorAll('[data-fact]').forEach(e => {
   <div class="bar" role="group" aria-label="任务栏">
     <a class="start" href="#top"><img src="img/icon-48.png" alt="" width="30" height="30">GAGA</a>
     <div class="chips">
+      <!-- For whoever has come up here from a card (see `way` in page.js). -->
+      <span class="way" hidden>
+        <button type="button" class="again">再来一出</button>
+        <button type="button" class="there">回到刚才那张</button>
+      </span>
       <span class="when-home">
         <button type="button" data-do="40">喂玉米</button>
         <button type="button" data-do="160">健身</button>
@@ -190,18 +195,20 @@ const facts = () => document.querySelectorAll('[data-fact]').forEach(e => {
     <div class="title"><svg aria-hidden="true"><use href="#i-deeds"/></svg><span>一起做</span></div>
     <h2 id="deeds-h">嘴上说不去，<wbr>脚已经到了。</h2>
     <p class="lead">点一张，<wbr>它马上来陪你。<wbr>它说是顺路。</p>
-    <!-- The first six are big, those behind them small, as many as there are (see the style sheet). Where several scenes stand in one
-         card, with a bar between them, they take turns. -->
+    <!-- The first six are big, those behind them small, as many as there are (see the style sheet): there a line has room for six letters
+         on the narrowest telephones, so nothing longer is said in one breath. Where several scenes stand in one card, with a bar between
+         them, they take turns. -->
     <ul class="tiles deeds">
       <li class="gym" data-clip="gym" data-do="160"><h3>健身</h3><p>举一下，<wbr>偷咬一口。<wbr>越练越轻。</p></li>
       <li class="read" data-clip="read" data-do="161"><h3>读书</h3><p>你翻页，<wbr>它念。<wbr>念得一本正经，<wbr>全念错了。</p></li>
       <li class="hide" data-clip="hide" data-do="162"><h3>捉迷藏</h3><p>捂住眼睛，<wbr>就算藏好了。<wbr>名牌上写着：<wbr>不是鸭子。</p></li>
       <li class="work" data-clip="work" data-do="163"><h3>上班</h3><p>它来上班，<wbr>就为请假。<wbr>你盖一张，<wbr>应验一张。</p></li>
       <li class="bath" data-clip="bath" data-do="164"><h3>洗澡</h3><p>它说昨天洗过了。<wbr>泡泡堆在哪儿，<wbr>它就是谁。</p></li>
-      <li class="rope" data-clip="rope" data-do="8"><h3>跳绳</h3><p>邻居家两只小鸡摇绳。<wbr>你点一下，<wbr>它跳一下。</p></li>
+      <li class="paint" data-clip="paint" data-do="165"><h3>画肚皮</h3><p>给它肚皮画张嘴，<wbr>那张嘴只说真话。</p></li>
+      <li class="rope" data-clip="rope" data-do="8"><h3>跳绳</h3><p>邻居来摇绳，<wbr><span class="whole">你点一下，<wbr>它跳一下。</span></p></li>
       <li class="catch" data-clip="catch" data-do="9"><h3>接零食</h3><p>天上掉吃的。<wbr><span class="mouse">鼠标</span><span class="hand">手</span>往哪边，<wbr>它往哪边跑。</p></li>
-      <li class="stuck" data-clip="stuck" data-act="daily stuck,falls|daily so|daily waits|daily stuck,pops"><h3>平时的小别扭</h3><p>嘴上说不要，<wbr>头还粘着你。</p></li>
-      <li class="balk" data-clip="balk" data-act="balk peeks,rope|balk gym.ears,gym|balk read.out,read|balk deflates,catch"><h3>顶嘴</h3><p>叫它跳绳，<wbr>它说不去。<wbr>尾巴先答应了。</p></li>
+      <li class="stuck" data-clip="stuck" data-act="daily stuck,falls,left|daily so|daily waits|daily stuck,pops"><h3>小别扭</h3><p>嘴上说不要，<wbr>头还粘着你。<wbr><span class="whole">再点，<wbr>它换个法子。</span></p></li>
+      <li class="balk" data-clip="balk" data-act="balk peeks,rope|balk gym.ears,gym|balk read.out,read|balk deflates,catch"><h3>顶嘴</h3><p>叫它跳绳，<wbr>它说不去。<wbr>尾巴答应了。<wbr><span class="whole">再点，<wbr>它换个法子。</span></p></li>
     </ul>
   </section>
 
@@ -261,7 +268,7 @@ const facts = () => document.querySelectorAll('[data-fact]').forEach(e => {
     <div class="board">
       <article>
         <h3>打开</h3>
-        <ol><li>下载，解压。</li><li>把 <kbd>GAGA.exe</kbd> 拖到桌面，别在压缩包里直接打开。</li><li>双击它。不用安装，Windows 10、11 都行。</li></ol>
+        <ol><li>下载，解压。</li><li>把 <kbd>GAGA.exe</kbd> 拖到桌面，别在压缩包里直接打开。</li><li>双击它。不用安装，<span class="whole">Windows 10、11 都行。</span></li></ol>
         <a class="cta" href="GAGA-windows.zip" download>下载 Windows 版</a>
       </article>
       <article class="blue">
@@ -277,7 +284,7 @@ const facts = () => document.querySelectorAll('[data-fact]').forEach(e => {
       </article>
       <article id="fingers">
         <h3>玩</h3>
-        <dl><dt class="mouse">左键</dt><dd class="mouse">捏、<wbr>揉、<wbr>拉，<wbr>拉远就拎起来。</dd><dt class="mouse">右键</dt><dd class="mouse">喂它、<wbr>玩游戏、<wbr>改大小、<wbr>关声音，<wbr>都在这里面。</dd><dt class="hand">点</dt><dd class="hand">捏它一下，<wbr>点哪儿都不一样。</dd><dt class="hand">按住</dt><dd class="hand">揉它，<wbr>往外拉，<wbr>拉远就拎起来。</dd><dt class="hand">「⋯」</dt><dd class="hand">喂它、<wbr>玩游戏、<wbr>改大小、<wbr>关声音，<wbr>都在这里面。</dd><dt>健身</dt><dd>按住杠铃，<wbr>往下压，<wbr>松手。</dd><dt>读书</dt><dd>点右半边，<wbr>往后翻。<wbr>左半边，<wbr>往前翻。</dd><dt>跳绳</dt><dd>点一下，<wbr>跳一下。</dd><dt>接零食</dt><dd><span class="mouse">鼠标</span><span class="hand">手</span>往哪边，<wbr>它往哪边跑。</dd></dl>
+        <dl><dt class="mouse">左键</dt><dd class="mouse">捏、<wbr>揉、<wbr>拉，<wbr>拉远就拎起来。</dd><dt class="mouse">右键</dt><dd class="mouse">喂它、<wbr>玩游戏、<wbr>改大小、<wbr>关声音，<wbr>都在这里面。</dd><dt class="hand">点</dt><dd class="hand">捏它一下，<wbr>点哪儿都不一样。</dd><dt class="hand">按住</dt><dd class="hand">揉它，<wbr>往外拉，<wbr>拉远就拎起来。</dd><dt class="hand">「⋯」</dt><dd class="hand">喂它、<wbr>玩游戏、<wbr>改大小、<wbr>关声音，<wbr>都在这里面。</dd><dt>健身</dt><dd>按住杠铃，<wbr>往下压，<wbr>松手。</dd><dt>读书</dt><dd><span class="whole">点右半边，<wbr>往后翻。</span><wbr><span class="whole">左半边，<wbr>往前翻。</span></dd><dt>跳绳</dt><dd>点一下，<wbr>跳一下。</dd><dt>接零食</dt><dd><span class="mouse">鼠标</span><span class="hand">手</span>往哪边，<wbr>它往哪边跑。</dd></dl>
       </article>
       <article>
         <h3>藏起来</h3>
@@ -291,7 +298,7 @@ const facts = () => document.querySelectorAll('[data-fact]').forEach(e => {
       </article>
       <article>
         <h3>删干净</h3>
-        <ol><li>勾过「开机时叫我」的，先在设置里去掉。</li><li>退出。</li><li>删掉 <kbd>GAGA.exe</kbd> 和 <button type="button" class="copy" data-copy="%APPDATA%\GAGA" title="点一下复制"><kbd>%APPDATA%\GAGA</kbd></button> 文件夹。</li></ol>
+        <ol><li>勾过「开机时叫我」的，先在设置里去掉。</li><li>退出。</li><li>删掉 <kbd>GAGA.exe</kbd> 和 <button type="button" class="copy" data-copy="%APPDATA%\GAGA" title="点一下复制"><kbd>%APPDATA%\GAGA</kbd></button> <span class="whole">文件夹。</span></li></ol>
         <p>它就搬走了。</p>
       </article>
     </div>

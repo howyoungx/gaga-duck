@@ -157,10 +157,22 @@ impl Stage {
     pub fn word(&self) -> &'static str {
         self.word.as_ref().map_or("", |w| w.text)
     }
+    /// The side on which that is; 0: nobody calls out anything.
+    #[cfg(test)]
+    pub fn side(&self) -> f32 {
+        self.word.as_ref().map_or(0.0, |w| w.side)
+    }
 
     /// The word of a duck, out of the beak of a chick.
     pub fn quack(&mut self, side: f32) {
         self.word = Some(Word { text: "嘎！", side, t: 0.0, len: 0.55 });
+    }
+
+    /// Whatever is called out just now is over at once: something else is about to come up there.
+    pub fn hush(&mut self) {
+        if let Some(w) = &mut self.word {
+            w.len = w.len.min(w.t + 0.08);
+        }
     }
 
     pub fn step(&mut self, dt: f32) {
@@ -357,11 +369,12 @@ pub fn thrown(hand: Vec3, to: &Line, u: f32) -> Line {
     })
 }
 
+/// So much of the reeling is the first part of it (see below).
+pub const PICKS: f32 = 0.18;
 /// Reeled in from where it is, so far: its end flies up to the wing at `hand` first, and draws the piece next to it straight; then
 /// all of it runs into the loops there, the way it lay. So it goes nowhere where it has not been, and no bend gets sharper.
 #[inline(never)]
 pub fn reeled(hand: Vec3, from: &Line, u: f32) -> Line {
-    const PICKS: f32 = 0.18;
     const STRAIGHT: f32 = 1.6;
     let far = lengths(from);
     let there = spot(from, &far, STRAIGHT);

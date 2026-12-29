@@ -2,6 +2,7 @@
 //! keeps perfectly still. It does that in the middle of hide and seek, by itself when nobody looks, and beside people who work. And for
 //! a while afterwards a hint comes up when their pointer rests on it, as on any icon.
 use super::super::beside::Beside;
+use super::super::clears;
 use super::super::mark::{Mark, Near};
 use super::things::{Cloud, Hand, CLOUD, THICK};
 use super::{face, part, smooth};
@@ -326,6 +327,7 @@ impl Act for Still {
     #[optimize(size)]
     fn step(&mut self, c: &mut Ctx) -> Flow {
         self.t += c.dt;
+        clears(c, super::DEED.low, self.t);
         self.hand.step(c, false);
         let goes = match &mut self.beside {
             // They have stopped, or it is over: it is what it was.

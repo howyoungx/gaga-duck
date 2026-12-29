@@ -103,6 +103,12 @@ pub fn seen_at(p: Vec3) -> Vec2 {
     Vec2::new(q.x, q.z * tilt().sin() - q.y * tilt().cos())
 }
 
+/// The camera of the photographs: the bed stands on whole pixels, whatever is left over from the duck's steps; and our look down on it is as
+/// good as settled.
+fn stands(bed: &Cam) -> Cam {
+    Cam::new((bed.x - 0.5).round() + 0.5, (bed.y - 0.5).round() + 0.5, bed.unit, tilt())
+}
+
 /// How far the lamp is on the right of whoever stands there (`off`: see `Stage`): 1, or 0, or on its way from one side to the other.
 fn right_of(off: Vec2) -> f32 {
     step(smooth(-0.1, 0.8, seen_at(bits::stand()).x + off.x))
@@ -234,6 +240,12 @@ impl Kit {
             if t.name != "rail" { now.soft(&mut b.m.pos) }
             rig.add(&b.m, &at(piece(t)), self.paint(t), &bed);
         }
+        if s.loose.is_none() {
+            // (Where they are on the photograph.)
+            let mut still = stands(&bed);
+            still.near = bed.near;
+            self.lamp(rig, &still);
+        }
         let mut dyes = extra.dyes.borrow_mut();
         if s.loose.is_some() {
             for (n, t) in self.flies(extra).enumerate() {
@@ -269,9 +281,10 @@ impl Kit {
             if let Some(r) = &rim { r.press(&mut t.m.pos) }
             rig.add(&t.m, &at(Piece::Quilt as usize), self.paint(old), &bed);
         }
+        let along = cam.worn();
         let (to, by) = match s.cap {
             Cap::None => return,
-            Cap::On(a) => (rig.snug(Hook::Crown) * a, cam),
+            Cap::On(a) => (rig.snug(Hook::Crown) * a, &along),
             Cap::Near(a) => (a, cam),
             Cap::Bed(a) => (place() * a, &bed),
         };
@@ -312,8 +325,7 @@ impl Kit {
             return;
         }
         let Some(extra) = self.extra.get() else { return };
-        // It stands on whole pixels, whatever is left over from the duck's steps; and our look down on it is as good as settled.
-        let bed = Cam::new((bed.x - 0.5).round() + 0.5, (bed.y - 0.5).round() + 0.5, bed.unit, tilt());
+        let bed = stands(&bed);
         self.shown(&extra.shot, true, c, &bed, front);
         if front { return }
         if let Some(shot) = &*extra.shot.borrow() {

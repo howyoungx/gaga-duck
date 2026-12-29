@@ -133,13 +133,11 @@ fn its_feet_stay_under_it_when_it_goes_up_or_down() {
         }
         for (game, name) in [(id::ROPE, "rope"), (id::CATCH, "catch")] {
             low(&mut l, at(0, 15, 0), [1200.0, 1900.0, 20.0][size as usize], size);
-            if game == id::ROPE {
-                // (For this one it goes down from the top of the screen: at the bottom it has all the room it needs.)
-                l.p.spot.y = 0.0;
-                l.p.come_home();
-                l.p.home = l.p.spot;
-                l.go(1.0);
-            }
+            // (For a game it goes down from the top of the screen: at the bottom it has all the room it needs.)
+            l.p.spot.y = 0.0;
+            l.p.come_home();
+            l.p.home = l.p.spot;
+            l.go(1.0);
             l.p.command(game);
             look(&mut l, 2.5, &format!("{name}, size {size}"));
         }
@@ -157,6 +155,59 @@ fn its_feet_stay_under_it_when_it_goes_up_or_down() {
     assert!(l.p.asleep());
     l.p.command(id::UP);
     look(&mut l, 12.0, "out of bed");
+}
+
+/// With its back to us it is called away: it turns round this way or that way, and does not begin with one of them and end with the other.
+/// (Both are nearly as long then, and where it is to look goes on turning, too.)
+#[test]
+fn it_turns_round_one_way_and_not_the_other() {
+    let mut turned = 0;
+    for (by, after) in [id::BED, id::ROPE, id::SIGN, id::EAT].into_iter().flat_map(|by| (0..9).map(move |k| (by, 0.6 + 0.15 * k as f64))) {
+        let mut l = Life::new(at(0, 21, 0));
+        play(&mut l, "balk", "hide.first,hide", 960.0, 1);
+        for _ in 0..(after / FRAME).round() as usize {
+            l.step(FRAME);
+        }
+        let from = l.p.pose().yaw;
+        l.p.command(by);
+        let mut was = from;
+        let ways: Vec<f32> = (0..20).map(|_| {
+            l.step(FRAME);
+            let now = l.p.pose().yaw;
+            let by = (now - was + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
+            was = now;
+            by
+        }).collect();
+        let [left, right] = [-1.0, 1.0].map(|s| ways.iter().map(|w| (w * s).max(0.0)).sum::<f32>());
+        turned += (from.abs() > 2.6) as usize;
+        assert!(from.abs() < 2.6 || left.min(right) < 0.35, "{by} after {after:.2} s: it turns by {left:.2} to the left and by {right:.2} to the right");
+    }
+    assert!(turned > 6, "only {turned} times it had its back to us");
+}
+
+/// It sits up on its egg with both feet out in front, and is called away. By the time they get down to the ground and its belly is still up
+/// there, they are under that: else they would stand far before it, on legs as long and thin as those of a stork.
+#[test]
+fn from_its_egg_its_feet_come_in_under_it() {
+    for (by, after) in [(id::BED, 8.0), (id::ROPE, 6.0), (id::SIGN, 9.0), (id::EAT, 7.0)] {
+        let mut l = Life::new(at(0, 21, 0));
+        play(&mut l, "brood", "12", 960.0, 1);
+        for _ in 0..(after / FRAME) as usize {
+            l.step(FRAME);
+        }
+        assert!(l.p.pose().hips.y > 0.2, "it does not sit on its egg");
+        l.p.command(by);
+        let mut down = 0;
+        for k in 0..24 {
+            l.step(FRAME);
+            let p = l.p.pose();
+            for f in p.foot.iter().filter(|f| p.hips.y > 0.10 && f.at.y < 0.10) {
+                down += 1;
+                assert!(f.at.z < 0.20, "{by}, picture {k}: a foot stands {:.2} ahead of a belly that is {:.2} up", f.at.z, p.hips.y);
+            }
+        }
+        assert!(down > 1, "{by}: its feet never get down");
+    }
 }
 
 #[test]
@@ -348,9 +399,9 @@ fn it_makes_room_for_a_scene_and_goes_home_again() {
     }
 }
 
-/// Skipping goes on right where it stands: its friends stand on the same line as it does, and there is nothing around them. The
-/// other game needs more room below than the duck does, and at the top of a screen both of them more above it: there it goes up or
-/// down for that. If something cuts in then, it comes home again by itself; on a page, too, which shows it larger than its games.
+/// Both games go on right where it stands: its friends stand on the same line as it does, and there is nothing around them. But at the
+/// top of a screen they need more room above it: there it goes down for that. If something cuts in then, it comes home again by
+/// itself; on a page, too, which shows it larger than its games.
 #[test]
 fn it_comes_home_from_a_game_that_was_cut_short() {
     let mut l = Life::new(at(0, 15, 0));
@@ -376,7 +427,7 @@ fn it_comes_home_from_a_game_that_was_cut_short() {
                 l.p.command(game);
                 live(&mut l, 4, larger);
                 let off = (l.p.spot - home) / l.p.unit();
-                let stays = game == id::ROPE && y > 0.0;
+                let stays = y > 0.0;
                 assert!(if stays { off == Vec2::ZERO } else { off.y.abs() > 0.3 }, "size {size}, {larger}: game {game} is played {off} from its home");
                 for id in cut {
                     l.forget();

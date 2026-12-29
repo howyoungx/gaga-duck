@@ -251,6 +251,7 @@ mod films {
         ("big", "cocoa", 12, 17.0), ("big", "tophat", 12, 22.0), ("big", "flower", 12, 17.0), ("big", "corn", 12, 22.0), ("big", "window", 12, 16.0),
         ("do", "read,umbrella+hat", 15, 34.0), ("do", "read,umbrella+rise", 15, 34.0), ("do", "read/next", 12, 3.3), ("do", "read/along", 12, 4.0), ("balk", "read.out,read", 12, 2.6),
         ("sleep", "asleep day morning", 8, 7.0), ("sleep", "asleep day groggy", 5, 7.0), ("sleep", "kicks night", 23, 8.0),
+        ("do", "belly,portrait", 15, 34.0), ("do", "belly,asleep", 15, 33.0), ("balk", "belly.covers,belly", 15, 2.3), ("balk", "belly.dot,belly", 15, 2.3),
         ("do", "work,snatch+face", 15, 34.0), ("do", "work/next", 15, 3.0), ("do", "work/along", 15, 10.0), ("balk", "work.closed,work", 15, 2.7),
         ("balk", "work.jam,work", 15, 2.5), ("balk", "work.meets,work", 15, 2.5), ("balk", "paper,bath", 15, 2.5),
     ];
@@ -264,6 +265,10 @@ mod films {
         p.play(acts::by_name(name, with).expect("an act"), 0.0);
         for f in 0..(secs * 60.0) as i32 {
             p.tick(1.0 / 60.0, now.later(f as f64 / 60.0));
+            // (A wing that draws on its own belly goes by the last picture of that.)
+            if with.contains("belly") {
+                p.frame();
+            }
             each(f as f32 / 60.0, &p);
         }
     }
@@ -365,11 +370,11 @@ mod films {
         })
     }
 
-    /// The line around a wing that holds something is one line, not dashes.
+    /// The line around a wing that holds something, or that lies on its belly, is one line, not dashes.
     #[test]
     fn its_wings_have_a_line_around_them() {
         let (mut rig, mut torn) = (Rig::new(), Vec::new());
-        for act in REACHES.iter().filter(|a| a.0 == "sign") {
+        for act in REACHES.iter().filter(|a| a.0 == "sign" || a.1.contains("belly")) {
             let mut n = 0;
             play(*act, 1, |t, p| {
                 n += 1;

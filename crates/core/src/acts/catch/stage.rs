@@ -1,9 +1,10 @@
-//! What is painted flat around them: shade on the ground, crumbs, dust, fire, smoke and paper in the air.
-use crate::canvas::{capsule, circle, ink, round_box, Canvas};
+//! What is painted flat around them: shade on the ground, the small star where something is about to come down, crumbs, dust, fire,
+//! smoke and paper in the air. There is nothing behind it but the desktop: so all of it is small, and belongs to somebody.
+use crate::canvas::{capsule, circle, ink, round_box, star, Canvas};
 use crate::rig::Cam;
-use crate::util::{hold, lerp, smooth, Rng};
+use crate::util::{back_out, hold, lerp, smooth, Rng};
 use glam::{Vec2, Vec3};
-use std::f32::consts::TAU;
+use std::f32::consts::{PI, TAU};
 
 /// Between two colours (0xRRGGBB).
 pub fn mix(a: u32, b: u32, t: f32) -> u32 {
@@ -22,12 +23,43 @@ pub fn shade(c: &mut Canvas, cam: &Cam, x: f32, z: f32, half: f32, up: f32, dark
     });
 }
 
+/// Here something is about to turn round and come down: a small star twinkles there until it comes, for `t` seconds of `len`, and
+/// then it bursts. A third of what it stands for, so that nobody runs for the star itself; with a dark edge and a pale one around
+/// that, it is seen on any desktop.
+pub fn twinkle(c: &mut Canvas, mid: Vec2, u: f32, t: f32, len: f32, shown: f32) {
+    let (r, a) = (0.095 * u, shown.clamp(0.0, 1.0));
+    if t < 0.0 || a <= 0.0 {
+        return;
+    }
+    if t < len {
+        let k = back_out((t / 0.14).min(1.0)) * (1.0 + 0.14 * (t * 17.0).sin());
+        let turn = Vec2::from_angle(0.5 * (t * 6.0).sin());
+        let r = r * k;
+        for (grow, rgb) in [(0.030, 0xFFF6DC), (0.014, 0x9A5A10), (0.0, 0xFFC93C)] {
+            let grow = grow * u.max(60.0) * k;
+            c.shape(mid, r * 1.6 + grow + 1.0, ink(rgb, a), |p| star(turn.rotate(p), r) - grow);
+        }
+    } else {
+        // Five of its tips fly apart.
+        let k = (t - len) / TIPS;
+        for i in 0..5 {
+            let to = Vec2::from_angle((i as f32 * 0.4 - 0.5) * PI);
+            let (from, half) = (to * r * (0.9 + 1.7 * k.sqrt()), to * r * 0.34 * (1.0 - k));
+            for (grow, rgb) in [(0.013 * u, 0x9A5A10), (0.0, 0xFFC93C)] {
+                let w = 0.022 * u * (1.0 - 0.5 * k) + grow;
+                c.shape(mid + from, half.length() + w + 1.0, ink(rgb, a * smooth(1.0, 0.6, k)), |p| capsule(p, -half, half, w));
+            }
+        }
+    }
+}
+/// So long they fly.
+pub const TIPS: f32 = 0.20;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Kind {
     Crumb(u32),
-    /// Kicked up from the ground: dust, and blades of grass.
+    /// Kicked up from the ground.
     Dust,
-    Grass,
     /// Flies out of the fire.
     Spark,
     Smoke,
@@ -64,8 +96,7 @@ impl Bits {
         }
         let (size, len) = match kind {
             Kind::Crumb(_) => (r.range(0.012, 0.027), r.range(0.35, 0.60)),
-            Kind::Dust => (r.range(0.05, 0.10), r.range(0.28, 0.50)),
-            Kind::Grass => (r.range(0.035, 0.06), r.range(0.7, 1.1)),
+            Kind::Dust => (r.range(0.09, 0.15), r.range(0.28, 0.46)),
             Kind::Spark => (r.range(0.018, 0.034), r.range(0.20, 0.38)),
             Kind::Smoke => (r.range(0.11, 0.15), r.range(0.8, 1.1)),
             Kind::Goo => (r.range(0.03, 0.07), r.range(0.6, 1.0)),
@@ -88,10 +119,10 @@ impl Bits {
             self.add(Kind::Paper(PAPER[i % PAPER.len()]), at, v, r);
         }
     }
-    /// So many snips of paper are there.
+    /// So many of these are there.
     #[cfg(test)]
-    pub fn papers(&self) -> usize {
-        self.0.iter().filter(|b| matches!(b.kind, Kind::Paper(_))).count()
+    pub fn many(&self, of: fn(Kind) -> bool) -> usize {
+        self.0.iter().filter(|b| of(b.kind)).count()
     }
     /// All of it is gone.
     pub fn sweep(&mut self) {
@@ -102,7 +133,7 @@ impl Bits {
             b.t += dt;
             b.at += b.v * dt;
             let (fall, drag) = match b.kind {
-                Kind::Crumb(_) | Kind::Goo | Kind::Grass => (6.0, 0.4),
+                Kind::Crumb(_) | Kind::Goo => (6.0, 0.4),
                 Kind::Dust => (-0.2, 5.0),
                 Kind::Spark => (-1.0, 1.8),
                 Kind::Smoke => (-0.9, 1.6),
@@ -121,11 +152,14 @@ impl Bits {
         }
         self.0.retain(|b| b.t < b.len);
     }
-    /// What flies before the duck (`front`), or its dust: that is behind it, and does not hide its feet.
-    pub fn draw(&self, c: &mut Canvas, cam: &Cam, front: bool, shown: f32) {
+    /// What flies before the duck (`front`), or its dust: that is behind it, and does not hide its feet. The picture reaches so far to
+    /// each side and `down`: nothing flies out of it.
+    pub fn draw(&self, c: &mut Canvas, cam: &Cam, front: bool, [side, down]: [f32; 2], shown: f32) {
         let u = cam.unit;
         for b in self.0.iter().filter(|b| (b.kind != Kind::Dust) == front) {
-            let (k, mid) = (b.t / b.len, cam.at(b.at.extend(0.75)));
+            let (k, mid) = (b.t / b.len, cam.at(b.at.extend(if front { 0.75 } else { 0.10 })));
+            let far = (mid - Vec2::new(cam.x, cam.y)) / u;
+            let shown = shown * smooth(side - 0.10, side - 0.40, far.x.abs());
             let a = smooth(1.0, 0.65, k) * shown;
             // Which way it flies, in the picture.
             let along = Vec2::new(b.v.x, -b.v.y) * u;
@@ -136,19 +170,22 @@ impl Bits {
                     let turn = Vec2::from_angle(b.spin + b.t * 9.0);
                     c.shape(mid, half.x * 2.0 + 1.0, ink(rgb, a), |p| round_box(turn.rotate(p), half, half.y * 0.6));
                 }
-                Kind::Grass => {
-                    let half = Vec2::from_angle(b.spin + b.t * 7.0 * b.v.x.signum()) * b.size * u;
-                    let w = (0.011 * u).max(0.8);
-                    c.shape(mid, half.length() + w + 1.0, ink(0x86BD6A, a), |p| capsule(p, -half, half, w));
-                }
                 Kind::Dust => {
-                    let r = b.size * u * (0.7 + 0.9 * k);
-                    c.shape(mid, r + 2.0, ink(0xE8D9BD, 0.75 * (1.0 - k) * shown), |p| circle(p, r));
+                    // Soft all over, and thinner as it spreads. (Below the ground there is not much left of the picture.)
+                    let r = (b.size * u * (0.8 + 1.1 * k)).min((down - 0.02 - far.y) * u);
+                    if r > 1.0 {
+                        c.wash(mid, r, |p| {
+                            let left = (1.0 - p.length_squared() / (r * r)).max(0.0);
+                            (0xE9D8BC, 0.95 * (1.0 - k) * shown * left * left.sqrt())
+                        });
+                    }
                 }
                 Kind::Spark => {
+                    // Yellow inside, and red around that: so it is seen on white paper as well.
                     let (r, tail) = (b.size * u * (1.0 - 0.6 * k), along * -0.025);
-                    c.wash(mid, r * 3.5, |p| (0xFFA030, 0.45 * a * smooth(1.0, 0.0, p.length() / (r * 3.5)).powi(2)));
-                    c.shape(mid, r + tail.length() + 1.0, ink(mix(0xFFE46B, 0xF4511E, k * 1.3), a), |p| capsule(p, tail, Vec2::ZERO, r));
+                    for (grow, rgb) in [(0.010 * u, 0xF4511E), (0.0, mix(0xFFE46B, 0xFF9A1F, k * 1.3))] {
+                        c.shape(mid, r + tail.length() + grow + 1.0, ink(rgb, a), |p| capsule(p, tail, Vec2::ZERO, r + grow));
+                    }
                 }
                 Kind::Smoke => {
                     // Three soft puffs that swell as they rise.
@@ -179,23 +216,25 @@ impl Bits {
 const FIRE: [(f32, u32); 3] = [(1.0, 0xF4511E), (0.74, 0xFF9A1F), (0.46, 0xFFE46B)];
 
 /// A tongue of fire out of a beak: thin where it begins, never still, drawn upwards by its own heat. `from`, `to`: the
-/// tip of the beak, and where it points; `wind`: what its run does to it; `power` 0 to 1; `t`: seconds.
-pub fn fire(c: &mut Canvas, cam: &Cam, from: Vec2, to: Vec2, wind: Vec2, power: f32, t: f32) {
+/// tip of the beak, and where it points; `most`: so far there is room for it; `wind`: what its run does to it; `power` 0 to 1; `t`:
+/// seconds.
+#[allow(clippy::too_many_arguments)]
+pub fn fire(c: &mut Canvas, cam: &Cam, from: Vec2, to: Vec2, most: f32, wind: Vec2, power: f32, t: f32) {
     if power < 0.05 {
         return;
     }
-    let (u, across, long) = (cam.unit, to.perp(), 1.25 * power * (1.0 + 0.10 * (t * 27.0).sin()));
+    let (u, across, long) = (cam.unit, to.perp(), (1.25 * power * (1.0 + 0.10 * (t * 27.0).sin())).min(most));
+    // A weak one is thin as well as short: it comes out of the beak and goes back into it, and never ends as a ball.
+    let thick = (0.55 + 0.45 * power) * smooth(0.0, 0.40, power);
     let on = |k: f32| {
         let wave = k * (0.11 * (t * 24.0 - k * 6.5).sin() + 0.05 * (t * 41.0 - k * 11.0).sin());
         from + to * long * k + across * wave * power + (wind + Vec2::Y * 0.26) * long * k * k
     };
-    let (glow, r) = (cam.at(on(0.5).extend(0.75)), 0.95 * long * u);
-    c.wash(glow, r, |p| (0xFFA030, 0.26 * power * smooth(1.0, 0.0, p.length() / r).powi(2)));
     for (grow, rgb) in FIRE {
         for i in 0..22 {
             let k = i as f32 / 21.0;
             let fat = 0.05 * (1.0 - k) + 0.185 * (k.powf(0.75) * 3.05).sin().max(0.0);
-            let r = fat * (0.55 + 0.45 * power) * grow * (1.0 + 0.12 * (t * 33.0 + i as f32 * 2.1).sin()) * u;
+            let r = fat * thick * grow * (1.0 + 0.12 * (t * 33.0 + i as f32 * 2.1).sin()) * u;
             let mid = cam.at(on(k * (0.45 + 0.55 * grow)).extend(0.75));
             if r > 0.6 {
                 c.shape(mid, r + 1.0, ink(rgb, 1.0), |p| circle(p, r));

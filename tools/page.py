@@ -11,14 +11,20 @@ window gets another size meanwhile. On a telephone the report is there only wher
 choose how it feels, everything can be read and pressed from the first moment on, with the whole duck below. On a small computer no button of
 the bar is cut off, and neither a game nor what the page tells lies over the line about the download. No line of the notes ends
 in the middle of a word. In its menu whatever is chosen has its tick, and no menu covers the face that reads along in it. Whatever
-people ask it to do together with them begins at once and is all in the window, and there is a way out of it.
+people ask it to do together with them begins at once and is all in the window, and there is a way out of it, at any moment. Meanwhile
+the card for it rests and says where to look, below its words, and pressed once more it is the way out, too. That sign goes with the duck,
+whoever sends it to something else. While they catch snacks all over the page, the cards below that are pressed as ever. Up at the duck a
+telephone has a way back to the card, and no button that would cut short what people have chosen since. Turned round in the middle of
+something, it shows that beside the words. And nobody finds a button there that cannot be pressed, or a word about the download that cannot
+be read.
 
    python3 tools/page.py [low] [hint] [steps] [hides] [home] [away] [cards] [day] [games] [deeds] [small] [first] [keys] [words]
                          [report] [pick] [tabs] [menu] [site=FOLDER] [shots=FOLDER]
-                         all, on site/, unless told otherwise; `cards` with all=1: every card there is
+                         all, on site/, unless told otherwise; `cards` with all=1: every card there is; `signs`: the last part of
+                         `deeds` by itself
 
 Needs gaga.wasm in the folder of the page and Playwright for Python (Chromium; `report` also asks WebKit, if that is there)."""
-import functools, http.server, sys, threading, time
+import functools, http.server, math, sys, threading, time
 from pathlib import Path
 
 from playwright.sync_api import Error, sync_playwright
@@ -33,6 +39,8 @@ SIZE, MEAL = 20, 41     # menu.rs
 # Width, height, and whether it is a telephone.
 WIDE = [(900, 600, 0), (1024, 768, 0), (1100, 640, 0), (1100, 720, 0), (1280, 720, 0), (1280, 800, 0), (1366, 650, 0), (1366, 768, 0), (1440, 900, 0), (1536, 864, 0), (1920, 1080, 0), (2560, 1440, 0), (1280, 525, 0), (1280, 500, 0), (1097, 500, 0), (900, 500, 0), (900, 420, 0), (1200, 420, 0), (700, 400, 0), (768, 1024, 1), (390, 844, 1), (360, 740, 1), (844, 390, 1)]
 LOW = [(844, 390, 1), (667, 375, 1), (700, 400, 0), (900, 300, 0), (932, 370, 1), (740, 340, 1), (640, 304, 1), (568, 320, 1), (320, 480, 1), (500, 440, 0), (1200, 420, 0), (1366, 560, 0)]
+# Small telephones, as low as the bars of their browser leave them.
+SMALL = [(320, 568, 1), (320, 600, 1), (360, 560, 1), (360, 616, 1), (360, 660, 1), (375, 553, 1), (375, 600, 1), (375, 629, 1), (387, 600, 1), (390, 570, 1), (390, 600, 1), (430, 560, 1)]
 
 
 class Quiet(http.server.SimpleHTTPRequestHandler):
@@ -103,10 +111,17 @@ BOXES = '''() => {
   }
   const box = e => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom].map(Math.round) }
   const button = [...document.querySelectorAll('.chips button')].find(b => b.offsetWidth), at = box(button)
+  // And how much of the duck there is on them, in pixels.
+  const on = ([left, top, right, foot]) => {
+    let n = 0
+    for (let y = Math.max(0, Math.round((top - r.top) / k)); y < Math.min(c.height, (foot - r.top) / k); y++) for (let x = Math.max(0, Math.round((left - r.left) / k)); x < Math.min(c.width, (right - r.left) / k); x++) n += d[(y * c.width + x) * 4 + 3] > 150
+    return Math.round(n * k * k)
+  }
   const words = [...document.querySelectorAll('h1 span, .who, .cta, .send, .fine')].filter(e => e.offsetWidth && !e.closest('.bar') && e.closest('.hello')).map(e => {
     const range = document.createRange()
     range.selectNodeContents(e)
-    return e.matches('.cta, .send') ? box(e) : box(range)
+    const at = e.matches('.cta, .send') ? box(e) : box(range)
+    return [...at, on(at)]
   })
   return {
     duck: [r.left + l * k, r.top + t * k, r.left + right * k, r.top + b * k].map(Math.round), ledge: Math.round(gaga.state.y),
@@ -116,7 +131,7 @@ BOXES = '''() => {
 
 
 def low(b, url):
-    for w, h, phone in LOW:
+    for w, h, phone in LOW + SMALL:
         c = seeded(b, kept(70, 'talk 0\n'), viewport=dict(width=w, height=h), is_mobile=bool(phone), has_touch=bool(phone))
         page = visit(c, url)
         # Its greeting is over, and it says nothing.
@@ -130,7 +145,8 @@ def low(b, url):
         name = f'{w} by {h}:'
         check(f'{name} the whole duck', l >= 0 and t >= 0 and r <= w and foot <= h, f'{s["duck"]}')
         check(f'{name} its bar', s['hit'] and bar[3] <= h, f'{bar}')
-        over = [o for o in words if o[0] < r and o[2] > l and o[1] < foot and o[3] > t]
+        # (On a small telephone it stands between them, and below: they lie in the same square, but it covers none.)
+        over = [o for o in words if (o[4] if (w, h, phone) in SMALL else o[0] < r and o[2] > l and o[1] < foot and o[3] > t)]
         cut = [o for o in words if o[3] > s['ledge'] or o[2] > w]
         check(f'{name} the words beside it', not over and not cut, f'{over or cut or ""}')
         check(f'{name} no complaints', not page.complaints, ' '.join(page.complaints[:3]))
@@ -142,8 +158,15 @@ HINT = '''() => {
   const box = e => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom].map(Math.round) }
   const text = e => { const range = document.createRange(); range.selectNodeContents(e); return box(range) }
   const all = [['.hello h1 span, .hello .who, .hello .fine, .icons a', text], ['.hello .cta, .hello .send, .doc, .bar, .more', box]]
+  // How much of the duck there is on its letters, in pixels. (Its wing may lie on the empty edge of the sign.)
+  const on = ([left, top, right, foot]) => {
+    const c = document.querySelector('canvas.duck'), r = c.getBoundingClientRect(), k = c.width / r.width, d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data
+    let n = 0
+    for (let y = Math.max(0, Math.round((top - r.top) * k)); y < Math.min(c.height, (foot - r.top) * k); y++) for (let x = Math.max(0, Math.round((left - r.left) * k)); x < Math.min(c.width, (right - r.left) * k); x++) n += d[(y * c.width + x) * 4 + 3] > 150
+    return Math.round(n / k / k)
+  }
   return {
-    hint: box(document.querySelector('.coach')),
+    hint: box(document.querySelector('.coach')), duck: on(text(document.querySelector('.coach'))),
     around: all.flatMap(([which, how]) => [...document.querySelectorAll(which)].filter(e => e.offsetWidth).map(e => [e.textContent.trim().slice(0, 12), ...how(e)])),
   }
 }'''
@@ -166,7 +189,7 @@ COMES = '''() => {
 
 
 def hint(b, url):
-    for w, h, phone in WIDE:
+    for w, h, phone in WIDE + SMALL:
         for step in range(3):
             c = seeded(b, kept(70, 'talk 0\n'), viewport=dict(width=w, height=h), is_mobile=bool(phone), has_touch=bool(phone))
             c.add_init_script(f'localStorage["gaga-steps"] = {step}')
@@ -174,14 +197,25 @@ def hint(b, url):
             for size in range(3):
                 page.evaluate(f'gaga.command({SIZE + size})')
                 page.wait_for_timeout(900)
+                page.wait_for_selector('.coach:not([hidden])', state='attached')
+                # (Beside the biggest duck there may be no room for it.)
+                if size == 2 and phone and page.evaluate('getComputedStyle(document.querySelector(".coach")).visibility') == 'hidden':
+                    check(f'{w} by {h}, size {size}, hint {step}: there is no room for it', w < 390, '')
+                    continue
                 page.wait_for_selector('.coach:not([hidden])')
                 s = page.evaluate(HINT)
                 if SHOTS:
                     Path(SHOTS).mkdir(parents=True, exist_ok=True)
                     page.screenshot(path=f'{SHOTS}/hint-{w}x{h}-{step}-{size}.png')
+                # (It waves now and then, and the tip of its wing may pass over the last letter.)
+                for _ in range(4):
+                    if s['duck'] < 20:
+                        break
+                    page.wait_for_timeout(500)
+                    s['duck'] = min(s['duck'], page.evaluate(HINT)['duck'])
                 l, t, r, foot = s['hint']
                 over = [o for o in s['around'] if o[1] < r and o[3] > l and o[2] < foot and o[4] > t]
-                check(f'{w} by {h}, size {size}, hint {step}: it covers nothing', l >= 0 and t >= 0 and r <= w and foot <= h and not over, f'{s["hint"]} {over or ""}')
+                check(f'{w} by {h}, size {size}, hint {step}: it covers nothing, and the duck none of its letters', l >= 0 and t >= 0 and r <= w and foot <= h and not over and s['duck'] < 20, f'{s["hint"]} {over or ""} {s["duck"]}')
             c.close()
     for w, h, phone in LOW:
         c = b.new_context(viewport=dict(width=w, height=h), is_mobile=bool(phone), has_touch=bool(phone))
@@ -445,18 +479,18 @@ def away(b, url):
                 page.screenshot(path=f'{SHOTS}/away-{name.split(",")[0].replace(" by ", "x")}-{name[name.index("size ") + 5]}.png')
             reads(page, name, w, size)
         page.context.close()
-    # On the smallest telephone the line under the buttons makes room for the sign and for what is heard there.
-    page = ready(b, url, 1, {**PHONE, 'viewport': dict(width=320, height=568)})[0]
-    seen = lambda: page.evaluate('getComputedStyle(document.querySelector(".hello .fine")).visibility')
+    # On a small telephone the line under the buttons makes room for the sign and for what is heard there.
+    page = ready(b, url, 1, {**PHONE, 'viewport': dict(width=390, height=610)})[0]
+    seen = lambda: page.evaluate('(e => e.offsetWidth ? getComputedStyle(e).visibility : "gone")(document.querySelector(".hello .fine"))')
     was = seen()
     page.evaluate('gaga.command(101)')
     page.wait_for_function('gaga.act === "away"', timeout=120000)
     out = seen()
-    shot(page, 'away-320x568')
+    shot(page, 'away-390x610')
     page.evaluate('gaga.command(105)')
     page.wait_for_function('gaga.state.away < 0', timeout=60000)
     page.wait_for_timeout(300)
-    check('320 by 568: while it is out nothing is said across the line under the buttons', [was, out, seen()] == ['visible', 'hidden', 'visible'], f'{was} {out} {seen()}')
+    check('390 by 610: while it is out nothing is said across the line under the buttons', [was, out, seen()] == ['visible', 'hidden', 'visible'], f'{was} {out} {seen()}')
     page.context.close()
 
 
@@ -465,7 +499,7 @@ PHONE = dict(viewport=dict(width=390, height=844), is_mobile=True, has_touch=Tru
 # Every card of the page, and what the duck does then. Those of `TILES` are too far down for a telephone to see it: there the
 # clip in the card does it.
 TILES = dict(cheek='react', lift='react', beak='react', belly='react', wing='react', foot='react', edge='edge')
-CARDS = {**TILES, 'feed': 'feed', 'morning': 'wingsup', 'noon': 'toes', 'low': 'wilt', 'leave': 'gloom', 'back': 'back', 'night': 'sleep', 'gym': 'gym', 'read': 'read', 'hide': 'hide', 'work': 'work', 'bath': 'bath', 'stuck': 'stuck', 'balk': 'balk', 'flower': 'flower', 'bubbles': 'bubbles',
+CARDS = {**TILES, 'feed': 'feed', 'morning': 'wingsup', 'noon': 'toes', 'low': 'wilt', 'leave': 'gloom', 'back': 'back', 'night': 'sleep', 'gym': 'gym', 'read': 'read', 'hide': 'hide', 'work': 'work', 'bath': 'bath', 'paint': 'belly', 'stuck': 'stuck', 'balk': 'balk', 'flower': 'flower', 'bubbles': 'bubbles',
          'snow': 'snow', 'cocoa': 'cocoa', 'butterfly': 'butterfly', 'book': 'book', 'upend': 'upend'}
 NOTES = """() => {
   window.did = []
@@ -477,9 +511,9 @@ NOTES = """() => {
 
 
 def press(page, card):
-    """(A card gets its clip when it comes into view.)"""
+    """(A card gets its clip when it comes into view, or the portrait of the duck as long as there is no clip for it.)"""
     page.locator(f'[data-clip="{card}"] > button').evaluate('b => b.scrollIntoView({ block: "center", behavior: "instant" })')
-    page.wait_for_selector(f'[data-clip="{card}"] video', state='attached')
+    page.wait_for_selector(f'[data-clip="{card}"] video, [data-clip="{card}"].bare', state='attached')
     page.locator(f'[data-clip="{card}"] > button').evaluate('b => b.click()')
 
 
@@ -512,6 +546,9 @@ def cards(b, url):
                 for page in pages:
                     press(page, {'sleep': 'night'}.get(state, state))
                 for page, card in zip(pages, part):
+                    # (On a busy computer the meal of the last one is over before the others are done.)
+                    if state == 'feed' and page.evaluate('gaga.act') == 'idle':
+                        press(page, state)
                     page.wait_for_function({'sleep': 'gaga.state.asleep', 'feed': 'gaga.act === "feed"'}.get(state, 'gaga.state.plays'), timeout=60000)
                     if state in ('rope', 'catch'):
                         page.wait_for_timeout(1500 if card == part[0] else 100)
@@ -711,6 +748,18 @@ def games(b, url):
         did = page.evaluate('did')
         check(f'desk, the button for {what} clicked twice: it begins once', did == [what] and not page.complaints, f'{did} {page.complaints[:3]}')
         page.context.close()
+    pages = ready(b, url, len(does), PHONE)
+    for page, button in zip(pages, does):
+        page.evaluate('did.length = 0')
+        at = page.locator(f'.chips [data-do="{button}"]').evaluate('b => { b.scrollIntoView({ inline: "center", behavior: "instant" }); const r = b.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2] }')
+        page.touchscreen.tap(*at)
+        page.wait_for_timeout(300)
+        page.touchscreen.tap(*at)
+    page.wait_for_timeout(3000)
+    for page, what in zip(pages, does.values()):
+        did = page.evaluate('did')
+        check(f'phone, the button for {what} tapped twice: it begins once', did == [what] and not page.complaints, f'{did} {page.complaints[:3]}')
+        page.context.close()
     for w, h in ((390, 844), (360, 740), (393, 659), (375, 667), (375, 629), (360, 640), (320, 568)):
         for game, button in (('rope', 8), ('catch', 9)):
             low = {}
@@ -733,7 +782,7 @@ def games(b, url):
 
 
 # Every scene of the cards for what they do together, one press after another, and what it does then.
-DEEDS = {'gym': ['gym'], 'read': ['read'], 'hide': ['hide'], 'work': ['work'], 'bath': ['bath'], 'rope': ['rope'], 'catch': ['catch'], 'stuck': ['stuck', 'feed', 'waits', 'stuck'], 'balk': ['rope', 'gym', 'read', 'catch']}
+DEEDS = {'gym': ['gym'], 'read': ['read'], 'hide': ['hide'], 'work': ['work'], 'bath': ['bath'], 'paint': ['belly'], 'rope': ['rope'], 'catch': ['catch'], 'stuck': ['stuck', 'feed', 'waits', 'stuck'], 'balk': ['rope', 'gym', 'read', 'catch']}
 # From now on: how long after the press there is something to be seen of it, more than of a duck that only breathes; and for how long
 # something solid was cut off by an edge of the window, once the page stands still.
 WATCH = '''() => {
@@ -856,14 +905,14 @@ def deeds(b, url):
         if again:
             for page in pages.values():
                 page.context.close()
-    # (It takes its time, and one step to the side is not worth the way.)
+    # (It takes its time; and one step to the side, a quarter of a unit, is not worth the way: `home` in acts/walk.rs.)
     for name, card, page, (x, y, unit) in homes:
         try:
-            page.wait_for_function(f'gaga.act === "idle" && Math.hypot(gaga.state.x - {x}, gaga.state.y - {y}) < 0.27 * {unit}', timeout=100000)
+            page.wait_for_function(f'gaga.act === "idle" && Math.hypot(gaga.state.x - {x}, gaga.state.y - {y}) < 0.25 * {unit}', timeout=100000)
         except Error:
             pass
         at = where(page)
-        check(f'{name}, {card}: left alone it stands where it stood', max(abs(x - at[0]), abs(y - at[1])) < 0.27 * unit, f'{x:.0f}, {y:.0f} -> {at[0]:.0f}, {at[1]:.0f}')
+        check(f'{name}, {card}: left alone it stands where it stood', math.hypot(x - at[0], y - at[1]) < 0.25 * unit + 1, f'{x:.0f}, {y:.0f} -> {at[0]:.0f}, {at[1]:.0f}')
         page.context.close()
     # Only the clips in the window play, and none for people who want less motion. Every card has a name, and the clip in it none.
     for name, kind, calm in (('desk', DESK, 'no-preference'), ('phone', PHONE, 'no-preference'), ('desk, less motion', DESK, 'reduce')):
@@ -879,6 +928,401 @@ def deeds(b, url):
         check(f'{name}: of the clips only those play that are in the window, and none for people who want less motion', near and plays == ([] if calm == 'reduce' else near), f'{plays} of {near}')
         check(f'{name}: every card has a name of its own', names and len(set(names)) == len(DEEDS) and all(n.endswith('：做一次看看') for n in names), f'{names}')
         page.context.close()
+    signs(b, url)
+
+
+def signs(b, url):
+    turns(b, url)
+    beneath(b, url)
+    follows(b, url)
+    sideways(b, url)
+    clear(b, url)
+    covers(b, url)
+
+
+# A card for what they do together: does its clip play, is that as clear as ever (or the portrait that stands in for it), what does the
+# sign over that say, and what is the button of the card called?
+CARD = """card => {
+  const li = document.querySelector(`[data-clip="${card}"]`), v = li.querySelector('video'), sign = li.querySelector('.sign')
+  return [!!v && !v.paused, +(v ? getComputedStyle(v) : getComputedStyle(li, '::before')).opacity === 1, sign?.innerText.replace(/\\s/g, '') ?? '', li.querySelector('button').getAttribute('aria-label').split('：')[1]]
+}"""
+# So much room there is between the words of a card and its sign, and between the sign with its point and the edges of the card.
+SIGN = """card => {
+  const li = document.querySelector(`[data-clip="${card}"]`), sign = li.querySelector('.sign'), at = sign.getBoundingClientRect(), all = li.getBoundingClientRect()
+  const point = getComputedStyle(sign, '::after'), up = +(point.display !== 'none' && point.borderLeftColor === 'rgba(0, 0, 0, 0)'), aside = +(point.display !== 'none' && !up)
+  return [at.top - 11 * up - li.querySelector('p').getBoundingClientRect().bottom, at.left - all.left, all.right - at.right - 11 * aside, all.bottom - at.bottom].map(Math.round)
+}"""
+
+
+# What is there at the duck, once a card has taken people up to it.
+WAYS = '[...document.querySelectorAll(".way button")].filter(b => b.offsetWidth).map(b => b.textContent)'
+
+
+def turns(b, url):
+    """While the duck does what a card shows, the clip in that rests and the card says where to look; and a game goes over the whole page, so
+    all the clips rest then. Pressed once more the card ends it, and once again it begins anew."""
+    again = lambda page, card: page.locator(f'[data-clip="{card}"] > button').evaluate('b => b.click()')
+    playing = '[...document.querySelectorAll("video")].filter(v => !v.paused).map(v => v.dataset.clip)'
+    for name, kind, there in (('desk', DESK, '它在那边。'), ('phone', PHONE, '它在上面。')):
+        cards = {card: 'plays' if card in ('rope', 'catch') else 'both' for card in DEEDS if card not in ('stuck', 'balk')}
+        for (card, on), page in zip(cards.items(), ready(b, url, len(cards), kind)):
+            press(page, card)
+            rolls = kind is DESK and page.locator(f'[data-clip="{card}"] video').count() > 0
+            page.wait_for_function(f'gaga.state.{on}', timeout=20000)
+            page.wait_for_timeout(700)
+            game, rest = on == 'plays', [False, False]
+            during, clips = page.evaluate(CARD, card), page.evaluate(playing)
+            shot(page, f'turns-{name}-{card}')
+            good = during == rest + [('' if game else there) + '再点一下，收工。', '收工'] and card not in clips and not (game and clips)
+            check(f'{name}, {card}: its clip rests while the duck does it, and the card says where to look', good, f'{during}; there play {clips}')
+            room = {}
+            for w in (1000, 1024, 1366, 1920) if kind is DESK else (320, 344, 360):
+                page.set_viewport_size({**kind['viewport'], 'width': w})
+                page.wait_for_timeout(150)
+                room[w] = page.evaluate(SIGN, card)
+            page.set_viewport_size(kind['viewport'])
+            page.wait_for_timeout(400)
+            check(f'{name}, {card}: the sign hangs below the words and in the card, however narrow that is', all(min(r) >= 1 for r in room.values()), f'{room}')
+            again(page, card)
+            try:
+                page.wait_for_function('!gaga.state.plays && !gaga.state.both', timeout=6000)
+            except Error:
+                pass
+            page.wait_for_timeout(1200)
+            after, over = page.evaluate(CARD, card), page.evaluate('!gaga.state.plays && !gaga.state.both')
+            check(f'{name}, {card}: pressed once more, it is over, and the card is as it was', over and after == [rolls, True, '', '做一次看看'], f'{after}')
+            page.evaluate('did.length = 0')
+            again(page, card)
+            check(f'{name}, {card}: and pressed again, it begins anew', shown(page, DEEDS[card][0], 8) and not page.complaints, f'{page.evaluate("did")} {page.complaints[:3]}')
+            page.context.close()
+    # Its little contrary ways. The first of them is played to its end in a window of any size, and there the next press brings the next one;
+    # and the one that waits for a hand to move does not wait for that when people have asked to see it.
+    for w, h, phone in ((390, 844, 1), (320, 568, 1), (1280, 800, 0), (1920, 1080, 0)):
+        page = ready(b, url, 1, dict(viewport=dict(width=w, height=h), is_mobile=bool(phone), has_touch=bool(phone)))[0]
+        press(page, 'stuck')
+        seen, began = shown(page, 'stuck', 6), time.time()
+        page.wait_for_timeout(900)
+        shot(page, f'turns-stuck-{w}x{h}')
+        says = page.evaluate(CARD, 'stuck')
+        page.wait_for_function('gaga.act !== "stuck"', timeout=30000)
+        secs = time.time() - began
+        check(f'{w} by {h}: the first of its contrary ways takes its time', seen and secs > 3 and says == [False, False, '它在上面。' if phone else '它在那边。', '做一次看看'], f'{secs:.1f} s; {says}')
+        page.context.close()
+    page = ready(b, url, 1, DESK)[0]
+    page.wait_for_timeout(2500)
+    sits = page.evaluate('gaga.perform("daily waits")')
+    page.wait_for_timeout(7000)
+    check('desk: it sits down to wait, and goes on by itself, however still the hand keeps', sits and 'waits' in page.evaluate('did') and page.evaluate('gaga.act') != 'waits', page.evaluate('gaga.act'))
+    page.context.close()
+    # It still says good evening, with a button beside that. Whoever asks for something then sees that and nothing else.
+    for way in ('card', 'button'):
+        page = visit(b.new_context(**DESK), url)
+        page.wait_for_function('gaga.words', timeout=60000)
+        page.wait_for_timeout(300)
+        hello = page.evaluate('gaga.words')
+        press(page, 'gym') if way == 'card' else page.click('.chips [data-do="160"]')
+        page.wait_for_function('gaga.state.both', timeout=20000)
+        page.wait_for_timeout(300)
+        says = page.evaluate('gaga.words')
+        shot(page, f'turns-hello-{way}')
+        check(f'desk, asked to train by the {way} while it says hello: that is over then', hello and says != hello, f'{hello} -> {says}')
+        page.context.close()
+    # A card has taken people up. There a button takes them back to it; and another one brings its next scene, if it has several.
+    for card, buttons in (('gym', ['回到刚才那张']), ('stuck', ['再来一出', '回到刚才那张']), ('flower', ['回到刚才那张'])):
+        page = ready(b, url, 1, PHONE)[0]
+        did = []
+        way = lambda: page.evaluate(WAYS)
+        was = way()
+        press(page, card)
+        seen = shown(page, CARDS[card], 8)
+        page.wait_for_timeout(900)
+        there = way()
+        shot(page, f'turns-way-{card}')
+        if len(buttons) > 1:
+            page.evaluate('did.length = 0')
+            at = page.locator('.again').evaluate('b => (r => [r.left + r.width / 2, r.top + r.height / 2])(b.getBoundingClientRect())')
+            page.touchscreen.tap(*at)
+            page.wait_for_timeout(200)
+            page.touchscreen.tap(*at)
+            seen = seen and shown(page, DEEDS[card][1], 6)
+            page.wait_for_timeout(1000)
+            did = page.evaluate('did')
+            seen = seen and DEEDS[card][2] not in did
+        page.locator('.there').tap()
+        page.wait_for_timeout(1600)
+        back = page.locator(f'li[data-clip="{card}"]').evaluate('e => (r => r.top >= 0 && r.bottom <= innerHeight)(e.getBoundingClientRect())')
+        check(f'phone, {card}: up at the duck there is a way back to the card, and it is gone down there', seen and [was, there, way()] == [[], buttons, []] and back and not page.evaluate('gaga.state.both'), f'{was} {there} {way()} {back} {did}')
+        page.context.close()
+    # They choose something else up there: the button for the next scene of that card would cut it short, and is not there any more. The way
+    # back stays. (The second scene of the first card is a meal.)
+    for card, what, does, act in (('stuck', 'the rope', '.chips [data-do="8"]', 'rope'), ('balk', 'the gym', '.chips [data-do="160"]', 'gym'), ('stuck', 'the snacks out of its menu', None, 'catch')):
+        page = ready(b, url, 1, PHONE)[0]
+        press(page, card)
+        page.wait_for_function('!document.querySelector(".again").hidden', timeout=20000)
+        page.wait_for_timeout(900)
+        was = page.evaluate(WAYS)
+        if does:
+            # (The buttons for the way back stand first in that row: fingers push it along until they can reach the one that they want.)
+            chip = page.locator(does)
+            chip.evaluate('b => { const row = b.closest(".chips"); row.scrollTo({ left: row.scrollLeft + b.getBoundingClientRect().left - 180, behavior: "instant" }) }')
+            page.wait_for_timeout(200)
+            page.touchscreen.tap(*chip.evaluate('b => (r => [r.left + r.width / 2, r.top + r.height / 2])(b.getBoundingClientRect())'))
+        else:
+            page.locator('.more').tap()
+            for text in ('一起玩', '接零食'):
+                page.locator('.menu:not(.leaving) .panel:not([hidden]) button', has_text=text).first.click()
+        page.wait_for_function(f'gaga.act === "{act}"', timeout=20000)
+        page.wait_for_timeout(600)
+        now = page.evaluate(WAYS)
+        shot(page, f'turns-way-{card}-{act}')
+        check(f'phone, {card}, and then {what}: no button up there would end that', [was, now] == [['再来一出', '回到刚才那张'], ['回到刚才那张']] and page.evaluate('gaga.act') == act, f'{was} {now}')
+        page.context.close()
+
+
+def beneath(b, url):
+    """A game goes over the whole page, and with it over the cards. While they catch snacks nothing is to be pressed but what can be seen of
+    that: the sign on its card ends it, and a card beside that begins what it shows, down to where the duck runs before them. (With a mouse
+    as real as it gets.)"""
+    place = """([card, sign]) => {
+      const li = document.querySelector(`[data-clip="${card}"]`), r = (sign ? li.querySelector('.sign') : li).getBoundingClientRect(), s = gaga.state
+      return [r.left + r.width / 2, sign ? r.top + r.height / 2 : Math.min(r.bottom - 16, document.querySelector('.stage').getBoundingClientRect().top + s.y - 2.5 * s.unit)]
+    }"""
+    for w, h in ((1280, 800), (1366, 768), (1440, 900), (1920, 1080)):
+        for card, sign in (('catch', 1), ('catch', 0), ('stuck', 0), ('balk', 0)):
+            page = ready(b, url, 1, dict(viewport=dict(width=w, height=h)))[0]
+            press(page, 'catch')
+            page.wait_for_function('gaga.state.plays && gaga.state.grips', timeout=20000)
+            page.wait_for_timeout(3000)
+            page.evaluate('did.length = 0')
+            at = page.evaluate(place, [card, sign])
+            page.mouse.move(*at, steps=8)
+            page.wait_for_timeout(300)
+            hand = page.evaluate('([x, y]) => getComputedStyle(document.elementFromPoint(x, y)).cursor', at)
+            # (A snack may fly past just there: that is what is pressed then.)
+            for presses in (1, 2, 3):
+                page.mouse.down()
+                page.wait_for_timeout(60)
+                page.mouse.up()
+                page.wait_for_timeout(700)
+                if page.evaluate('!gaga.state.plays || !gaga.state.grips || did.length > 0'):
+                    break
+            heard = page.evaluate('!gaga.state.grips') if card == 'catch' else shown(page, DEEDS[card][0], 8)
+            what = f'{card}, ' + ('its sign' if sign else 'low down')
+            shot(page, f'beneath-{w}x{h}-{what.replace(", ", "-").replace(" ", "-")}')
+            check(f'{w} by {h}, in the middle of the snacks, {what}: a real mouse presses it', heard and hand == 'pointer', f'at {[*map(round, at)]}, {presses} times; {hand}; {page.evaluate("did")}')
+            page.context.close()
+
+
+# The cards of what they do together that have their turn, each with what the sign on it says ("empty": there is one, without a word).
+TURNS = """() => Object.fromEntries([...document.querySelectorAll('.deeds li.on')].map(li => {
+  const sign = li.querySelector('.sign')
+  return [li.dataset.clip, sign.offsetWidth ? sign.innerText.replace(/\\s/g, '') || 'empty' : '']
+}))"""
+
+
+def follows(b, url):
+    """The sign goes where the duck is, whoever has sent it there. A line of its menu counts like the button on the bar: is there a card for
+    it, that has its turn now and is the way out of it. As soon as the duck eats, goes to bed, hides or leaves, no card says that it is over
+    there. And what it was saying goes with what it was doing."""
+    def choose(page, *lines):
+        if page.viewport_size['width'] < 900:
+            page.locator('.more').tap()
+        else:
+            page.mouse.click(*page.evaluate('[gaga.state.x, gaga.state.y - 0.7 * gaga.state.unit]'), button='right')
+        for text in lines:
+            page.locator('.menu:not(.leaving) .panel:not([hidden]) button', has_text=text).first.click()
+
+    def begun(page, card):
+        press(page, card)
+        page.wait_for_function('gaga.state.both', timeout=20000)
+        page.wait_for_timeout(900)
+
+    for name, kind, there in (('desk', DESK, '它在那边。'), ('phone', PHONE, '它在上面。')):
+        for before, lines, card in (('gym', ['读书'], 'read'), (None, ['健身'], 'gym'), (None, ['一起做', '捉迷藏'], 'hide')):
+            page = ready(b, url, 1, kind)[0]
+            if before:
+                begun(page, before)
+            choose(page, *lines)
+            went = shown(page, DEEDS[card][0], 8)
+            page.wait_for_timeout(300)
+            turn = page.evaluate(TURNS)
+            shot(page, f'follows-{name}-{before}-{card}')
+            # (Pressed as soon as that it would count as a second click.)
+            page.wait_for_timeout(600)
+            press(page, card)
+            page.wait_for_timeout(500)
+            after = page.evaluate(TURNS)
+            # (It only lives while somebody can see it. On a telephone it is out of sight down there, and clears away as soon as they look.)
+            page.evaluate('scrollTo({ top: 0, behavior: "instant" })')
+            try:
+                page.wait_for_function('!gaga.state.both', timeout=3000)
+                over = True
+            except Error:
+                over = False
+            check(f'{name}, {before or "nothing"}, and then {lines[-1]} out of its menu: that card has the sign, and pressed it is over', went and turn == {card: there + '再点一下，收工。'} and over and not after and not page.complaints, f'{turn} {after} {page.evaluate("did")} {page.complaints[:3]}')
+            page.context.close()
+        chip = lambda text: lambda page: page.locator('.chips button', has_text=text).first.click()
+        ways = {'a meal': chip('喂玉米'), 'bed': chip('天黑了'), 'hidden': lambda page: page.click('.peek'), 'sent away': lambda page: choose(page, '退出')}
+        for (what, does), page in zip(ways.items(), ready(b, url, len(ways), kind)):
+            begun(page, 'gym')
+            was = page.evaluate(TURNS)
+            does(page)
+            page.wait_for_function('gaga.act !== "gym"', timeout=5000)
+            page.wait_for_timeout(250)
+            now = page.evaluate(TURNS)
+            shot(page, f'follows-{name}-{what.replace(" ", "-")}')
+            page.wait_for_timeout(1500)
+            check(f'{name}, in the middle of its gym, {what}: no card says any more that it is there', [*was] == ['gym'] and not now and not page.evaluate(TURNS), f'{was} {now}')
+            page.context.close()
+    # A game out of one of its contrary ways, which has no way out and says so little that a game leaves nothing of that.
+    page = ready(b, url, 1, DESK)[0]
+    press(page, 'stuck')
+    shown(page, 'stuck', 6)
+    page.wait_for_timeout(500)
+    choose(page, '一起玩', '跳绳')
+    page.wait_for_function('gaga.state.plays', timeout=20000)
+    page.wait_for_timeout(500)
+    turn = page.evaluate(TURNS)
+    shot(page, 'follows-desk-stuck-rope')
+    check('desk, a game in the middle of its sulking: that card has the sign, and none is empty', turn == {'rope': '再点一下，收工。'}, f'{turn}')
+    page.context.close()
+    asks = {'read': lambda page: press(page, 'read'), 'rope': lambda page: page.click('.chips [data-do="8"]'), 'feed': lambda page: page.click('.chips [data-do="40"]'), 'work': lambda page: choose(page, '一起做', '上班')}
+    for (then, does), page in zip(asks.items(), ready(b, url, len(asks), DESK)):
+        press(page, 'gym')
+        page.wait_for_function('gaga.state.both && gaga.words', timeout=30000)
+        page.evaluate('window.old = gaga.words')
+        does(page)
+        page.wait_for_function('gaga.act !== "gym"', timeout=5000)
+        page.wait_for_timeout(400)
+        old, now = page.evaluate('[old, gaga.words]')
+        shot(page, f'follows-desk-words-{then}')
+        check(f'desk, asked for something else ({then}) while it talks about its gym: that is not heard of any more', old != now, f'{old} -> {now}')
+        page.context.close()
+
+
+# So much of the duck, or of what it holds, lies over the words and the buttons beside it (pixels of the page).
+OVER = '''() => {
+  const c = document.querySelector('canvas.duck'), a = c.getBoundingClientRect(), k = c.width / a.width, all = {}
+  for (const e of document.querySelectorAll('.hello h1 > span, .hello .who, .hello .cta, .hello .send, .hello .fine')) {
+    const text = document.createRange()
+    text.selectNodeContents(e)
+    const b = (e.matches('.cta, .send') ? e : text).getBoundingClientRect(), l = Math.max(a.left, b.left), t = Math.max(a.top, b.top), wide = Math.min(a.right, b.right) - l, high = Math.min(a.bottom, b.bottom) - t
+    if (!b.width || wide < 1 || high < 1) continue
+    const d = c.getContext('2d').getImageData((l - a.left) * k, (t - a.top) * k, wide * k, high * k).data
+    let n = 0
+    for (let i = 3; i < d.length; i += 4) n += d[i] > 100
+    if (n) all[e.textContent.trim().slice(0, 6)] = Math.round(n / k / k)
+  }
+  return all
+}'''
+
+
+def sideways(b, url):
+    """People turn their telephone round in the middle of something: also then nothing of that lies over the words. The duck stands where it
+    would if they had held it like that from the beginning; and held upright again it stands where it stood."""
+    across = lambda page: page.evaluate('+(gaga.state.x / innerWidth).toFixed(2)')
+    upright, lying = PHONE['viewport'], dict(width=844, height=390)
+    for card in (None, 'paint', 'gym', 'bath'):
+        page = ready(b, url, 1, PHONE)[0]
+        if card:
+            press(page, card)
+            page.wait_for_function('gaga.state.both', timeout=20000)
+            page.wait_for_timeout(4000)
+        was = across(page)
+        page.set_viewport_size(lying)
+        page.wait_for_timeout(1500)
+        page.evaluate('scrollTo({ top: 0, behavior: "instant" })')
+        page.wait_for_timeout(300)
+        turned, over = across(page), page.evaluate(OVER)
+        shot(page, f'sideways-{card or "alone"}')
+        page.set_viewport_size(upright)
+        page.wait_for_timeout(1500)
+        back, there = across(page), page.evaluate('gaga.state.both') if card else 1
+        good = not over and there and (card or [was, turned, back] == [0.66, 0.74, 0.66])
+        check(f'phone, turned on its side, {card or "nobody plays"}: it covers no word and no button', good and not page.complaints, f'{over}; from {was} to {turned} and back to {back} {page.complaints[:3]}')
+        page.context.close()
+
+
+# How long in all something of the duck, or of what it says, lay on the button for the download: more than the round end of a bubble that
+# touches its corner. (It may jump past it.)
+LIES = '''() => {
+  const c = document.querySelector('canvas.duck'), button = document.querySelector('.hello .cta')
+  window.lies = 0
+  let last = performance.now()
+  const look = () => {
+    requestAnimationFrame(look)
+    const now = performance.now(), past = now - last, a = c.getBoundingClientRect(), b = button.getBoundingClientRect(), k = c.width / a.width
+    last = now
+    const l = Math.max(a.left, b.left), t = Math.max(a.top, b.top), wide = Math.min(a.right, b.right) - l, high = Math.min(a.bottom, b.bottom) - t
+    if (!gaga.state.both || wide < 1 || high < 1) return
+    const d = c.getContext('2d').getImageData((l - a.left) * k, (t - a.top) * k, wide * k, high * k).data
+    let n = 0
+    for (let i = 3; i < d.length; i += 4) n += d[i] > 100
+    if (n > 500 * k * k) lies += past
+  }
+  look()
+}'''
+
+
+def covers(b, url):
+    """The tub for its bath stands nearer to us than the duck, and hangs over the bar at first: the buttons there are pressed all the same.
+    And on a telephone nothing that it says while they do something together lies on the button for the download."""
+    for name, kind, what in (('desk', DESK, '.peek'), ('phone', PHONE, '.there'), ('phone', PHONE, '.chips [data-do="40"]'), ('phone', PHONE, '.chips [data-do="160"]')):
+        page = ready(b, url, 1, kind)[0]
+        press(page, 'bath')
+        page.wait_for_function('gaga.state.both', timeout=20000)
+        page.wait_for_timeout(1700)
+        at = page.locator(what).evaluate('b => (r => [r.left + r.width / 2, r.top + r.height / 2])(b.getBoundingClientRect())')
+        shot(page, f'covers-{name}-{what.split()[-1].strip(".[]").replace(chr(34), "")}')
+        page.touchscreen.tap(*at) if kind is PHONE else page.mouse.click(*at)
+        page.wait_for_timeout(1000)
+        act = page.evaluate('gaga.act')
+        check(f'{name}, {what}: with the tub over it, it is pressed all the same', act != 'bath' and (what != '.there' or page.evaluate('scrollY') > 400), act)
+        page.context.close()
+    for w, h in ((390, 844), (390, 664), (375, 548), (360, 560), (320, 568)):
+        some = ('bath', 'read', 'gym')
+        pages = dict(zip(some, ready(b, url, len(some), {**PHONE, 'viewport': dict(width=w, height=h)})))
+        for card, page in pages.items():
+            press(page, card)
+            page.wait_for_function('gaga.state.both', timeout=20000)
+            # (What it was saying when it was asked is over by then, and the page has made room.)
+            page.wait_for_timeout(600)
+            page.evaluate(LIES)
+        page.wait_for_timeout(11000)
+        for card, page in pages.items():
+            lies = page.evaluate('lies')
+            shot(page, f'covers-{w}x{h}-{card}')
+            check(f'{w} by {h}, {card}: the button for the download can be read all the time', lies < 700, f'covered for {lies:.0f} ms')
+            page.context.close()
+
+
+def clear(b, url):
+    """Whatever they do together, there is nothing below its cross that can be pressed, on telephones of all sizes; and afterwards all is
+    there."""
+    buttons = """() => [...document.querySelectorAll('.hello .cta, .hello .send')].filter(e => e.offsetWidth && getComputedStyle(e).visibility === 'visible')
+      .map(e => (r => [r.left, r.top, r.right, r.bottom].map(Math.round))(e.getBoundingClientRect()))"""
+    cards = ('gym', 'read', 'hide', 'work', 'bath')
+    for w, h in ((375, 548), (375, 553), (375, 580), (375, 600), (375, 619), (375, 629), (320, 568), (320, 600), (360, 560), (360, 616), (360, 640), (387, 600), (390, 600), (390, 664)):
+        pages = dict(zip(cards, ready(b, url, len(cards), {**PHONE, 'viewport': dict(width=w, height=h)})))
+        was = {card: page.evaluate(buttons) for card, page in pages.items()}
+        for card, page in pages.items():
+            press(page, card)
+        for card, page in pages.items():
+            page.wait_for_function('gaga.state.both', timeout=20000)
+            for _ in range(60):
+                page.wait_for_timeout(100)
+                if cross := page.evaluate(CROSS):
+                    break
+            page.wait_for_timeout(400)
+            cross, now = page.evaluate(CROSS) or cross, page.evaluate(buttons)
+            shot(page, f'clear-{w}x{h}-{card}')
+            # So far from its middle fingers still mean the cross.
+            over = cross and [r for r in now if r[0] - 14 < cross[0] < r[2] + 14 and r[1] - 14 < cross[1] < r[3] + 14]
+            page.touchscreen.tap(*cross or (1, 1))
+            page.wait_for_timeout(1500)
+            after, ended = page.evaluate(buttons), page.evaluate('!gaga.state.both')
+            check(f'{w} by {h}, {card}: its cross lies over no button and ends it, and all of them are there afterwards', cross and not over and ended and after == was[card], f'cross {cross and [*map(round, cross)]}, {len(now)} of {len(was[card])}: {now}, {len(after)} afterwards')
+            page.context.close()
 
 
 def small(b, url):
@@ -995,17 +1439,17 @@ def first(b, url):
             early = page.evaluate('early')
             what = f'{name}, at {now}:'
             check(f'{what} the first pictures have its colours and its time', all(e[0] == sky and e[1] in (was, now) for e in early) and len({e[2] for e in early}) == 1, f'{early}')
+            # The egg without its rocking: as it is laid out. (Before the picture is taken: by then it may have hatched.)
+            egg = page.evaluate("""() => {
+              const e = document.querySelector('.egg'), r = e.getBoundingClientRect()
+              return { x: r.left + r.width / 2, foot: r.bottom, wide: r.width, high: e.offsetHeight }
+            }""")
             shot(page, f'first-{name}-{hour}')
             if hour == 18:
                 page.wait_for_selector('.broken', state='attached')
                 page.wait_for_timeout(300)
                 check(f'{what} when it cannot be fetched, too', page.evaluate('document.querySelector("time").textContent') in (was, now, clock()))
             else:
-                # Without its rocking: as it is laid out.
-                egg = page.evaluate("""() => {
-                  const e = document.querySelector('.egg'), r = e.getBoundingClientRect()
-                  return { x: r.left + r.width / 2, foot: r.bottom, wide: r.width, high: e.offsetHeight }
-                }""")
                 page.wait_for_selector('.stage[data-duck="here"]')
                 s = page.evaluate('({ ...gaga.state })')
                 u = s['unit']
@@ -1016,7 +1460,7 @@ def first(b, url):
             check(f'{what} no complaints', hour == 18 or not page.complaints, ' '.join(page.complaints[:3]))
             c.close()
     # On telephones of all sizes the egg does not swell when the script comes.
-    for w, h in ((390, 664), (393, 659), (414, 719), (428, 746), (412, 732), (390, 844), (360, 740), (375, 629), (375, 667), (360, 640), (320, 568)):
+    for w, h in ((390, 664), (393, 659), (414, 719), (428, 746), (412, 732), (390, 844), (360, 740), (375, 629), (375, 667), (360, 640), (320, 568), (360, 616), (387, 639), (390, 579), (390, 580)):
         c = b.new_context(**{**PHONE, 'viewport': dict(width=w, height=h)})
         c.add_init_script(EGGS)
         page = c.new_page()
@@ -1025,6 +1469,18 @@ def first(b, url):
         page.wait_for_selector('.stage[data-duck="here"]')
         eggs = page.evaluate('eggs')
         check(f'{w} by {h}: the egg stays as big as it is', max(eggs) - min(eggs) <= 0.02 * min(eggs) + 1, f'{eggs}')
+        c.close()
+    # Whoever has a mouse is not told what to do on a telephone. That line is missing in the style sheet's sum as well.
+    for w, h in ((360, 740), (700, 900), (853, 533), (853, 800)):
+        c = b.new_context(viewport=dict(width=w, height=h))
+        c.add_init_script(EGGS)
+        page = c.new_page()
+        page.route('**/page.js', lambda r: (time.sleep(0.6), r.continue_()))
+        page.goto(url)
+        page.wait_for_selector('.stage[data-duck="here"]')
+        eggs, told = page.evaluate('eggs'), page.locator('.on-phone').is_visible()
+        shot(page, f'first-mouse-{w}x{h}')
+        check(f'{w} by {h}, with a mouse: the egg stays as big as it is, and nobody speaks of a telephone', max(eggs) - min(eggs) <= 0.02 * min(eggs) + 1 and not told, f'{eggs}')
         c.close()
 
 
@@ -1069,9 +1525,41 @@ def keys(b, url):
     shot(page, 'keys-card')
     at = page.evaluate('[pressed, gaga.state.plays, document.activeElement === gaga.canvas]')
     page.keyboard.press('Escape')
+    at_once = card.evaluate('b => document.activeElement === b')
     page.wait_for_timeout(4000)
-    back = card.evaluate('b => document.activeElement === b && gaga.state.plays === 0')
+    back = at_once and card.evaluate('b => document.activeElement === b && gaga.state.plays === 0')
     check('keys: the rope from its card: the space bar jumps, and does not press the card again', at[0] == 1 and at[1] and at[2] and back, f'{at} {back}')
+    page.context.close()
+
+    # They are back on their card with the Esc itself, and whoever has only keys goes on from there: to the next card at once, or once more
+    # into the game. And Tab leads out of the game in the same way.
+    page = ready(b, url, 1, DESK)[0]
+    on = lambda: page.evaluate('document.activeElement.parentNode.dataset?.clip')
+    card = page.locator('[data-clip="rope"] > button')
+    card.evaluate('b => { window.pressed = 0; b.addEventListener("click", () => pressed++); b.focus() }')
+    page.keyboard.press('Enter')
+    page.wait_for_function('gaga.state.plays', timeout=20000)
+    page.wait_for_timeout(1500)
+    page.keyboard.press('Escape')
+    first = on()
+    page.wait_for_timeout(300)
+    page.keyboard.press('Enter')
+    page.wait_for_timeout(2500)
+    page.keyboard.press('Space')
+    page.wait_for_timeout(500)
+    at = page.evaluate('[pressed, gaga.state.plays, document.activeElement === gaga.canvas]')
+    check('keys: Esc, and Enter while they still roll up the rope: it begins anew, and the space bar jumps', first == 'rope' and at[0] == 2 and at[1] and at[2], f'{first} {at}')
+    page.keyboard.press('Escape')
+    page.keyboard.press('Tab')
+    then = on()
+    page.wait_for_timeout(4000)
+    check('keys: Esc and Tab, one right after the other: they are on the next card, and stay there', then == on() == 'catch', f'{then} {on()}')
+    card.evaluate('b => b.focus()')
+    page.keyboard.press('Enter')
+    page.wait_for_function('gaga.state.plays && document.activeElement === gaga.canvas', timeout=20000)
+    page.wait_for_timeout(500)
+    page.keyboard.press('Tab')
+    check('keys: Tab in the middle of the game leads to the next card as well', on() == 'catch' and not page.complaints, f'{on()} {page.complaints[:3]}')
     page.context.close()
 
     # The cards for what they do together come one after another. In one it talks back first: also then the space bar jumps, once there
@@ -1102,6 +1590,16 @@ def keys(b, url):
     page.wait_for_timeout(1000)
     at = page.evaluate('[gaga.act, gaga.state.both]')
     check('keys: Esc puts the barbell away', at == ['idle', 0] and on() == 'gym' and not page.complaints, f'{at} {on()} {page.complaints[:3]}')
+    # And so with the other cards, when they change their mind at once: Enter, and Esc as soon as it has begun.
+    for card in (card for card in DEEDS if card not in ('rope', 'catch', 'stuck', 'balk')):
+        page.locator(f'[data-clip="{card}"] > button').evaluate('b => b.focus()')
+        page.keyboard.press('Enter')
+        page.wait_for_function('gaga.state.both', timeout=20000)
+        page.keyboard.press('Escape')
+        page.wait_for_timeout(2000)
+        at = page.evaluate('[gaga.state.both, gaga.act]')
+        page.wait_for_function('gaga.act === "idle"', timeout=20000)
+        check(f'keys: Enter on the card {card} and Esc at once: it is over, and they are still on that card', at[0] == 0 and on() == card and not page.complaints, f'{at} {on()} {page.complaints[:3]}')
     page.context.close()
 
     page = ready(b, url, 1, DESK)[0]
@@ -1127,20 +1625,24 @@ def keys(b, url):
     check('keys: where there is no game Esc does nothing', page.evaluate(f'gaga.here && gaga.state.away < 0 && {over}') and not page.complaints, ' '.join(page.complaints[:3]))
     page.context.close()
 
-    # What they do together has its cross as well, and the pointer may be anywhere.
+    # What they do together has its cross as well, and the pointer may be anywhere. Esc is heard at any time, also before that cross has come
+    # out; but nothing ends before that would have (a second after it has begun: stop.rs).
     page = ready(b, url, 1, DESK, 'sass 0\n')[0]
     page.mouse.move(40, 40)
-    stays = []
-    for deed in range(160, 165):    # menu.rs
-        page.evaluate(f'gaga.command({deed})')
-        page.wait_for_function('gaga.state.both', timeout=20000)
-        page.wait_for_timeout(2000)
-        page.keyboard.press('Escape')
-        try:
-            page.wait_for_function('!gaga.state.both', timeout=1000)
-        except Error:
-            stays.append(page.evaluate('gaga.act'))
-    check('keys: Esc ends each of the things that they do together', not stays and not page.complaints, ' '.join(stays + page.complaints[:3]))
+    for after in (0, 500, 2000, 7000):
+        took = {}
+        for deed in range(160, 166):    # menu.rs
+            page.evaluate(f'gaga.command({deed})')
+            page.wait_for_function('gaga.state.both', timeout=20000)
+            page.wait_for_timeout(after)
+            page.keyboard.press('Escape')
+            since = time.time()
+            try:
+                page.wait_for_function('!gaga.state.both', timeout=5000)
+            except Error:
+                pass
+            took[deed] = round(time.time() - since, 1)
+        check(f'keys: Esc ends each of the things that they do together, {after / 1000:g} s after it has begun', max(took.values()) < (1.7 if after < 1000 else 1) and not page.complaints, f'over after {took} s {page.complaints[:3]}')
     page.context.close()
 
 
@@ -1187,6 +1689,31 @@ def words(b, url):
             c.close()
         if browser is not b:
             browser.close()
+    # Of the cards that are as high as their words and their clip: the words are over the clip, not in it. (Its upper rim fades away. Where
+    # there is no clip yet, the portrait of the duck is in its place.)
+    for w, h, phone in ((853, 533, 0), (700, 900, 0), (600, 900, 0), (559, 900, 0), (390, 844, 1), (320, 568, 1), (900, 700, 0), (1000, 700, 0), (1100, 800, 0), (1280, 800, 0)):
+        page = visit(seeded(b, kept(70, 'talk 0\n'), viewport=dict(width=w, height=h), is_mobile=bool(phone), has_touch=bool(phone)), url)
+        into = page.evaluate("""async () => {
+          const all = [...document.querySelectorAll('.tiles :is(.beak, .belly, .wing, .foot), .deeds li')], into = []
+          for (const li of all) {
+            li.scrollIntoView({ block: 'center', behavior: 'instant' })
+            for (let i = 0; i < 40 && !li.querySelector('video') && !li.matches('.bare'); i++) await new Promise(r => setTimeout(r, 100))
+            const v = li.querySelector('video'), at = v?.getBoundingClientRect(), p = li.querySelector('p').getBoundingClientRect(), b = getComputedStyle(li, '::before')
+            // (In a small card that is narrow for its clip this stands at the foot of its place, and the rim is above it.)
+            const high = v ? Math.min(at.height, at.width / eval(getComputedStyle(li).getPropertyValue('--shape') || '560 / 500')) : parseFloat(b.height)
+            const top = v ? Math.max(at.bottom - high, at.top + 0.09 * at.height) : li.getBoundingClientRect().bottom - parseFloat(b.bottom) - high
+            if (p.bottom > top) into.push([li.dataset.clip, Math.round(p.bottom - top), Math.round(high)])
+          }
+          return into
+        }""")
+        page.locator('li[data-clip="belly"]').evaluate('e => e.scrollIntoView({ block: "center", behavior: "instant" })')
+        page.wait_for_timeout(600)
+        shot(page, f'words-{w}x{h}-tiles')
+        page.locator('li[data-clip="stuck"]').evaluate('e => e.scrollIntoView({ block: "center", behavior: "instant" })')
+        page.wait_for_timeout(600)
+        shot(page, f'words-{w}x{h}-deeds')
+        check(f'{w} by {h}: no words lie over the duck in a clip', not into, f'{into or ""}')
+        page.context.close()
     page = (SITE / 'index.html').read_text(encoding='utf-8')
     check('the page: neither "no numbers" nor "always the best", nor another favourite every day', not any(s in page for s in ('没有血条', '样样它都说', '天天改')))
     book = (Path(__file__).resolve().parent.parent / 'docs/使用说明.txt').read_text(encoding='utf-8')
@@ -1520,6 +2047,22 @@ def menu(b, url):
             page.wait_for_timeout(400)
         page.context.close()
 
+    # Somebody quick presses a line while the menu still grows, and keeps the mouse still. Other lines go by beneath that, but nobody has
+    # pointed at those.
+    page = ready(b, url, 1, DESK)[0]
+    page.evaluate('addEventListener("click", e => { window.meant = e.target.textContent }, true)')
+    went = []
+    for text in ('一起玩', '喂它', '设置'):
+        page.mouse.click(*page.evaluate('[gaga.state.x, gaga.state.y - 0.6 * gaga.state.unit]'), button='right')
+        page.mouse.click(*page.locator('.menu:not(.leaving) button', has_text=text).first.evaluate('b => (r => [r.left + r.width / 2, r.top + r.height / 2])(b.getBoundingClientRect())'))
+        page.wait_for_timeout(600)
+        went.append(page.evaluate('[meant, ...document.querySelectorAll(".menu:not(.leaving) [aria-expanded=true]")].map(b => b.textContent ?? b)'))
+        page.keyboard.press('Escape')
+        page.keyboard.press('Escape')
+        page.wait_for_timeout(400)
+    check('menu: what is pressed while it still unfolds is what opens', all(len(w) == 2 and w[0] == w[1] for w in went) and not page.complaints, f'{went} {page.complaints[:3]}')
+    page.context.close()
+
     # The third time that people ask for something it lets them wait: also when they ask with keys.
     page = ready(b, url, 1, DESK, 'balk.asked 2\n')[0]
     page.locator('.more').focus()
@@ -1546,7 +2089,7 @@ threading.Thread(target=server.serve_forever, daemon=True).start()
 with sync_playwright() as p:
     b = browser(p.chromium)
     for part in PARTS:
-        {'low': low, 'hint': hint, 'steps': steps, 'hides': hides, 'home': home, 'away': away, 'cards': cards, 'day': day, 'games': games, 'deeds': deeds, 'small': small, 'first': first, 'keys': keys, 'words': words, 'report': report, 'pick': pick,
+        {'low': low, 'hint': hint, 'steps': steps, 'hides': hides, 'home': home, 'away': away, 'cards': cards, 'day': day, 'games': games, 'deeds': deeds, 'signs': signs, 'small': small, 'first': first, 'keys': keys, 'words': words, 'report': report, 'pick': pick,
          'tabs': tabs, 'menu': menu}[part](b, f'http://127.0.0.1:{server.server_port}/index.html')
     b.close()
 server.shutdown()

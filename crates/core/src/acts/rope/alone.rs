@@ -7,7 +7,7 @@ use super::{Rope, Taken, Way, ANKLES};
 use crate::acts::{Ctx, Flow};
 use crate::fx::Bit;
 use crate::mien;
-use crate::pose::Wing;
+use crate::pose::{Pose, Wing};
 use crate::props::rope::{self, swing, Line, Swing, N, THICK};
 use crate::rig::{Hook, Rig};
 use crate::soft::Node;
@@ -41,6 +41,8 @@ enum Up {
     Caught,
 }
 
+/// So long it looks whether anybody is there.
+const LOOKS: f32 = 2.1;
 /// Seconds as a parcel: it is one. It tries to get out, and tries again. It makes itself thin; the rope lies there.
 const DONE: f32 = 0.55;
 const TRIES: [f32; 2] = [1.75, 2.75];
@@ -66,6 +68,11 @@ pub struct Solo {
     trips: u32,
     tripped: Option<f32>,
     next: f64,
+    /// How it stood there and looked round: its first jump goes on from that.
+    stood: Pose,
+    /// How far round the rope is (radians), and how far it was when that began.
+    a: f32,
+    from: f32,
     /// Where the rope is in the picture: only known once the wings are bent.
     pub line: Cell<Line>,
     /// Where it was when something else began.
@@ -86,6 +93,9 @@ impl Default for Solo {
             trips: 0,
             tripped: None,
             next: 0.0,
+            stood: Pose::default(),
+            a: TAU - REST as f32,
+            from: TAU - REST as f32,
             line: Cell::new([Vec3::ZERO; N]),
             was: None,
             down: 0.0,
@@ -101,7 +111,7 @@ impl Solo {
     fn go(&mut self, up: Up) {
         // (Nobody has seen it yet if all of it is in one spot.)
         self.was = Some(self.line.get()).filter(|l| (self.up == Up::Parcel || up == Up::Parcel) && l[0] != l[1]);
-        (self.up, self.t, self.down) = (up, 0.0, 0.0);
+        (self.up, self.t, self.down, self.from) = (up, 0.0, 0.0, self.a);
     }
     /// The rope takes a moment to come here from where it was.
     pub fn from_there(&self, to: Line) -> Line {
@@ -148,7 +158,7 @@ impl Rope {
         }
         let t = self.solo.t;
         match self.solo.up {
-            Up::Look if t > 2.1 => {
+            Up::Look if t > LOOKS => {
                 self.solo.go(Up::Jump);
                 self.solo.next = self.now + 260.0;
             }
@@ -194,18 +204,26 @@ impl Rope {
         let run = self.rules.st() == St::Run;
         let out = self.solo.out();
         let a = match self.solo.tripped {
-            // (While it stands there the rope goes no further than its ankles.)
+            // (While it stands there the rope goes no further than its ankles. If it still jumps, it goes on from there.)
             _ if self.solo.up == Up::Jump && run => {
-                let a = self.rules.angle(self.now) as f32;
-                if self.rules.hop().is_none() { a.min(ANKLES) } else { a }
+                self.off *= (-c.dt * 28.0).exp();
+                let a = self.rules.angle(self.now) as f32 + self.off;
+                let stays = self.rules.hop().is_none() && a > ANKLES;
+                self.off += if stays { ANKLES - a } else { 0.0 };
+                if stays { ANKLES } else { a }
             }
             Some(s) if self.solo.up == Up::Jump => {
                 let s = t - s;
                 lies + (ANKLES - lies) * smooth(0.30, 0.0, s) - 0.16 * ring(s - 0.12, 2.0, 3.0)
             }
             // Out from behind its back, and there again, it goes over the head: there is no way through the belly.
-            _ => lerp(0.5 * PI, lies + 0.05 * (t * 5.0).sin(), out),
+            // (By the first jump it hangs still; and after the last one it swings back there from where it is.)
+            _ => {
+                let gap = (self.solo.from - lies + PI).rem_euclid(TAU) - PI;
+                lerp(0.5 * PI, lies + 0.05 * (t * 5.0).sin() * smooth(LOOKS, LOOKS - 0.3, t) + gap * smooth(0.25, 0.0, t), out)
+            }
         };
+        self.solo.a = a;
         let hop = self.rules.hop();
         let air = hop.map(|_| self.rules.height(self.now) as f32 * H * 0.8);
         self.body.rise(air, c.soft, c.dt);
@@ -230,8 +248,10 @@ impl Rope {
                 p.life = 0.7;
                 p.face.smile = lerp(0.1, 0.8, smooth(1.3, 1.5, t));
                 p.head.x -= 0.18 * arc((t - 1.35) / 0.4);
+                self.solo.stood = *p;
             }
             Up::Jump => {
+                *p = self.solo.stood.mix(p, smooth(0.0, 0.15, t));
                 if let Some(s) = self.solo.tripped {
                     let s = t - s;
                     let k = smooth(0.0, 0.06, s) * smooth(0.75, 0.5, s);

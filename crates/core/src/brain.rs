@@ -707,7 +707,7 @@ pub fn urge(p: &mut Pet) -> Option<Box<dyn Act>> {
     }
     // What it has for them, to say or to give, waits until they are here and it has nothing else to do. (After quiet
     // company that has to wait like its hints: see `hatches`.)
-    let idle = matches!(p.doing(), "idle" | "low") && p.words().is_none() && t >= p.brain.hint;
+    let idle = matches!(p.doing(), "idle" | "low") && p.words().is_none() && p.worn.as_ref().is_none_or(|w| !w.waits()) && t >= p.brain.hint;
     if !idle || quiet >= 5.0 || p.world.typing || night(&p.settings, &p.now) {
         return None;
     }
@@ -915,6 +915,10 @@ fn grant(p: &mut Pet, w: Wish) -> Option<Box<dyn Act>> {
     if matches!(w, Wish::Eat(_) | Wish::Rope | Wish::Catch | Wish::Do(_) | Wish::Sit | Wish::SitOn(_) | Wish::Quiet(_) | Wish::Sign(_) | Wish::Show | Wish::Up) && p.comes_out() {
         p.brain.wish = Some(w);
         return None;
+    }
+    // What it was just saying belongs to what it was doing. (If they have answered that, the button stays pressed for a moment.)
+    if matches!(w, Wish::Eat(_) | Wish::Rope | Wish::Catch | Wish::Do(_)) && p.bubble.then() != Some(w) {
+        p.bubble.hush();
     }
     match w {
         Wish::Quit | Wish::Hide => {

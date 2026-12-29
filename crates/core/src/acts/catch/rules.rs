@@ -12,7 +12,7 @@ pub const H: f32 = 1.95;
 pub const LEN: f32 = 40.0;
 pub const RAIN: f32 = 5.0;
 
-/// From one to the next, and from the cloud down to the beak: at the start, and just before the rain.
+/// From one to the next, and from where it turns round down to the beak: at the start, and just before the rain.
 const GAP: [f32; 2] = [1.25, 0.62];
 const FALL: [f32; 2] = [1.5, 1.0];
 const RAIN_GAP: f32 = 0.38;
@@ -60,7 +60,7 @@ pub enum What {
 pub struct Drop {
     pub id: u32,
     pub what: What,
-    /// When its cloud lets go of it, when it comes past the beak, and where that will be.
+    /// When it begins to fall, up there, when it comes past the beak, and where that will be.
     pub born: f32,
     pub due: f32,
     pub x: f32,
@@ -101,7 +101,7 @@ pub enum How {
 
 #[derive(Clone, Copy, Debug)]
 pub enum Ev {
-    /// The cloud of the last seconds comes.
+    /// The last seconds begin, in which it pours.
     Rain,
     Caught(Drop, How),
     Knock(Drop),
@@ -135,13 +135,25 @@ impl Runner {
     }
 }
 
-/// The room there is: how far to the side its beak gets, and how high clouds, beak and head are.
+/// The room there is: how far to the side its beak gets, and how high things begin to fall, and beak and head are.
 #[derive(Clone, Copy, Debug)]
 pub struct Field {
     pub reach: f32,
     pub top: f32,
     pub beak: f32,
     pub crown: f32,
+}
+
+impl Field {
+    /// Where something is at the time `t` if nothing comes in between.
+    pub fn way(&self, d: &Drop, t: f32) -> Vec2 {
+        let s = (t - d.born) / (d.due - d.born);
+        Vec2::new(d.x + d.sway * ((d.due - t) * 4.2).sin(), self.top - (self.top - self.beak) * fallen(s))
+    }
+    /// How fast it goes down as it begins to fall. (Not from nothing: it comes from below, and has just turned round.)
+    pub fn fast(&self, d: &Drop) -> f32 {
+        (self.top - self.beak) * 2.0 / (3.0 * (d.due - d.born))
+    }
 }
 
 /// A binary fraction: sums of it are exact.
@@ -198,14 +210,45 @@ impl Game {
         }
     }
 
-    /// Nothing more to come.
+    /// Nothing more to come, and nothing left in the air: what it has missed at last has reached the ground, too.
     pub fn over(&self) -> bool {
-        self.next == self.plan.len() && self.drops.iter().all(|d| d.way == Way::Past) && self.gum() > GUM[3] + 0.5
+        self.next == self.plan.len() && self.drops.is_empty() && self.gum() > GUM[3] + 0.5
     }
-    /// What will fall next, and its cloud is already there: a moment before it lets go.
-    pub fn clouds(&self, before: f32) -> impl Iterator<Item = &Drop> {
+    /// Now it begins, and it runs from here: it may have moved since this was dealt.
+    pub fn begins(&mut self, duck: Runner) {
+        (self.duck, self.hand) = (duck, duck.x);
+    }
+    /// What will fall next: all that begins to in less than so many seconds.
+    pub fn coming(&self, before: f32) -> impl Iterator<Item = &Drop> {
         let t = self.t;
         self.plan[self.next..].iter().take_while(move |d| d.born - before <= t)
+    }
+    /// Where something is now, or will be in so many seconds, if the duck leaves it alone.
+    pub fn later(&self, d: &Drop, secs: f32) -> Vec2 {
+        match d.way {
+            _ if secs <= 0.0 => d.at,
+            Way::Up(from, at) => self.knocked(at, (self.t + secs - from) / KNOCK[0], self.runs(self.hand, secs)),
+            _ => self.field.way(d, self.t + secs) + d.at - self.field.way(d, self.t),
+        }
+    }
+    /// What has hit its head there is up in the air again, so much of the time (0 to 1), and comes down into its beak, which is at `beak`.
+    fn knocked(&self, from: Vec2, u: f32, beak: f32) -> Vec2 {
+        let u = u.min(1.0);
+        Vec2::new(lerp(from.x, beak, smooth(0.0, 1.0, u)), lerp(from.y, self.beak().y, u) + 4.0 * KNOCK[1] * u * (1.0 - u))
+    }
+    /// Where its beak will be in so many seconds if the hand stays there.
+    pub fn runs(&self, hand: f32, secs: f32) -> f32 {
+        let (mut duck, (most, haste)) = (self.duck, self.legs());
+        duck.go(hand.clamp(-self.field.reach, self.field.reach), most, haste, secs);
+        duck.x
+    }
+    /// How fast it can run, and how hard it tries. Under a bubble it drifts more than it runs.
+    fn legs(&self) -> (f32, f32) {
+        match () {
+            _ if (GUM[1]..GUM[3]).contains(&self.gum()) => (RUN * 0.7, HASTE * 0.6),
+            _ if (FIRE[0]..FIRE[1]).contains(&self.hot()) => (RUN * HOT, HASTE * HOT),
+            _ => (RUN, HASTE),
+        }
     }
     /// It pours, or is just about to.
     pub fn rain(&self) -> bool {
@@ -243,12 +286,17 @@ impl Game {
     }
     /// The bubble: its middle and how big it is.
     pub fn bubble(&self) -> Option<(Vec2, f32)> {
-        let g = self.gum();
-        if !(GUM[0]..GUM[3]).contains(&g) {
+        self.blown(0.0, self.duck.x)
+    }
+    /// The same in so many seconds, if its beak is there by then. (Once it is there it stays: what sticks to it hangs there for a while
+    /// even when it has burst.)
+    pub fn blown(&self, secs: f32, beak: f32) -> Option<(Vec2, f32)> {
+        let g = self.gum() + secs;
+        if g < GUM[0] || self.gum() >= GUM[3] {
             return None;
         }
         let r = BUBBLE * smooth(GUM[0], GUM[1] + 0.25, g).max(0.12);
-        Some((self.beak() + Vec2::new(0.0, r * 0.92), r))
+        Some((Vec2::new(beak, self.beak().y + r * 0.92), r))
     }
 
     /// The one that will be at its beak first, and in how many seconds.
@@ -297,9 +345,7 @@ impl Game {
         self.t = self.steps as f32 * STEP;
         let (t, f) = (self.t, self.field);
         let hot = (FIRE[0]..FIRE[1]).contains(&self.hot());
-        // Under a bubble it drifts more than it runs.
-        let floats = (GUM[1]..GUM[3]).contains(&self.gum());
-        let (most, haste) = if floats { (RUN * 0.7, HASTE * 0.6) } else if hot { (RUN * HOT, HASTE * HOT) } else { (RUN, HASTE) };
+        let (most, haste) = self.legs();
         self.duck.step(hand.clamp(-f.reach, f.reach), most, haste, STEP);
         if (0.0..STEP).contains(&(self.gum() - GUM[3])) {
             self.ev.push(Ev::Pop);
@@ -318,14 +364,14 @@ impl Game {
         drops.retain_mut(|d| {
             if let Way::Up(t0, from) = d.way {
                 let u = (t - t0) / KNOCK[0];
-                d.at = Vec2::new(lerp(from.x, beak.x, smooth(0.0, 1.0, u)), lerp(from.y, beak.y, u) + 4.0 * KNOCK[1] * u * (1.0 - u));
+                d.at = self.knocked(from, u, beak.x);
                 if u >= 1.0 {
                     self.got(*d, How::Head);
                 }
                 return u < 1.0;
             }
             let s = (t - d.born) / (d.due - d.born);
-            let straight = Vec2::new(d.x + d.sway * ((d.due - t) * 4.2).sin(), f.top - (f.top - f.beak) * fallen(s));
+            let straight = f.way(d, t);
             let off = beak - straight;
             d.at = Vec2::new(straight.x + BEND * off.x * smooth(NEAR, NEAR * 0.5, off.length()), straight.y);
             if d.way == Way::Past {
@@ -370,7 +416,7 @@ impl Game {
     }
 }
 
-/// How much of the way from the cloud to the beak lies behind it after `s` of the time: it gets twice as fast.
+/// How much of the way down to the beak lies behind it after `s` of the time: it gets twice as fast.
 fn fallen(s: f32) -> f32 {
     (2.0 * s + s * s) / 3.0
 }

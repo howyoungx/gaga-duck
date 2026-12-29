@@ -182,6 +182,11 @@ impl Sent {
         let k = k.max(0.0);
         Vec3::new(self.side * (1.55 * k + back), 1.10 - 0.30 * bump(k * 1.6) + 0.75 * k * k, 0.4 - 2.6 * k)
     }
+    /// How far its nose points upwards: a little until it flies, and from then on to where it will be in a moment.
+    fn nose(&self) -> f32 {
+        let way = self.fly(self.t + 0.25) - self.fly(self.t);
+        lerp(0.15, way.y.atan2(way.x.abs()), smooth(FOLDED + 0.20, FOLDED + 0.50, self.t))
+    }
     pub fn props(&self, camp: &Camp, rig: &mut Rig, cam: &Cam) {
         let by = &Shine::NONE;
         let up = camp.shift.extend(0.0);
@@ -195,9 +200,7 @@ impl Sent {
         let open = back_out((self.t - 0.68) / 0.25);
         let turn = if self.side > 0.0 { 0.0 } else { PI };
         if self.plane {
-            let (at, next) = (self.fly(self.t), self.fly(self.t + 0.05));
-            let way = next - at;
-            let rise = if self.t < FOLDED + 0.25 { 0.15 } else { way.y.atan2(way.x.abs()) };
+            let (at, rise) = (self.fly(self.t), self.nose());
             let small = lerp(1.0, 0.30, smooth(1.2, GONE - 0.4, self.t)) * smooth(GONE - 0.5, GONE - 1.0, self.t);
             let turned = Quat::from_rotation_y(turn + 0.35 * self.side) * Quat::from_rotation_z(rise) * Quat::from_rotation_x(0.35 + 0.25 * (self.t * 2.6).sin());
             return bundle::plane(rig, &Affine3A::from_scale_rotation_translation(Vec3::new(open, 1.0, 1.0) * small, turned, up + at), cam, by);
@@ -228,5 +231,17 @@ impl Sent {
                 camp.ring(c, cam, at, (0.16 + 0.34 * age) * small, 0.034 * small, if k == 0 { 0.9 } else { 0.55 } * smooth(1.8, 0.2, age) * small);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_plane_does_not_turn_at_once() {
+        let nose = |k: usize| Sent { t: 0.68 + k as f32 / 60.0, ..Sent::new(true, 1.0) }.nose();
+        let most = (0..240).map(|k| (nose(k + 1) - nose(k)).abs()).fold(0.0, f32::max);
+        assert!(most < 0.08, "it turns by {most:.2} from one picture to the next");
     }
 }

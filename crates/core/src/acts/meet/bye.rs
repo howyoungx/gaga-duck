@@ -19,6 +19,8 @@ pub struct Bye {
     /// What happens when it has waved.
     then: Ask,
     side: f32,
+    /// So much higher hang its last words.
+    high: f32,
     /// Seconds since it has gone; since it has asked for what comes then; how many of these somebody could have seen that
     /// it is not there.
     gone: Option<f32>,
@@ -28,7 +30,7 @@ pub struct Bye {
 
 impl Bye {
     pub fn new(then: Ask) -> Self {
-        Bye { then, side: 0.0, gone: None, asked: None, missed: 0.0 }
+        Bye { then, side: 0.0, high: 0.0, gone: None, asked: None, missed: 0.0 }
     }
     /// Seconds until it is gone.
     fn len(&self) -> f32 {
@@ -58,7 +60,7 @@ impl Act for Bye {
     }
     /// Its words stay where they are while it shrinks below them.
     fn crown(&self, _p: &Pose) -> f32 {
-        TOP
+        TOP + self.high
     }
 
     fn step(&mut self, c: &mut Ctx) -> Flow {
@@ -104,6 +106,8 @@ impl Act for Bye {
             }
         }
         let (t, s) = (c.t, self.side);
+        // (Before it goes it stretches: they make room for that in good time, or the curl would push them up all at once.)
+        self.high = 0.18 * smooth(0.08, 0.42, t);
         if c.at(0.05) {
             c.sound(Sound::Ga, 1.15, 0.40);
         }

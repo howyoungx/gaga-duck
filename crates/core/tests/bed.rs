@@ -95,3 +95,29 @@ fn it_gets_up_when_the_night_is_over() {
     run(&mut p, 0.0, 12.0, |_, _| {});
     assert_ne!(p.doing(), "sleep");
 }
+
+/// It hops into its bed, and leaves its shadow behind on the ground: that is there as long as it crouches, and until its feet are well up in
+/// the air.
+#[test]
+fn its_shadow_does_not_go_before_it_hops() {
+    for with in ["night", "short night"] {
+        let mut p = pet(with);
+        // How dark it is under its feet (square units), and how high up they are. (The lamp's glow is lighter than that.)
+        let mut dark = |n: usize| {
+            p.tick(1.0 / 60.0, NOON.later(n as f64 / 60.0));
+            let (spot, unit, up) = (p.spot, p.unit(), p.pose().at.y);
+            let f = p.frame();
+            let under = f.air.px.iter().enumerate().filter(|(i, q)| {
+                let at = Vec2::new((f.x + (i % f.air.w) as i32) as f32, (f.y + (i / f.air.w) as i32) as f32) - spot;
+                q[3] > 0 && q[..3].iter().all(|c| (*c as u32) < q[3] as u32 / 2) && at.x.abs() < unit && at.y > -0.3 * unit
+            });
+            (under.map(|(_, q)| q[3] as f32 / 255.0).sum::<f32>() / (unit * unit), up)
+        };
+        let all: Vec<(f32, f32)> = (0..60 * 12).map(&mut dark).collect();
+        // It lands in its bed, and sits there without one.
+        let last = all.iter().rposition(|a| a.0 > 0.0).unwrap();
+        let usual = all[last - 30..last - 5].iter().map(|a| a.0).fold(f32::MAX, f32::min);
+        assert!(all.len() - last > 60 && usual > 0.005, "{with}: {usual} until {:.2} s", last as f32 / 60.0);
+        assert!(all[last].1 > 0.1, "{with}: after {:.2} s there is no shadow under it, and it is only {:.3} above the ground", last as f32 / 60.0, all[last].1);
+    }
+}

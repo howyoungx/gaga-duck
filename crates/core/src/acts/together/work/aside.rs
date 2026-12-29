@@ -113,7 +113,7 @@ impl Balks {
         let runs: f32 = hits.iter().map(|h| hold(t - h + 0.24, 0.40, 0.24, 0.16)).sum();
         // And then it takes a run-up: from there it comes trotting in (`Work::comes`).
         let back = smooth(2.02, 2.36, t);
-        let bumps: f32 = hits.iter().map(|h| hold(t - h, 0.22, 0.02, 0.18)).sum();
+        let bumps: f32 = hits.iter().map(|h| hold(t - h, 0.22, 0.06, 0.15)).sum();
         self.table = Thing {
             at: vec3(side * (1.34 - 0.16 * runs + 0.04 * bumps - 0.05 * back), 0.05 * bumps, 1.02),
             turn: turned(0.0, 0.0, side * 0.10 * bumps),

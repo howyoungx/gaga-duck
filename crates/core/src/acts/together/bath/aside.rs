@@ -23,11 +23,89 @@ const LID: f32 = 2.68;
 
 thread_local! {
     /// Where the tub was when it last let people wait with that, and when: the bath goes on with the same one.
-    static LEFT: Cell<Option<(f64, Way, Vat)>> = const { Cell::new(None) };
+    static LEFT: Cell<Option<(f64, Way, Vat, Option<Lid>)>> = const { Cell::new(None) };
 }
-/// It has just let them wait with the tub: how, and where that is now. From here on somebody else draws it.
-pub fn left(c: &Ctx) -> Option<(Way, Vat)> {
-    LEFT.take().filter(|l| (0.0..1.5).contains(&(c.now.unix - l.0))).map(|l| (l.1, l.2))
+/// It has just let them wait with the tub: how, where that is now, and how it sits on its head if it does. From here on somebody else draws
+/// it.
+pub fn left(c: &Ctx) -> Option<(Way, Vat, Option<Lid>)> {
+    LEFT.take().filter(|l| (0.0..1.5).contains(&(c.now.unix - l.0))).map(|l| (l.1, l.2, l.3))
+}
+
+/// The tub on its head: how far it is open in front, on the edge that it has behind, and how far it has been lifted off (0 to 1).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Lid {
+    pub gap: f32,
+    pub off: f32,
+}
+impl Lid {
+    /// Where the tub is then.
+    #[optimize(size)]
+    pub fn vat(&self) -> Vat {
+        // The brim is so high above the ground: below its beak. And so far it opens (radians).
+        const BRIM: f32 = 0.63;
+        const OPENS: f32 = 0.30;
+        let up = OPENS * self.gap;
+        let hinge = vec3(0.0, TUB.high * (up.cos() - 1.0) + TUB.mouth * up.sin(), TUB.mouth * (up.cos() - 1.0) - TUB.high * up.sin());
+        // Off its head it goes so high that all of that has room in it: from there on all of the duck is drawn.
+        Vat { at: vec3(0.0, BRIM + TUB.high + 0.86 * self.off, 0.02 + 0.10 * self.off) + hinge, tip: PI - up, ..Vat::HERE }
+    }
+    /// How far up in there the duck is drawn (measured from the foot of the tub; the brim is at `TUB.high`).
+    pub fn under(&self) -> f32 {
+        lerp(TUB.high - 0.05, 0.09, smooth(0.0, 0.08, self.gap).max(smooth(0.0, 0.1, self.off)))
+    }
+    /// In there it is flatter than it is outside: so much of its height is left.
+    pub fn flat(&self) -> f32 {
+        1.0 - 0.21 * (1.0 - 0.8 * self.off)
+    }
+}
+/// Somebody has knocked at the tub while it has that on its head. It ducks in there; then that opens a little, and it looks out who that is;
+/// and then it takes it off. False: it is off by now, or it never was on, and the bath begins.
+#[optimize(size)]
+pub fn answers(b: &mut Bath, c: &mut Ctx) -> bool {
+    let (Some(was), Some(from)) = (b.tale.lid, b.tale.from) else { return false };
+    // (Whoever comes when it is taking it off already has not knocked.)
+    const LOOKS: f32 = 0.36;
+    let t = b.u;
+    let waits = if was.off < 0.05 { LOOKS } else { 0.0 };
+    let long = waits + 0.26 * (1.0 - was.off);
+    if t >= long {
+        (b.tale.lid, b.tale.under, b.tale.from, b.u) = (None, None, Some(Lid { gap: 0.0, off: 1.0 }.vat()), t - long);
+        b.old = Some((b.pose, 0.14));
+        return false;
+    }
+    let off = lerp(was.off, 1.0, smooth(waits, long, t));
+    let opens = if waits > 0.0 { back_out(part(0.08, 0.20, t)) } else { 0.0 };
+    let lid = Lid { gap: was.gap.max(opens) * (1.0 - smooth(0.0, 0.7, off)), off };
+    // It goes on from where it is just now: it may tremble, or be on its way down onto its head.
+    let mut vat = lid.vat();
+    // (Open it shakes less: its brim lies close to both cheeks then.)
+    let (left, jolt) = (1.0 - smooth(0.0, 0.10, t), if waits > 0.0 { hold(t, 0.14, 0.015, 0.10) * (1.0 - 0.7 * was.gap) } else { 0.0 });
+    vat.at += (from.at - was.vat().at) * left - Vec3::Y * 0.05 * jolt;
+    vat.lean = from.lean * left + 0.07 * osc(t, 9.0) * jolt;
+    (b.vat, b.tale.under) = (vat, Some(lid.under()));
+    let you = c.hand.pointer.map_or(0.0, |p| ((p.x - c.spot.x) / c.unit).clamp(-1.0, 1.0));
+    let p = &mut *c.pose;
+    p.squash *= lid.flat() - 0.07 * jolt;
+    face(p, &mien::SURPRISED.shut(), 0.9 * you, 0.1, 1.0 - smooth(0.1, 0.4, off));
+    mien::RESIGNED.on(p, smooth(0.1, 0.5, off));
+    wings(p, 0.35 + 1.0 * smooth(0.0, 0.5, off), 0.2);
+    for (at, sound, pitch, gain) in [(1e-4, Sound::Bonk, 1.0, 0.7), (0.08, Sound::Squeak, 0.7, 0.35)] {
+        if waits > 0.0 && b.now(at) {
+            c.sound(sound, pitch, gain);
+        }
+    }
+    if b.now(waits + 1e-4) {
+        c.sound(Sound::Ga, 0.9, 0.4);
+    }
+    true
+}
+/// It is to do something else, `t` seconds ago by now, and this was the last step of that: like a cork the tub goes up off its head, and it
+/// is gone before it comes down again. (It has to be off before it is small, or the head would come out through it.)
+#[optimize(size)]
+pub fn pops(vat: &mut Vat, under: &mut f32, t: f32, dt: f32) {
+    vat.at.y += 1.05 * (smooth(0.0, 0.17, t) - smooth(0.0, 0.17, t - dt));
+    vat.size = vat.size.min(1.0 - smooth(0.10, 0.26, t));
+    *under = lerp(*under, 0.09, smooth(0.0, 0.05, t));
 }
 
 pub struct Balks {
@@ -36,7 +114,8 @@ pub struct Balks {
     vat: Vat,
     full: f32,
     cut: f32,
-    /// With the tub on its head: how far up in there it is drawn (measured from the foot of the tub; the brim is at `TUB.high`).
+    /// With the tub on its head: how that sits there, and how far up in there the duck is drawn.
+    lid: Option<Lid>,
     under: Option<f32>,
     /// A grain of corn that it has had in its tuft all day: where, how large.
     corn: Option<(Vec3, f32)>,
@@ -44,12 +123,12 @@ pub struct Balks {
 }
 pub fn balk(way: Way) -> Box<dyn Act> {
     LEFT.set(None);
-    Box::new(Balks { way, tub: Tub::new(TUB), vat: Vat { size: 0.0, ..Vat::HERE }, full: 0.0, cut: f32::MIN, under: None, corn: None, gone: None })
+    Box::new(Balks { way, tub: Tub::new(TUB), vat: Vat { size: 0.0, ..Vat::HERE }, full: 0.0, cut: f32::MIN, lid: None, under: None, corn: None, gone: None })
 }
 
 /// The duck has this tub over its head. Nothing is drawn of it that is further up in there than `under` (measured from the foot of the
 /// tub), and nothing that would come out through the staves: its beak and its head are wider than the tub.
-fn roofed(rig: &mut Rig, vat: &Vat, under: f32, cam: &Cam) {
+pub fn roofed(rig: &mut Rig, vat: &Vat, under: f32, cam: &Cam) {
     let own = vat.place().inverse();
     rig.only(cam, &|p| {
         let q = own.transform_point3(p);
@@ -72,29 +151,25 @@ impl Balks {
         const PEEPS: f32 = 1.10;
         const SHUTS: f32 = 2.02;
         const OFF: f32 = 2.24;
-        // The brim is so high above the ground then: below its beak. And so far it opens (radians).
-        const BRIM: f32 = 0.63;
-        const OPENS: f32 = 0.30;
         let flies = part(0.05, ON, t);
         let gap = back_out(part(PEEPS, PEEPS + 0.18, t)) * (1.0 - smooth(SHUTS - 0.05, SHUTS, t));
         let off = smooth(OFF, LID - 0.03, t);
         let p = &mut *c.pose;
         // Out from behind it, over, and down over its head: a belly and two feet are all that is left of it.
-        p.squash *= 1.0 - 0.21 * smooth(ON - 0.06, ON + 0.02, t) * (1.0 - 0.8 * off) - 0.06 * hold(t - ON, 0.22, 0.03, 0.15) - 0.04 * hold(t - SHUTS, 0.18, 0.03, 0.12);
-        let on = vec3(0.0, BRIM + TUB.high, 0.02);
+        let lid = Lid { gap, off };
+        p.squash *= 1.0 - (1.0 - lid.flat()) * smooth(ON - 0.06, ON + 0.02, t) - 0.06 * hold(t - ON, 0.22, 0.03, 0.15) - 0.04 * hold(t - SHUTS, 0.18, 0.03, 0.12);
         let from = vec3(0.0, 0.60, -1.15);
         let k = flies * flies * (3.0 - 2.0 * flies);
-        self.vat = if t < ON {
-            Vat { at: from.lerp(on, k) + Vec3::Y * 1.75 * bump(flies), tip: PI * smooth(0.05, 0.62, flies), size: lerp(0.35, 1.0, smooth(0.0, 0.6, flies)), ..Vat::HERE }
+        self.vat = lid.vat();
+        if t < ON {
+            self.vat = Vat { at: from.lerp(self.vat.at, k) + Vec3::Y * 1.75 * bump(flies), tip: PI * smooth(0.05, 0.62, flies), size: lerp(0.35, 1.0, smooth(0.0, 0.6, flies)), ..Vat::HERE };
         } else {
-            // It opens in front, on the edge that it has behind.
-            let (up, low) = (OPENS * gap, 0.03 * hold(t - ON, 0.16, 0.02, 0.12) + 0.03 * hold(t - SHUTS, 0.16, 0.02, 0.12));
-            let hinge = vec3(0.0, TUB.high * (up.cos() - 1.0) + TUB.mouth * up.sin(), TUB.mouth * (up.cos() - 1.0) - TUB.high * up.sin());
-            // Off its head it goes so high that all of that has room in it: whoever takes it over draws all of the duck.
-            let breath = 0.010 * osc(t, 1.3);
-            Vat { at: on + hinge + vec3(0.0, breath - low + 0.86 * off, 0.10 * off), tip: PI - up, lean: 0.02 * osc(t, 1.3) + 0.05 * osc(t - SHUTS, 7.0) * hold(t - SHUTS, 0.2, 0.02, 0.15), ..Vat::HERE }
-        };
-        self.under = (flies > 0.72).then(|| lerp(TUB.high - 0.05, 0.09, smooth(0.0, 0.08, gap).max(smooth(0.0, 0.1, off))));
+            let low = 0.03 * hold(t - ON, 0.16, 0.02, 0.12) + 0.03 * hold(t - SHUTS, 0.16, 0.02, 0.12);
+            self.vat.at.y += 0.010 * osc(t, 1.3) - low;
+            self.vat.lean = 0.02 * osc(t, 1.3) + 0.05 * osc(t - SHUTS, 7.0) * hold(t - SHUTS, 0.2, 0.02, 0.15);
+        }
+        self.lid = (flies > 0.72).then_some(lid);
+        self.under = self.lid.map(|l| l.under());
         face(p, &mien::SMUG, 0.0, 0.3, smooth(0.0, 0.10, t) * (1.0 - smooth(ON, ON + 0.05, t)));
         // Two eyes: to the left, to the right. There they are!
         let look = k!(t; 1.24 -0.9, 1.44 -0.9, 1.56 0.9, 1.74 0.9, 1.82 0.0);
@@ -133,8 +208,10 @@ impl Balks {
         p.squash *= 1.0 - 0.14 * hold(t, 0.18, 0.08, 0.06) + 0.12 * stands * (1.0 - falls);
         // Its feet are as far apart as they get, and all of it trembles.
         let shakes = osc(t, 9.0) * hold(t - UP, FALLS - UP, 0.10, 0.05);
-        for ((f, m), s) in p.foot.iter_mut().zip([1.0, -1.0]).zip([slips, 0.0]) {
-            f.at += vec3(m * (0.46 - 0.34 * s), 0.02 - 0.30 * s, 0.05) * stands * (1.0 - falls);
+        // (Both stand on the brim, until one of them slips off that: the other one stays where it is while all of it tips over.)
+        for (((f, on), m), [s, tips]) in p.foot.iter_mut().zip(&mut p.planted).zip([1.0, -1.0]).zip([[slips, 0.0], [0.0, slips]]) {
+            *on = (1.0 - s) * stands * (1.0 - falls);
+            f.at += vec3(m * (0.46 - 0.34 * s), 0.02 - 0.30 * s - 0.12 * tips, 0.05) * stands * (1.0 - falls);
             f.yaw += 0.7 * stands * (1.0 - falls);
         }
         p.hips.x += 0.010 * shakes;
@@ -233,7 +310,7 @@ impl Act for Balks {
             }
         };
         if self.way != Way::Washed && self.vat.size > 0.3 {
-            LEFT.set(Some((c.now.unix, self.way, self.vat)));
+            LEFT.set(Some((c.now.unix, self.way, self.vat, self.lid)));
         }
         if c.t > over { Flow::Done } else { Flow::Stay }
     }
@@ -245,8 +322,12 @@ impl Act for Balks {
         }
         let t = self.gone.get_or_insert(0.0);
         *t += dt;
-        self.vat.size = self.vat.size.min(1.0 - smooth(0.0, 0.18, *t));
         self.full = 0.0;
+        if let Some(under) = &mut self.under {
+            pops(&mut self.vat, under, *t, dt);
+            return self.vat.size > 0.0;
+        }
+        self.vat.size = self.vat.size.min(1.0 - smooth(0.0, 0.18, *t));
         *t < 0.2
     }
     fn wants(&self, at: Vec2, _on: Option<Region>) -> bool {
@@ -280,7 +361,9 @@ impl Act for Balks {
         if self.cut > f32::MIN {
             above(rig, self.cut, Some(self.vat.at), cam);
         }
-        if let (Some(under), true) = (self.under, self.vat.size > 0.9) {
+        // (It has that on, and takes it along until it is off.)
+        let cam = &if self.under.is_some() { cam.worn() } else { *cam };
+        if let Some(under) = self.under {
             roofed(rig, &self.vat, under, cam);
         }
         if self.vat.size > 0.02 {

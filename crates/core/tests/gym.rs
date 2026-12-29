@@ -360,6 +360,36 @@ fn whoever_touches_it_sets_it_free() {
     }
 }
 
+/// They cannot wait: they press the pea, or poke it, as soon as that has landed, and again and again. None of that is lost: it goes down
+/// all the faster, and is up again as soon as it is flat.
+#[test]
+fn whoever_helps_too_early_is_heard_all_the_same() {
+    // (Left alone it is flat so many seconds after the pea has landed.)
+    let lies = until(&mut ends_with("pancake"), 8.0, "it is not flat", |l| l.p.pose().squash < 0.59) - 1.70;
+    for (what, place) in [("the pea", None), ("its belly", Some(Vec2::new(0.3, 0.45)))] {
+        for first in [0.1, 0.5, 1.2] {
+            let mut l = ends_with("pancake");
+            secs(&mut l, lies + first);
+            let (mut waited, mut flat) = (0.0, false);
+            while l.p.pose().at.y < 0.20 {
+                assert!(waited < 1.9, "{what}, pressed after {first} s: {waited} s later it lies there");
+                // (Every six tenths of a second, for a tenth.)
+                let k = (waited / STEP).round() as usize % 36;
+                let place = place.unwrap_or(Vec2::new(0.0, 1.88 * l.p.pose().squash));
+                match k {
+                    0 => down(&mut l, place),
+                    6 => up(&mut l, place),
+                    _ => {}
+                }
+                flat |= l.p.pose().squash < 0.64;
+                l.step(STEP);
+                waited += STEP;
+            }
+            assert!(flat, "{what}, pressed after {first} s: it was never flat");
+        }
+    }
+}
+
 /// The other endings: up goes the stick; its belly gives way; a chick comes and helps; it floats away.
 #[test]
 fn every_ending_does_what_it_is_called_after() {

@@ -69,6 +69,8 @@ pub struct Call {
     x: f32,
     /// Where its voice comes from: the bubble must fit onto the screen, too.
     voice: f32,
+    /// They call again: nothing new comes of this one, and what is to be seen of it goes.
+    left: bool,
 }
 
 /// The reeds stand so far towards us on the ground of the camp; the duck stands so far behind.
@@ -114,7 +116,17 @@ impl Call {
             side,
             x: camp.shift.x + side * (far - 0.3).clamp(2.35, 3.0),
             voice: camp.shift.x + side * (far - half).min(2.8),
+            left: false,
         }
+    }
+    /// Another one takes its place.
+    pub fn leaves(&mut self) {
+        self.left = true;
+        self.end = self.end.min(self.t + SINK);
+    }
+    /// So much of it is still there.
+    fn stays(&self) -> f32 {
+        if self.left { smooth(self.end, self.end - SINK, self.t) } else { 1.0 }
     }
 
     /// Goes on; false: it is over.
@@ -122,7 +134,7 @@ impl Call {
         let before = self.t;
         self.t += c.dt;
         let (t, side) = (self.t, self.side);
-        let at = |s: f32| before < s && t >= s;
+        let at = |s: f32| before < s && t >= s && !self.left;
         let hush = c.world.hush;
         let mut sound = |s: Sound, pitch: f32, gain: f32| {
             if !hush {
@@ -151,7 +163,8 @@ impl Call {
         }
         if self.scene == Scene::Peek {
             // First only its eyes; it looks around, comes up a little, sees you, and is gone.
-            let up = 0.80 * smooth(0.55, 0.85, t) + 0.20 * smooth(1.65, 1.95, t) - smooth(2.55, 2.78, t);
+            // (Called again, it goes down before the reeds do.)
+            let up = (0.80 * smooth(0.55, 0.85, t) + 0.20 * smooth(1.65, 1.95, t) - smooth(2.55, 2.78, t)) * if self.left { smooth(self.end - 0.15, self.end - SINK, t) } else { 1.0 };
             c.pose.at = Vec2::new(self.stands(camp), self.foot(camp).y + lerp(-2.15, -0.27, up));
             c.pose.yaw = -side * 0.30;
             // Behind the reeds: its own axes are turned.
@@ -165,7 +178,7 @@ impl Call {
         if at(self.scene.times().0) && self.speaks {
             if self.scene == Scene::Comes { c.tell(Say::Comes) } else { c.say(self.words) }
         }
-        if self.speaks && c.bubble.words().is_some() {
+        if self.speaks && !self.left && c.bubble.words().is_some() {
             self.end = self.end.max(t + SINK);
         }
         t < self.end
@@ -285,14 +298,14 @@ impl Call {
                     let age = t - 0.15 - 0.42 * k as f32;
                     if (0.0..2.2).contains(&age) {
                         let u = age / 2.2;
-                        camp.ring(c, cam, Vec2::new(0.05, 0.30), 0.12 + 1.26 * (1.0 - (1.0 - u).powi(2)), lerp(0.028, 0.055, u), 0.85 * smooth(1.0, 0.25, u) * (1.0 - 0.15 * k as f32));
+                        camp.ring(c, cam, Vec2::new(0.05, 0.30), 0.12 + 1.26 * (1.0 - (1.0 - u).powi(2)), lerp(0.028, 0.055, u), 0.85 * smooth(1.0, 0.25, u) * (1.0 - 0.15 * k as f32) * self.stays());
                     }
                 }
             }
             Scene::Voice if !self.speaks => {
                 // It drifts over the water, no louder than a leaf.
                 let age = t - 0.35;
-                let a = smooth(0.0, 0.25, age) * smooth(2.1, 1.2, age);
+                let a = smooth(0.0, 0.25, age) * smooth(2.1, 1.2, age) * self.stays();
                 let at = Vec3::new(self.side * (2.45 - 0.24 * age) + camp.shift.x, camp.shift.y + 0.62 + 0.09 * age + 0.03 * (age * 4.0).sin(), 0.0);
                 text::write_rimmed(c, cam.at(at), (14.0 * camp.inch * cam.unit).round(), ink(0x8A6A48, 0.9 * a), ink(0xFFF9EC, 0.9 * a), "嘎…");
             }

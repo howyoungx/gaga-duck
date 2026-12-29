@@ -100,6 +100,8 @@ pub struct Ctx<'a> {
     pub unit: f32,
     /// The scale of the smallest letters on a page (see `Pet::letters`).
     pub letters: f32,
+    /// There is no taskbar below it that has to stay free (see `Pet::hangs`).
+    pub hangs: bool,
     /// Moves it over the desktop: duck units for this moment, y down.
     pub walk: &'a mut Vec2,
     /// It ran into the edge of the screen, which pushes it back this way (duck units, y down; zero: free).
@@ -115,7 +117,12 @@ pub struct Ctx<'a> {
     pub bubble: &'a mut Bubble,
     /// The sign it holds up for people.
     pub sign: &'a mut Option<sign::Held>,
+    /// What a deed leaves for its mark (together/mark.rs, `Near::keeps`).
+    pub keeps: &'a mut Keeps,
 }
+
+/// Something that is only kept in memory, never on disk, whatever it is: what people have drawn on it, say.
+pub type Keeps = Option<std::rc::Rc<dyn std::any::Any>>;
 
 /// Its skin as it is in the last picture.
 #[derive(Clone, Copy)]
@@ -141,6 +148,9 @@ pub enum Touch {
     Down(Vec2),
     Move(Vec2),
     Up(Vec2),
+    /// The hand is gone in the middle of a press, and nobody knows where it has let go: another window took it, or something else cut in. An
+    /// `Up` comes right after this, for whoever only has to let go.
+    Lost,
     /// The wheel was turned here, by so many notches: up is more than zero (see `Act::rolls`).
     Roll(Vec2, f32),
     /// The space bar, if somebody has a keyboard on us.
@@ -217,9 +227,11 @@ impl Ctx<'_> {
         crate::lines::tell(s, self.bubble, self.bags, self.rng);
     }
     /// Its belly says this, and not its beak: on this side of it (1: the right of the picture, -1: the left) if there is room for that on
-    /// the screen, else on the other one, else before its feet.
+    /// the screen, else on the other one, else close to what is drawn on it, else before its feet.
     pub fn mutter(&mut self, words: &str, side: f32) {
-        self.bubble.mutter(words, crate::bubble::beside(words, side, self.area, self.spot, self.unit, self.letters));
+        // (It may stand a little beside its spot, where that is near the edge of the screen.)
+        let spot = self.spot + Vec2::X * self.was.at.x * self.unit;
+        self.bubble.mutter(words, crate::bubble::beside(words, side, self.area, spot, self.unit * self.was.size, self.letters));
     }
     #[inline(never)]
     pub fn sound(&mut self, sound: Sound, pitch: f32, gain: f32) {
@@ -429,12 +441,24 @@ pub trait Act {
     fn casts(&self) -> bool {
         self.shows_duck()
     }
+    /// So much of that shadow is there, 0 to 1: when the duck hops from the ground onto something else it leaves it behind, little by little.
+    fn grounded(&self) -> f32 {
+        1.0
+    }
     /// It was cut short: from now on this is asked instead of `step`, until it says false. While it says true its things
-    /// are still drawn over the next act: they shrink or drop within a third of a second instead of vanishing.
+    /// are still drawn over the next act, there where they were: they shrink or drop within a third of a second instead of vanishing.
+    /// (What it wears on its head goes along with it: draw that with `cam.worn()`.)
     /// The first question comes with `dt` 0.
     fn pack(&mut self, _dt: f32) -> bool {
         false
     }
+    /// What is heard of it as it is cut short. Asked once, after that first question.
+    fn parting(&mut self) -> Option<Cue> {
+        None
+    }
+    /// From how it stood last it goes over into the next act. Asked after every `pack`: while something hides it, it may be put
+    /// somewhere else for that.
+    fn comes(&self, _from: &mut Pose) {}
     /// Things of three dimensions in the same picture as the duck. What it holds is fastened with `rig.hook(...)`.
     fn props(&self, _rig: &mut Rig, _cam: &Cam) {}
     /// Flat things behind and in front of the duck. Clicks land on them.
