@@ -370,7 +370,8 @@ impl Catch {
         self.count = (self.phase == Phase::Play && self.waits && self.game.t > 0.1).then_some(-BREATH);
     }
     fn press(&mut self, c: &mut Ctx, p: Vec2) {
-        if self.laid() && matches!(self.phase, Phase::Open | Phase::Play | Phase::End) && self.hud.closes(p) {
+        // (It counts as soon as it is to be seen, and not only when all is laid out.)
+        if self.open > 0.2 && matches!(self.phase, Phase::Open | Phase::Play | Phase::End) && self.hud.closes(p) {
             c.sound(Sound::Pop, 0.9, 0.4);
             self.pay(c);
             self.leave(c);
@@ -1288,6 +1289,27 @@ mod tests {
         e.tap(CROSS.x, CROSS.y);
         assert!(e.go(3.5, |_| None), "it goes on");
         assert!(e.pet.memory.catch_best > 8 && e.saved == 1);
+    }
+
+    /// As soon as the cross is to be seen it can be pressed, also while the rest is still unfolding.
+    #[test]
+    fn the_cross_counts_from_the_moment_it_is_seen() {
+        let mut n = 0;
+        for i in 0..26 {
+            let (at, mut e) = (0.40 + 0.04 * i as f32, Evening::new(Catch::by_itself(), DESK));
+            let place = e.at(CROSS.x, CROSS.y);
+            e.go(at, |_| Some(place + Vec2::new(-9.0, 9.0)));
+            let (r, f) = (0.08 * e.pet.unit(), e.pet.frame());
+            let mid = place - Vec2::new(f.x as f32, f.y as f32);
+            let near = |i: usize| (Vec2::new((i % f.body.w) as f32, (i / f.body.w) as f32) - mid).length() < r;
+            let [all, on] = [0, 200].map(|a| f.body.px.iter().enumerate().filter(|(i, p)| near(*i) && p[3] >= a).count());
+            if on * 10 > all * 9 {
+                n += 1;
+                e.tap(CROSS.x, CROSS.y);
+                assert!(e.go(3.5, |_| None), "it goes on, though its cross was pressed after {at:.2} s");
+            }
+        }
+        assert!(n > 12, "it was seen only {n} times");
     }
 
     /// Stopped in mid-air it falls like anything else, and red-hot it does not turn pale in an instant.

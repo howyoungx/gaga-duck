@@ -56,7 +56,7 @@ document.addEventListener('click', hear)
 <script>
 // The numbers on this page, all in this one place. null: not measured yet, and whatever needs it stays hidden.
 const FACTS = {
-  zip: 2.6,       // MB: GAGA-windows.zip
+  zip: 2.9,       // MB: GAGA-windows.zip
   memory: 9,      // MB: private memory of GAGA.exe on the desktop, on a real Windows (tools/real.py, step `idle`); in bed `asleep`
 }
 const facts = () => document.querySelectorAll('[data-fact]').forEach(e => {
@@ -195,9 +195,12 @@ const facts = () => document.querySelectorAll('[data-fact]').forEach(e => {
     <ul class="tiles deeds">
       <li class="gym" data-clip="gym" data-do="160"><h3>健身</h3><p>举一下，<wbr>偷咬一口。<wbr>越练越轻。</p></li>
       <li class="read" data-clip="read" data-do="161"><h3>读书</h3><p>你翻页，<wbr>它念。<wbr>念得一本正经，<wbr>全念错了。</p></li>
+      <li class="hide" data-clip="hide" data-do="162"><h3>捉迷藏</h3><p>捂住眼睛，<wbr>就算藏好了。<wbr>名牌上写着：<wbr>不是鸭子。</p></li>
+      <li class="work" data-clip="work" data-do="163"><h3>上班</h3><p>它来上班，<wbr>就为请假。<wbr>你盖一张，<wbr>应验一张。</p></li>
+      <li class="bath" data-clip="bath" data-do="164"><h3>洗澡</h3><p>它说昨天洗过了。<wbr>泡泡堆在哪儿，<wbr>它就是谁。</p></li>
       <li class="rope" data-clip="rope" data-do="8"><h3>跳绳</h3><p>邻居家两只小鸡摇绳。<wbr>你点一下，<wbr>它跳一下。</p></li>
       <li class="catch" data-clip="catch" data-do="9"><h3>接零食</h3><p>天上掉吃的。<wbr><span class="mouse">鼠标</span><span class="hand">手</span>往哪边，<wbr>它往哪边跑。</p></li>
-      <li class="stuck" data-clip="stuck" data-act="daily stuck,falls|daily so|daily waits|daily stuck,pops"><h3>平时的小别扭</h3><p>嘴上说不要，<wbr>头还粘在你手上。</p></li>
+      <li class="stuck" data-clip="stuck" data-act="daily stuck,falls|daily so|daily waits|daily stuck,pops"><h3>平时的小别扭</h3><p>嘴上说不要，<wbr>头还粘着你。</p></li>
       <li class="balk" data-clip="balk" data-act="balk peeks,rope|balk gym.ears,gym|balk read.out,read|balk deflates,catch"><h3>顶嘴</h3><p>叫它跳绳，<wbr>它说不去。<wbr>尾巴先答应了。</p></li>
     </ul>
   </section>

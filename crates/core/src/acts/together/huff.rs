@@ -23,6 +23,8 @@ const LAUGHS: f32 = 1.2;
 const AGAIN: f32 = 8.0;
 /// Every third time.
 const TICKLES: u32 = 3;
+/// All together it does not stand still for longer in one round: whoever pokes it on and on gets to see how it ends, too.
+const MOST: f32 = 8.0;
 /// It takes so long to get back to what it does; and if they poke it in the middle of this, to get out of that.
 const BACK: f32 = 0.2;
 const DROPS: f32 = 0.14;
@@ -60,8 +62,9 @@ pub struct Huff {
     now: Now,
     /// What the last poke has cut short.
     was: Option<Now>,
-    /// How often they have poked it in a row.
+    /// How often they have poked it in a row; and how long it has stood still for that so far, in this round.
     n: u32,
+    spent: f32,
     /// People do not like it cheeky, or it has no heart for that.
     meek: bool,
     /// For the scene to say: it sits in something, or things stand around it, and it does not turn round here.
@@ -72,13 +75,16 @@ pub struct Huff {
 
 impl Default for Huff {
     fn default() -> Self {
-        Huff { now: Now { way: Way::Askance, t: 99.0, side: 1.0 }, was: None, n: 0, meek: false, still: false, only: None }
+        Huff { now: Now { way: Way::Askance, t: 99.0, side: 1.0 }, was: None, n: 0, spent: 0.0, meek: false, still: false, only: None }
     }
 }
 
 impl Huff {
     /// In every step.
     pub fn step(&mut self, c: &mut Ctx) {
+        if self.stops() {
+            self.spent += c.dt;
+        }
         let before = self.now.t;
         self.now.t += c.dt;
         let Some((spot, _)) = c.poke else {
@@ -129,7 +135,7 @@ impl Huff {
     }
     /// It has stopped for that: its own time stands still.
     pub fn stops(&self) -> bool {
-        self.now.t < self.secs()
+        self.now.t < self.secs() && self.spent < MOST
     }
     /// How much of it there is.
     fn k(&self) -> f32 {

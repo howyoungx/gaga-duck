@@ -10,7 +10,7 @@
 //!
 //! The rest gives way to the duck: dust comes out from behind it, on both sides (that of other things stays with them);
 //! stars fly away from its face, and down sails past its head. Only its own breath is before it, for that comes out of its beak.
-use crate::bubble::{self, Around};
+use crate::bubble::{self, Around, Rect};
 use crate::canvas::{self, capsule, circle, drop, ink, melt, Canvas, Coat, APRICOT, MILK, SHADE};
 use crate::light;
 use crate::look;
@@ -202,8 +202,8 @@ impl Fx {
                 Bit::Puff | Bit::Breath => slow(&mut s.v, 3.5),
                 Bit::Drop | Bit::Sweat => {
                     s.v.y -= 4.2 * dt;
-                    // It bursts on the ground.
-                    if s.bit == Bit::Drop && s.at.y < s.low && s.v.y < 0.0 {
+                    // It bursts on the ground. (And there it stays: it does not begin to fall again.)
+                    if s.bit == Bit::Drop && s.at.y <= s.low && s.v.y < 0.0 {
                         (s.at.y, s.v) = (s.low, Vec2::ZERO);
                         s.len = s.len.min(s.t + SPLASH);
                     }
@@ -240,20 +240,22 @@ impl Fx {
     }
     /// Where no duck is.
     pub fn draw(&self, c: &mut Canvas, cam: &Cam) {
-        self.paint(c, None, cam);
+        self.paint(c, None, cam, [0.0, 0.0, f32::MAX]);
     }
-    /// Around the duck, whose picture `body` is.
-    pub fn beside(&self, c: &mut Canvas, body: &Canvas, rig: &Rig, pose: &Pose, soft: &Soft, cam: &Cam) {
+    /// Around the duck, whose picture `body` is. `edge`: the screen begins and ends there (left, top, right; in pixels of the picture).
+    pub fn beside(&self, c: &mut Canvas, body: &Canvas, rig: &Rig, pose: &Pose, soft: &Soft, cam: &Cam, edge: [f32; 3]) {
         if !self.specks.is_empty() {
-            self.paint(c, Some(&Duck::of(body, rig, pose, soft, cam)), cam);
+            self.paint(c, Some(&Duck::of(body, rig, pose, soft, cam)), cam, edge);
         }
     }
-    fn paint(&self, c: &mut Canvas, duck: Option<&Duck>, cam: &Cam) {
+    fn paint(&self, c: &mut Canvas, duck: Option<&Duck>, cam: &Cam, edge: [f32; 3]) {
         if self.specks.is_empty() {
             return;
         }
+        let [left, top, right] = edge;
+        let seen = Rect { lo: Vec2::new(left, top).max(Vec2::ZERO), hi: Vec2::new(right.min(c.w as f32), c.h as f32) };
         for (s, mid) in self.places(cam, &bubble::around(c), duck) {
-            s.draw(c, cam, mid, duck);
+            s.draw(c, cam, mid, duck, seen);
         }
     }
     /// Where in the picture everything is that has come already.
@@ -591,14 +593,15 @@ impl Speck {
             Bit::Puff | Bit::Breath | Bit::Crumb(_) => (Vec2::ZERO, self.spin),
         }
     }
-    fn draw(&self, c: &mut Canvas, cam: &Cam, mid: Vec2, duck: Option<&Duck>) {
+    /// `seen`: this part of the picture is on the screen.
+    fn draw(&self, c: &mut Canvas, cam: &Cam, mid: Vec2, duck: Option<&Duck>, seen: Rect) {
         let (t, left, u) = (self.t, self.len - self.t, cam.unit);
         // It pops up, and fades while it gets a little smaller.
         let a = self.there();
         let grown = back_out(t / 0.22) * (0.82 + 0.18 * a);
         let turn = self.sway().1;
-        // Near the edge of the picture it fades: nothing is ever cut off.
-        let edge = mid.min(Vec2::new(c.w as f32, c.h as f32) - mid).min_element() - (self.reach() * self.size + 0.065) * u - 1.5;
+        // Near the edge of the picture, and of the screen on both sides and above, it fades: nothing is ever cut off.
+        let edge = (mid - seen.lo).min(seen.hi - mid).min_element() - (self.reach() * self.size + 0.065) * u - 1.5;
         let whole = smooth(0.0, 0.10 * u, edge);
         let a = a * whole;
         if a <= 0.0 {
@@ -813,12 +816,28 @@ pub(crate) fn shade(c: &mut Canvas, body: &Canvas, mid: Vec2, half: Vec2, dark: 
 mod tests {
     use super::*;
     use crate::acts::by_name;
-    use crate::bubble::{Bubble, Rect};
+    use crate::bubble::Bubble;
     use crate::pet::{Area, Pet};
     use crate::util::Now;
 
     const ALL: [Bit; 11] =
         [Bit::Heart, Bit::Star, Bit::Drop, Bit::Sweat, Bit::Puff, Bit::Breath, Bit::Note, Bit::Zed, Bit::Feather, Bit::Crumb(0xF2C230), Bit::Confetti(0xFF0000)];
+
+    /// What has become a ring on the ground stays a ring until it is gone: no drop in every second picture.
+    #[test]
+    fn a_drop_bursts_once() {
+        let (mut f, mut r) = (Fx::default(), Rng::new(3));
+        f.drop(Vec2::new(0.0, 0.6), 0.1, &mut r);
+        let mut rings = 0;
+        while f.lively() {
+            f.step(1.0 / 60.0);
+            if let Some(s) = f.specks.first() {
+                assert!(rings == 0 || s.v == Vec2::ZERO, "after {rings} pictures of a ring it falls again");
+                rings += (s.v == Vec2::ZERO) as usize;
+            }
+        }
+        assert!(rings >= (0.9 * SPLASH * 60.0) as usize, "a ring for {rings} pictures only");
+    }
 
     #[test]
     fn everything_passes() {
@@ -860,6 +879,42 @@ mod tests {
                 assert!(most < 40, "{bit:?} ends at once: {most}");
             }
         }
+    }
+
+    #[test]
+    fn nothing_is_cut_by_the_edge_of_the_screen() {
+        // It stands close to the left edge, to the right one, or below the upper one: a phone leaves it that little room.
+        let mut bad = vec![];
+        for (k, (spot, at)) in [([1.08, 700.0], [-0.98, 1.05]), ([-1.08, 700.0], [0.98, 1.05]), ([9.0, 1.9], [0.7, 1.75])].map(|(a, b)| (Vec2::from(a), Vec2::from(b))).into_iter().enumerate() {
+            for (i, bit) in ALL.into_iter().enumerate() {
+                let (mut p, now) = pet();
+                let u = p.unit();
+                p.spot = Vec2::new(if spot.x < 0.0 { 1920.0 + spot.x * u } else { spot.x * u }, if spot.y < 9.0 { spot.y * u } else { spot.y });
+                p.home = p.spot;
+                p.frame();
+                let mut rng = Rng::new((i + 20 * k) as u64);
+                (0..3).for_each(|_| p.fx.pop(bit, at, &mut rng));
+                let (mut most, mut seen) = (0, 0);
+                while p.fx.lively() {
+                    p.tick(1.0 / 30.0, now);
+                    let low = (p.spot.y - 0.3 * u) as i32;
+                    let f = p.frame();
+                    // What of it is on the last line of the screen. (Its own shade lies on the ground.)
+                    for (n, q) in f.air.px.iter().enumerate() {
+                        let (x, y) = (f.x + (n % f.air.w) as i32, f.y + (n / f.air.w) as i32);
+                        if y < low {
+                            seen += (q[3] > 128) as usize;
+                            most = if [x == 0, x == 1919, y == 0][k] { most.max(q[3]) } else { most };
+                        }
+                    }
+                }
+                println!("{bit:?} at edge {k}: {most} on its last line, {seen} pixels in all");
+                if most >= 40 {
+                    bad.push(format!("{bit:?} at edge {k}: {most}"));
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{bad:#?}");
     }
 
     fn pet() -> (Pet, Now) {

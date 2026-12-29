@@ -24,6 +24,7 @@ impl Show {
             "toys" => props::toys::show(with),
             "sign" => props::sign::show(with),
             "tub" => props::tub::show(with),
+            "crate" => props::crate_box::show(with),
             "board" => props::board::show(with),
             "foam" => props::foam::show(with),
             _ => return None,

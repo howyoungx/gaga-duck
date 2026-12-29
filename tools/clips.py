@@ -19,6 +19,12 @@ LATER = 1.5     # seconds: so much later than asked for a clip may end, where it
 # (Left alone it shifts its feet after half a second: a finger comes before that.)
 # After a touch the pointer goes in front of its face (point=): then it looks ahead at the end as at the beginning. A pointer
 # that comes and goes without pressing is hover=, and lead= if it is not to be seen because it holds something.
+def rubs(since, till, x, y, wide):
+    """To and fro over one place, twice a second: what a hand with a sponge does."""
+    n = round((till - since) * 4)
+    return '>'.join(f'{since + i / 4:.2f}:{x + wide * (i % 2 * 2 - 1):.2f},{y + 0.03 * (i % 3 - 1):.2f}' for i in range(n + 1))
+
+
 SCENES = {
     'cheek':   ('cbdfc0', 720, 640, 56, -0.3, 3.85, 'idle zoom=2.55 drag=0.35:0.52,1.08>0.95:1.0,1.02>1.35:1.12,1.06>1.55:1.1,1.04'),
     'lift':    ('bfe0de', 560, 1080, 120, -0.3, 4.95, 'idle zoom=2.05 drag=0.35:0.04,1.72>0.75:0.1,2.4>1.25:0.35,3.5>1.75:-0.35,3.6>2.25:0.3,3.5>2.65:0,3.3>3.15:0.04,2.68>3.25:0.04,2.63 point=3.45:0,1.3'),
@@ -38,6 +44,12 @@ SCENES = {
     # An umbrella, seen from its side of the book, is a bowl. Then somebody turns the pages too fast, up to the fish; and once more, and
     # that lets go of its beak.
     'read':    ('cbdff0', 800, 560, 52, 1.9, 11.3, 'do with=read,umbrella+smile did=read:1,3 seed=9 zoom=1.65 tap=2.2:0.42,0.2 tap=6.1:0.42,0.2 tap=6.3:0.42,0.2 tap=6.5:0.42,0.2 tap=6.7:0.42,0.2 tap=6.9:0.42,0.2 tap=8.6:0.42,0.2'),
+    # Its eyes are shut, so nobody can see it. Found all the same, it is a thing that lies on the desktop, and says that it is no duck.
+    'hide':    ('f7cdbd', 800, 560, 52, 1.0, 9.2, 'do with=hide,box born=1 seed=3 zoom=1.65 tap=3.2:0.2,1.0 tap=6.2:0.0,0.3 tap=7.2:0.0,0.3'),
+    # Leave for its left foot, and that goes on the desk. Then it wants to be approved itself.
+    'work':    ('f0e2c4', 800, 560, 52, 0.4, 9.3, 'do with=work,none+给左脚放假+face did=work:2,9,1 born=1 zoom=1.6 tap=2.6:0.1,0.62 tap=6.25:0.05,1.40'),
+    # Foam at its cheeks makes a lion of it, foam at its chin an old man.
+    'bath':    ('bfe0de', 800, 560, 52, 4.0, 14.0, f'do with=bath,tower+stays+sinks did=bath:3,5,0 born=1 seed=2 zoom=1.6 lead={rubs(4.7, 6.7, 0.66, 1.15, 0.18)} lead={rubs(9.3, 11.55, 0, 0.95, 0.3)}'),
     # The hand goes, and its head goes with it.
     'stuck':   ('bfe0de', 560, 500, 46, -0.3, 2.7, 'daily with=stuck,pops seed=9 zoom=1.6 hover=-0.2:0.25,1.9>0.05:0.3,1.92>0.5:1.2,2.05>0.8:1.45,2.2 point=1.6:0,1.3'),
     # It says no and turns its back, and its tail wags. Then its feet have set off, and the chicks come with the rope. One jump.
@@ -64,7 +76,7 @@ SCENES = {
     'upend':     ('bfe0de', 480, 500, 60, -0.3, 6.6, 'big with=upend zoom=1.65'),
 }
 # What stands there until the clip plays, or instead of it, is its first picture; here it is that of a better moment (seconds).
-POSTER = {'cheek': 1.4, 'lift': 1.1, 'beak': 3.9, 'belly': 0.9, 'wing': 0.8, 'foot': 0.8, 'feed': 1.93, 'gym': 5.95, 'read': 7.4, 'stuck': 0.4, 'balk': 0.9, 'flower': 14.3, 'bubbles': 13.6, 'snow': 11.0, 'upend': 2.6, 'night': 18.6}
+POSTER = {'cheek': 1.4, 'lift': 1.1, 'beak': 3.9, 'belly': 0.9, 'wing': 0.8, 'foot': 0.8, 'feed': 1.93, 'gym': 5.95, 'read': 7.4, 'hide': 2.66, 'work': 8.75, 'bath': 9.25, 'stuck': 0.4, 'balk': 0.9, 'flower': 14.3, 'bubbles': 13.6, 'snow': 11.0, 'upend': 2.6, 'night': 18.6}
 # So far beside its spot is the middle of the picture (duck units); or when it is where, for a camera that goes along.
 ASIDE = {
     'low': 0.03, 'edge': -0.68, 'flower': 0.24, 'bubbles': -0.25,

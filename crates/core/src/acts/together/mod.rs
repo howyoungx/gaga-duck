@@ -116,12 +116,12 @@ const NONE: Deed = Deed {
 const ALL: &[Deed] = &[
     gym::DEED,
     read::DEED,
-    belly::DEED,
     hide::DEED,
     work::DEED,
     bath::DEED,
+    belly::DEED,
 ];
-const READY: usize = 2;
+const READY: usize = 5;
 // (The unit tests know them all: they borrow one to try what all have in common.)
 pub const DEEDS: &[Deed] = ALL.split_at(if cfg!(test) { ALL.len() } else { READY }).0;
 const _: () = assert!(DEEDS.len() <= SLOTS);
@@ -202,6 +202,17 @@ const APART: f32 = 2.0;
 const FIRST: [f32; 2] = [3.0, 8.0];
 const LATER: [f32; 2] = [7.0, 14.0];
 
+/// So far it has to go (+: to the right of the picture) until that much is on the screen on its right and on its left (duck units); or as
+/// much of both as there is: on a telephone it stands in the middle. Afterwards it walks home, as after everything.
+#[inline(never)]
+fn makes_room(c: &Ctx, reaches: [f32; 2]) -> f32 {
+    let lacks = [reaches[0] - c.free(1.0), reaches[1] - c.free(-1.0)];
+    if lacks[0] + lacks[1] > 0.0 { 0.5 * (lacks[1] - lacks[0]) } else { lacks[1].max(0.0) - lacks[0].max(0.0) }
+}
+
+/// The middle of the cross is never closer to the upper edge of the screen (duck units).
+const TOP: f32 = 0.20;
+
 /// What all of them have in common while they go on: the cross that ends it, how it takes it when it is poked meanwhile, how it
 /// ends, what it is worth, and how far they have got with it.
 pub struct Both {
@@ -259,8 +270,15 @@ impl Both {
         }
         self.t += c.dt;
         self.huff.step(c);
-        self.stop.step(c, at, near);
+        // (It stands as high up on the screen as it can, or is large on a small one: then the cross comes down with the edge.)
+        let top = (c.spot.y - c.area.y) / c.unit - TOP;
+        self.stop.step(c, Vec2::new(at.x, at.y.min(top)), near);
         c.touches.iter().any(|t| matches!(t, Touch::Down(p) if self.stop.hit(*p)))
+    }
+    /// For every step in which it does not go anywhere by itself. People scroll the page, or draw their window narrower, while all this
+    /// stands there: then it glides back to where so much of it on its right and on its left is to be seen.
+    pub fn stays(&self, c: &mut Ctx, reaches: [f32; 2]) {
+        c.walk.x += makes_room(c, reaches) * (1.0 - (-8.0 * c.dt).exp());
     }
     /// So much of its own time goes by in this step: none while it looks at somebody who has poked it.
     pub fn dt(&self, c: &Ctx) -> f32 {

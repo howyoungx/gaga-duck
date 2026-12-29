@@ -5,6 +5,9 @@ use crate::mood::{SMALL, WAIT};
 use crate::pet::{Pet, Settings};
 use crate::pond::{Trip, LETTERS};
 
+/// What `Memory::leave` is called there.
+const LEAVE: [&str; 2] = ["leave.bath", "leave.gym"];
+
 /// The least and the most that can stand in a line.
 fn range(k: &str) -> (f64, f64) {
     match k {
@@ -27,6 +30,7 @@ fn range(k: &str) -> (f64, f64) {
         "trip.total" => (1.0, 3600.0),
         "trip.letter" => (0.0, LETTERS.len() as f64 - 1.0),
         "trip.marks" => (0.0, 15.0),
+        "leave.bath" | "leave.gym" => (0.0, 1e10),
         _ if ["did.", "far.", "step."].iter().any(|w| k.starts_with(w)) => (0.0, 1e9),
         // Unix seconds, up to the year 2286.
         _ => (0.0, 1e10),
@@ -109,6 +113,9 @@ impl Pet {
         put("balk.told", m.sulks.told.to_string());
         put("balk.cut", (m.sulks.cut as u8).to_string());
         put("balk.meek", m.sulks.meek.to_string());
+        for (k, t) in LEAVE.iter().zip(m.leave).filter(|(_, t)| *t > 0.0) {
+            put(k, t.to_string());
+        }
         put("lag", m.lag.to_string());
         put("record", m.record.to_string());
         put("trips", m.trips.to_string());
@@ -149,6 +156,7 @@ impl Pet {
     pub fn load(&mut self, text: &str) {
         self.memory.souvenirs.clear();
         (self.memory.deeds, self.memory.mark, self.memory.tale, self.memory.sulks) = Default::default();
+        self.memory.leave = [0.0; 2];
         self.memory.trip = None;
         self.memory.gift = None;
         self.mood.small.clear();
@@ -240,6 +248,8 @@ impl Pet {
                 "balk.told" => m.sulks.told = n,
                 "balk.cut" => m.sulks.cut = n > 0.0,
                 "balk.meek" => m.sulks.meek = n,
+                "leave.bath" => m.leave[0] = n,
+                "leave.gym" => m.leave[1] = n,
                 _ => {
                     // (Of something they could do together in another version nothing is kept.)
                     let Some((what, Some(i))) = k.split_once('.').map(|(what, name)| (what, together::find(name))) else { continue };

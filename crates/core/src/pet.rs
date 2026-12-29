@@ -484,6 +484,7 @@ impl Pet {
         m.deeds.iter_mut().for_each(|p| p.last = p.last.min(now).max(0.0));
         m.mark = m.mark.filter(|q| q.1 > now && q.1 <= now + 86_400.0);
         m.sulks.settle(now);
+        m.leave = m.leave.map(|t| t.min(now).max(0.0));
         // Over while the program was not running, or longer than a day can be.
         if m.quiet <= now || m.quiet > now + 86_400.0 {
             m.quiet = 0.0;
@@ -1185,10 +1186,11 @@ impl Pet {
         acts().for_each(|a| a.ground(&mut self.air, &self.body, &cam));
         acts().for_each(|a| a.air(&mut self.air, &cam));
         self.sky.air(&mut self.air, &self.body, &cam);
-        self.fx.beside(&mut self.air, &self.body, &self.rig, &self.pose, &self.soft, &cam);
-        // A bubble that can be answered has to be where clicks land.
         let a = self.area();
-        self.bubble.within(a.x - x, a.y - y, a.x + a.w - x);
+        let edge = [a.x - x, a.y - y, a.x + a.w - x];
+        self.fx.beside(&mut self.air, &self.body, &self.rig, &self.pose, &self.soft, &cam, edge);
+        // A bubble that can be answered has to be where clicks land.
+        self.bubble.within(edge[0], edge[1], edge[2]);
         self.bubble.floor = a.y + a.h - y;
         let sheet = if self.bubble.reply().is_some() { &mut self.body } else { &mut self.air };
         let from = Cam::new(cam.x + self.act.voice() * unit, cam.y, unit, self.act.tilt());

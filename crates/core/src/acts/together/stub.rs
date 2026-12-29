@@ -36,6 +36,7 @@ impl Act for Stub {
     fn step(&mut self, c: &mut Ctx) -> Flow {
         let stop = self.both.step(c, Vec2::new(1.2, 1.9), 2.5);
         self.t += self.both.dt(c);
+        self.both.stays(c, [1.5; 2]);
         c.pose.hips.y += 0.2 * (self.t * 3.0).sin().abs();
         if c.at(12.0) {
             self.both.earn(c, 12.0);

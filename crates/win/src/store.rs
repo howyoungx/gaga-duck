@@ -140,13 +140,15 @@ pub struct Store {
     /// With the number of the last text that was written.
     folder: Arc<Mutex<(Folder, u64)>>,
     count: u64,
+    /// The newest text that nobody has begun with, and its number; and whether there is somebody at work.
+    waits: Arc<Mutex<(Option<(u64, String)>, bool)>>,
     /// See `trouble`. Apart from the folder, which is taken as long as the disk is at work.
     failed: Arc<Mutex<Option<(Trouble, u32)>>>,
 }
 
 impl Store {
     pub fn new(folder: PathBuf) -> Self {
-        Store { folder: Arc::new(Mutex::new((Folder(folder), 0))), count: 0, failed: Arc::default() }
+        Store { folder: Arc::new(Mutex::new((Folder(folder), 0))), count: 0, waits: Arc::default(), failed: Arc::default() }
     }
     pub fn read(&self) -> Kept {
         self.folder.lock().unwrap().0.newest()
@@ -155,26 +157,36 @@ impl Store {
     pub fn trouble(&self) -> Option<(Trouble, u32)> {
         *self.failed.lock().unwrap()
     }
-    fn job(&mut self, text: String) -> impl FnOnce() {
-        self.count += 1;
-        let (folder, failed, n) = (self.folder.clone(), self.failed.clone(), self.count);
-        move || {
-            let mut f = folder.lock().unwrap();
-            // Two writers may overtake each other: the older text is dropped then.
-            if n > f.1 {
-                f.1 = n;
-                let why = f.0.write(&text).err().map(|e| Trouble::of(&e));
-                let mut failed = failed.lock().unwrap();
-                *failed = why.map(|w| (w, failed.map_or(1, |(_, times)| times + 1)));
-            }
+    fn put(&self, n: u64, text: &str) {
+        let mut f = self.folder.lock().unwrap();
+        // Two writers may overtake each other: the older text is dropped then.
+        if n > f.1 {
+            f.1 = n;
+            let why = f.0.write(text).err().map(|e| Trouble::of(&e));
+            let mut failed = self.failed.lock().unwrap();
+            *failed = why.map(|w| (w, failed.map_or(1, |(_, times)| times + 1)));
         }
     }
     pub fn write(&mut self, text: String) {
-        let _ = std::thread::Builder::new().spawn(self.job(text));
+        self.count += 1;
+        let mut w = self.waits.lock().unwrap();
+        w.0 = Some((self.count, text));
+        // A disk may hang for minutes. One waits for it then, with the newest text, and not one more every minute.
+        if w.1 {
+            return;
+        }
+        let s = self.clone();
+        w.1 = std::thread::Builder::new().spawn(move || while let Some((n, text)) = s.next() { s.put(n, &text) }).is_ok();
+    }
+    fn next(&self) -> Option<(u64, String)> {
+        let mut w = self.waits.lock().unwrap();
+        w.1 = w.0.is_some();
+        w.0.take()
     }
     /// Comes back when it is on the disk.
     pub fn write_now(&mut self, text: String) {
-        self.job(text)()
+        self.count += 1;
+        self.put(self.count, &text);
     }
     /// Comes back when everything is on the disk, or after so long.
     pub fn settle(&self, limit: Duration) {
@@ -318,6 +330,34 @@ mod tests {
     }
 
     #[test]
+    fn a_disk_that_hangs_is_waited_for_by_one() {
+        let d = Temp::new("hangs");
+        let mut s = Store::new(d.0 .0.clone());
+        // As long as this is held, no writer gets on.
+        let disk = s.folder.clone();
+        let stuck = disk.lock().unwrap();
+        for i in 0..9 {
+            s.write(format!("gaga 1\nmood {i}\n"));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        // (The one here, the one in its hands, and that of the writer.)
+        assert!(Arc::strong_count(&s.folder) <= 3, "{} hold on to it", Arc::strong_count(&s.folder));
+        s.settle(Duration::from_millis(50));
+        drop(stuck);
+        s.settle(Duration::from_secs(5));
+        assert_eq!(mood(&d.0).as_deref(), Some("8"));
+        // And it goes on: the next one finds somebody, too.
+        s.write("gaga 1\nmood 20\n".into());
+        s.settle(Duration::from_secs(5));
+        assert_eq!(mood(&d.0).as_deref(), Some("20"));
+        // Whoever has to be sure does not wait for what is older.
+        s.write("gaga 1\nmood 21\n".into());
+        s.write_now("gaga 1\nmood 22\n".into());
+        s.settle(Duration::from_secs(5));
+        assert_eq!(mood(&d.0).as_deref(), Some("22"));
+    }
+
+    #[test]
     fn it_says_so_in_few_words() {
         for t in [Trouble::Full, Trouble::Shut, Trouble::Broken] {
             // Windows cuts what an icon says after 127 letters, and nobody reads that much either.
@@ -379,9 +419,10 @@ mod tests {
     fn the_last_word_wins() {
         let d = Temp::new("order");
         let mut s = Store::new(d.0 .0.clone());
-        let old = s.job("gaga 1\nmood 1\n".into());
+        // (The first is still on its way when the second is written.)
+        s.count += 1;
         s.write_now("gaga 1\nmood 2\n".into());
-        old();
+        s.put(1, "gaga 1\nmood 1\n");
         assert_eq!(mood(&d.0).as_deref(), Some("2"));
         s.write("gaga 1\nmood 3\n".into());
         s.write_now("gaga 1\nmood 4\n".into());

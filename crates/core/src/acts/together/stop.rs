@@ -24,24 +24,29 @@ pub struct Stop {
     shown: f32,
     /// A press counts so far away (duck units).
     near: f32,
+    /// There is room for it: nothing else is in that place just now.
+    open: bool,
 }
 
 impl Stop {
+    /// It stands there, and shows when the pointer is not further away than `near` (duck units): `INFINITY` is for everybody, also where
+    /// there is no pointer at all, and 0 for nobody.
     pub fn step(&mut self, c: &Ctx, at: Vec2, near: f32) {
         self.t += c.dt;
         self.at = Some(at);
         self.near = NEAR.max(PIXELS * c.area.scale / c.unit);
+        self.open = near > 0.0;
         let hand = c.hand.pointer.map(|p| (p - c.spot) / c.unit).map(|p| Vec2::new(p.x, -p.y));
-        let seen = c.means == Means::Touch || hand.is_some_and(|p| p.distance(at) < near);
+        let seen = self.open && (near.is_infinite() || c.means == Means::Touch || hand.is_some_and(|p| p.distance(at) < near));
         glide(&mut self.shown, if seen && self.t > WAITS { 1.0 } else { 0.0 }, 0.06, c.dt);
     }
     /// Where it is, if it can be pressed.
     pub fn place(&self) -> Option<Vec2> {
         self.at.filter(|_| self.t > WAITS)
     }
-    /// (Also where nobody has seen it yet: Esc on the page presses it, and there is no hand near it.)
+    /// That press is for it. (It need not have come up by then: the Esc key presses it from wherever the pointer is.)
     pub fn hit(&self, at: Vec2) -> bool {
-        self.place().is_some_and(|q| q.distance(at) < self.near)
+        self.open && self.place().is_some_and(|q| q.distance(at) < self.near)
     }
     pub fn draw(&self, c: &mut Canvas, cam: &Cam) {
         let Some(at) = self.at.filter(|_| self.shown > 0.02) else { return };

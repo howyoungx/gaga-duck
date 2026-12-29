@@ -44,7 +44,12 @@ pub struct Near<'a> {
     pub dt: f32,
     /// 1, and over the last five minutes slowly down to 0.
     pub left: f32,
+    /// Which day of it this is (`Past::step`): what is left may be another thing after a while.
+    pub step: u32,
     pub pose: &'a Pose,
+    /// Their pointer, without a press, on the stage; and how much room there is on the right and on the left of it (duck units).
+    pub pointer: Option<Vec2>,
+    pub free: [f32; 2],
     /// Fingers hold it, here: `hold.rubbed` is for how long they have rubbed that spot by now.
     pub hold: Option<Hold>,
     /// They have just closed on it, and just let go of it. (For a quick click both come at once.)
@@ -137,6 +142,9 @@ pub fn tend(p: &mut Pet, dt: f32) {
         p.worn = wants.and_then(|k| Some(Worn::new(k, (DEEDS.get(k)?.mark?.1)(), p)));
     }
     let (meal, sass, talks) = (ate(p), sasses(p), p.bubble.words().is_some());
+    let (area, unit) = (p.area(), p.unit());
+    let pointer = p.hand.pointer.map(|q| Vec2::new(q.x - p.spot.x, p.spot.y - q.y) / unit);
+    let free = [area.x + area.w - p.spot.x, p.spot.x - area.x].map(|far| far / unit);
     let Some(w) = &mut p.worn else { return };
     let stays = wants == Some(w.deed);
     w.on += if stays { dt / ON } else { -dt / OFF };
@@ -156,8 +164,9 @@ pub fn tend(p: &mut Pet, dt: f32) {
     w.silent = if talks { 0.0 } else { w.silent + dt };
     let (fed, sassed) = (std::mem::replace(&mut w.ate, meal) < meal, !std::mem::replace(&mut w.sasses, sass) && sass);
     let (left, silent, pose) = (w.left, w.silent, &p.pose);
+    let step = p.memory.deeds.get(w.deed).map_or(0, |d| d.step);
     let mut near = Near {
-        dt, left, pose, hold, taken, let_go, pressed, silent, fed, sassed, mutters: None,
+        dt, left, step, pose, pointer, free, hold, taken, let_go, pressed, silent, fed, sassed, mutters: None,
         soft: &mut p.soft, fx: &mut p.fx, cues: &mut p.cues, rng: &mut p.rng, bags: &mut p.bags,
     };
     let (on, mutters) = (w.what.step(&mut near), near.mutters);

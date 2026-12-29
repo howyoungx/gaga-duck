@@ -386,7 +386,7 @@ fn no_part_of_the_menu_is_empty() {
 /// One line for every single thing it remembers, none of them as it is by itself.
 const KEPT: &str = "size 2\nsound 0\nvolume 0.4\nbed 60\nwake 600\nroam 0\ntalk 0\nautostart 1\nclingy 2\nsass 2\nmood 41.5\nkind 1\ncold 3\n\
 seen 1.5\nsince 0.75\nblue 77\nsnub 1\nmend 5\nmeal 1800200000\nmeal 1800220000\ngame 1800230000\nborn 1799000000\nmeals 12\ntouched 345\nrope 37\ncatch 42\njumps 678\ndid.gym 3\nfar.gym 120\nlast.gym 1800200000\nstep.gym 3\non.gym 20499\nmark.gym 1800240000\n\
-tale.gym 20499\nrare 4\nbalk.asked 9\nbalk.last 1800220000\nbalk.day 20500\nbalk.times 3\nbalk.waits 5\nbalk.balked 1\nbalk.told 1800221000\nbalk.cut 1\nbalk.meek 1800300000\nlag 33.5\n\
+tale.gym 20499\nrare 4\nbalk.asked 9\nbalk.last 1800220000\nbalk.day 20500\nbalk.times 3\nbalk.waits 5\nbalk.balked 1\nbalk.told 1800221000\nbalk.cut 1\nbalk.meek 1800300000\nleave.bath 1800150000\nleave.gym 1800160000\nlag 33.5\n\
 record 20500\ntrips 4\nhome 1800100000\ntrip 1800233000\ntrip.until 1800236600\ntrip.total 3600\ntrip.calls 2\ntrip.missed 1\n\
 trip.called 1800233500\ntrip.letters 2\ntrip.letter 3\ntrip.answer 1800234100\ntrip.snack 1\ntrip.lamp 1\ntrip.marks 9\ngreeted 20501\nhellos 7\ntorn 20454\nmoody 1800240000\nwilted 1\nsouvenir 3\nsouvenir 1\ngift 6\nknows 5\nquiet 1800237600\nedge -1\n\
 today 20500\npinches 17\nfound 20499\n";

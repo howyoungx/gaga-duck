@@ -13,7 +13,7 @@ const KEPT: &str = "gaga 1\nsize 2\nsound 1\nvolume 0.4\nbed 1380\nwake 480\nroa
 last 1800233990\nday 20836\nkind 1\ncold 1\nseen 1.5\nsince 0.75\nblue 77\nsnub 1\nmend 5\nmoody 1800240000\nwilted 1\nmeal 1800220000\nmeal 1800230000\n\
 game 1800231000\nborn 1799000000\nmeals 12\ntouched 345\nrope 37\ncatch 42\njumps 678\n\
 did.gym 3\nfar.gym 120\nlast.gym 1800200000\nstep.gym 3\non.gym 20835\ndid.read 2\nfar.read 9\nlast.read 1800210000\nstep.read 2\non.read 20836\nmark.gym 1800236000\ntale.read 20836\nrare 4\n\
-balk.asked 9\nbalk.last 1800220000\nbalk.day 20836\nbalk.times 3\nbalk.waits 5\nbalk.balked 1\nbalk.told 1800221000\nbalk.cut 1\nbalk.meek 1800400000\nlag 33.5\nrecord 20836\ntrips 4\nhome 1800100000\n\
+balk.asked 9\nbalk.last 1800220000\nbalk.day 20836\nbalk.times 3\nbalk.waits 5\nbalk.balked 1\nbalk.told 1800221000\nbalk.cut 1\nbalk.meek 1800400000\nleave.bath 1800150000\nleave.gym 1800160000\nlag 33.5\nrecord 20836\ntrips 4\nhome 1800100000\n\
 trip 1800233000\ntrip.until 1800236000\ntrip.total 3600\ntrip.calls 2\ntrip.missed 1\ntrip.called 1800233500\ntrip.letters 2\ntrip.letter 3\n\
 trip.answer 1800234100\ntrip.snack 1\ntrip.lamp 1\ntrip.marks 9\ngreeted 20836\nhellos 7\ntorn 20819\nsouvenir 3\nsouvenir 1\ngift 6\nknows 5\nquiet 1800237600\nedge 1\ntoday 20836\npinches 17\nfound 20833\n";
 
@@ -117,9 +117,9 @@ fn nothing_to_remember_is_forgotten_in_the_file() {
     l.again(monday(), Some(KEPT));
     let Settings { size, sound, volume, bed, wake, roam, talk, autostart, clingy, sass } = l.p.settings.clone();
     assert_eq!((size, sound, volume, bed, wake, roam, talk, autostart, clingy, sass), (2, true, 0.4, 1380, 480, false, true, true, 2, 2));
-    let Memory { born, meals, touched, rope_best, catch_best, jumps, lag, record, trips, trip, home, souvenirs, gift, greeted, hellos, torn, knows, quiet, edge, today, pinches, found, deeds, mark, tale, rare, sulks } = l.p.memory.clone();
+    let Memory { born, meals, touched, rope_best, catch_best, jumps, lag, record, trips, trip, home, souvenirs, gift, greeted, hellos, torn, knows, quiet, edge, today, pinches, found, deeds, mark, tale, rare, sulks, leave } = l.p.memory.clone();
     let balked = Sulks { asked: 9, last: 1_800_220_000.0, day: 20836, times: 3, waits: 5, balked: true, row: 0, told: 1_800_221_000.0, cut: true, meek: 1_800_400_000.0 };
-    assert_eq!((rare, sulks), (4, balked));
+    assert_eq!((rare, sulks, leave), (4, balked, [1_800_150_000.0, 1_800_160_000.0]));
     if let (Some(gym), Some(read)) = (find("gym"), find("read")) {
         assert_eq!([deeds[gym], deeds[read]], [Past { times: 3, far: 120, last: 1_800_200_000.0, step: 3, day: 20835 }, Past { times: 2, far: 9, last: 1_800_210_000.0, step: 2, day: 20836 }]);
         assert_eq!((mark, tale), (Some((gym, 1_800_236_000.0)), Some((read, 20836))));

@@ -60,6 +60,9 @@ pub struct Memory {
     /// So many times more, and one of them ends in a way that people hardly ever see; 0: they have not begun.
     pub rare: u32,
     pub sulks: Sulks,
+    /// People have stamped a paper for it: when it got off washing, and when it got off lifting things (unix seconds; 0: never, or it
+    /// has shown them that paper since: acts/together/balk.rs).
+    pub leave: [f64; 2],
     /// How much later than meant a press arrives on this computer (ms), as the skipping game has found out; 0: unknown.
     pub lag: f32,
     /// The day (Now::date) of its last record: whenever it plays on that day it wears a red headband.

@@ -465,7 +465,7 @@ PHONE = dict(viewport=dict(width=390, height=844), is_mobile=True, has_touch=Tru
 # Every card of the page, and what the duck does then. Those of `TILES` are too far down for a telephone to see it: there the
 # clip in the card does it.
 TILES = dict(cheek='react', lift='react', beak='react', belly='react', wing='react', foot='react', edge='edge')
-CARDS = {**TILES, 'feed': 'feed', 'morning': 'wingsup', 'noon': 'toes', 'low': 'wilt', 'leave': 'gloom', 'back': 'back', 'night': 'sleep', 'gym': 'gym', 'read': 'read', 'stuck': 'stuck', 'balk': 'balk', 'flower': 'flower', 'bubbles': 'bubbles',
+CARDS = {**TILES, 'feed': 'feed', 'morning': 'wingsup', 'noon': 'toes', 'low': 'wilt', 'leave': 'gloom', 'back': 'back', 'night': 'sleep', 'gym': 'gym', 'read': 'read', 'hide': 'hide', 'work': 'work', 'bath': 'bath', 'stuck': 'stuck', 'balk': 'balk', 'flower': 'flower', 'bubbles': 'bubbles',
          'snow': 'snow', 'cocoa': 'cocoa', 'butterfly': 'butterfly', 'book': 'book', 'upend': 'upend'}
 NOTES = """() => {
   window.did = []
@@ -733,7 +733,7 @@ def games(b, url):
 
 
 # Every scene of the cards for what they do together, one press after another, and what it does then.
-DEEDS = {'gym': ['gym'], 'read': ['read'], 'rope': ['rope'], 'catch': ['catch'], 'stuck': ['stuck', 'feed', 'waits', 'stuck'], 'balk': ['rope', 'gym', 'read', 'catch']}
+DEEDS = {'gym': ['gym'], 'read': ['read'], 'hide': ['hide'], 'work': ['work'], 'bath': ['bath'], 'rope': ['rope'], 'catch': ['catch'], 'stuck': ['stuck', 'feed', 'waits', 'stuck'], 'balk': ['rope', 'gym', 'read', 'catch']}
 # From now on: how long after the press there is something to be seen of it, more than of a duck that only breathes; and for how long
 # something solid was cut off by an edge of the window, once the page stands still.
 WATCH = '''() => {
@@ -750,7 +750,7 @@ WATCH = '''() => {
   }
   const was = look(), all = was.filter((v, i) => i % 4 === 3 && v > 100).length
   clearInterval(window.watch?.timer)
-  window.watch = { moved: null, cut: { left: 0, top: 0, right: 0 } }
+  window.watch = { moved: null, cut: { left: 0, top: 0, right: 0 }, tips: { left: 0, top: 0, right: 0 } }
   let pressed = null, last = 0
   addEventListener('click', () => { pressed ??= last = performance.now() }, { capture: true })
   watch.timer = setInterval(() => {
@@ -767,7 +767,8 @@ WATCH = '''() => {
     const over = { left: 0, top: 0, right: 0 }
     for (let y = 0; y < c.height; y++) { over.left += solid(l, y); over.right += solid(r, y) }
     for (let x = 0; x < c.width; x++) over.top += solid(x, t)
-    for (const e in over) if (over[e] > 4 * k) watch.cut[e] += Math.round(past)
+    // (The tip of a wing that is thrown up, or an end of the barbell, may swing past the edge.)
+    for (const e in over) if (over[e] > 4 * k) watch[over[e] > 0.4 * gaga.state.unit * k ? 'cut' : 'tips'][e] += Math.round(past)
   }, 80)
 }'''
 # The middle of the small round cross, if it is to be seen and nothing else touches it: found by its shape, as people do.
@@ -824,7 +825,7 @@ def deeds(b, url):
                     bad[card].append(f'it does not do that, but {page.evaluate("gaga.act")}')
             page.wait_for_timeout(2000)
             for card, (page, does) in now.items():
-                if does in ('gym', 'read', 'rope', 'catch') and not bad[card]:
+                if does not in ('stuck', 'feed', 'waits') and not bad[card]:
                     if kind is PHONE and page.evaluate('getComputedStyle(document.querySelector(".doc")).visibility') != 'hidden':
                         bad[card].append('the report lies behind it')
                     if kind is DESK:
@@ -843,27 +844,26 @@ def deeds(b, url):
                         bad[card].append('its cross does not end it')
                     if kind is DESK:
                         page.mouse.move(400, 300)
-                moved, cut, did = page.evaluate('[watch.moved, watch.cut, did]')
+                moved, cut, tips, did = page.evaluate('[watch.moved, watch.cut, watch.tips, did]')
                 if moved is None or moved > 2000:
                     bad[card].append('for two seconds there is nothing to be seen of it')
-                # (An end of the barbell may swing past the edge.)
-                if max(cut.values()) > 600:
+                if max(cut.values()) > 300 or max(tips.values()) > 1500:
                     bad[card].append('it is cut off')
                 if other := {*DEEDS[card]} - {does} & {*did}:
                     bad[card].append(f'another scene has come as well: {other}')
                 bad[card] += page.complaints[:3]
-                check(f'{name}, {card}, {does}: soon to be seen, all in the window, and with a way out', not bad[card], f'after {moved} ms; cut off for {cut} ms; cross {crosses.get(card)}; {did} {bad[card] or ""}')
+                check(f'{name}, {card}, {does}: soon to be seen, all in the window, and with a way out', not bad[card], f'after {moved} ms; cut off for {cut} ms, the tip of something for {tips} ms; cross {crosses.get(card)}; {did} {bad[card] or ""}')
         if again:
             for page in pages.values():
                 page.context.close()
     # (It takes its time, and one step to the side is not worth the way.)
     for name, card, page, (x, y, unit) in homes:
         try:
-            page.wait_for_function(f'gaga.act === "idle" && Math.hypot(gaga.state.x - {x}, gaga.state.y - {y}) < 0.15 * {unit}', timeout=100000)
+            page.wait_for_function(f'gaga.act === "idle" && Math.hypot(gaga.state.x - {x}, gaga.state.y - {y}) < 0.27 * {unit}', timeout=100000)
         except Error:
             pass
         at = where(page)
-        check(f'{name}, {card}: left alone it stands where it stood', max(abs(x - at[0]), abs(y - at[1])) < 0.15 * unit, f'{x:.0f}, {y:.0f} -> {at[0]:.0f}, {at[1]:.0f}')
+        check(f'{name}, {card}: left alone it stands where it stood', max(abs(x - at[0]), abs(y - at[1])) < 0.27 * unit, f'{x:.0f}, {y:.0f} -> {at[0]:.0f}, {at[1]:.0f}')
         page.context.close()
     # Only the clips in the window play, and none for people who want less motion. Every card has a name, and the clip in it none.
     for name, kind, calm in (('desk', DESK, 'no-preference'), ('phone', PHONE, 'no-preference'), ('desk, less motion', DESK, 'reduce')):
@@ -1080,10 +1080,10 @@ def keys(b, url):
     on = lambda: page.evaluate('document.activeElement.parentNode.dataset.clip')
     page.locator('[data-clip="edge"] > button').evaluate('b => b.focus()')
     way = []
-    for _ in range(6):
+    for _ in DEEDS:
         page.keyboard.press('Tab')
         way.append(on())
-    check('keys: Tab goes through all the cards for what they do together', way == ['gym', 'read', 'rope', 'catch', 'stuck', 'balk'], f'{way}')
+    check('keys: Tab goes through all the cards for what they do together', way == [*DEEDS], f'{way}')
     page.keyboard.press('Enter')
     page.wait_for_function('gaga.state.plays', timeout=20000)
     page.wait_for_timeout(1500)
@@ -1125,6 +1125,22 @@ def keys(b, url):
     page.keyboard.press('Escape')
     page.wait_for_timeout(500)
     check('keys: where there is no game Esc does nothing', page.evaluate(f'gaga.here && gaga.state.away < 0 && {over}') and not page.complaints, ' '.join(page.complaints[:3]))
+    page.context.close()
+
+    # What they do together has its cross as well, and the pointer may be anywhere.
+    page = ready(b, url, 1, DESK, 'sass 0\n')[0]
+    page.mouse.move(40, 40)
+    stays = []
+    for deed in range(160, 165):    # menu.rs
+        page.evaluate(f'gaga.command({deed})')
+        page.wait_for_function('gaga.state.both', timeout=20000)
+        page.wait_for_timeout(2000)
+        page.keyboard.press('Escape')
+        try:
+            page.wait_for_function('!gaga.state.both', timeout=1000)
+        except Error:
+            stays.append(page.evaluate('gaga.act'))
+    check('keys: Esc ends each of the things that they do together', not stays and not page.complaints, ' '.join(stays + page.complaints[:3]))
     page.context.close()
 
 

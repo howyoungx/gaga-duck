@@ -3,6 +3,7 @@
 use super::board::{Board, Side, Stuff};
 use super::bundle::{self, Card, Shine};
 use super::chick::Chick;
+use super::crate_box::{CrateBox, Peep};
 use super::tub::{Tub, SKIRT, TUB};
 use super::{foam, food, rope, souvenir};
 use crate::acts::catch::treats::Treats;
@@ -168,6 +169,7 @@ fn things() -> Vec<(String, Box<dyn Fn(&mut Rig, &Cam)>)> {
     put("skirt", Box::new(|r, c| Tub::new(SKIRT).draw(r, &Affine3A::from_rotation_z(0.09), true, c)));
     put("board", Box::new(|r, c| Board::new(Vec2::new(1.16, 0.46), 0.0, Stuff::Paper).draw(r, &lies(), Side::Words("正在上班", 0.22), Side::Bare, c)));
     put("foam", Box::new(|r, c| foam::show("")(r, c, 2.0)));
+    put("crate", Box::new(|r, c| CrateBox::default().draw(r, &lies(), [0.14; 2], Peep::default(), c)));
     for (k, name) in food::NAMES.into_iter().enumerate() {
         put(name, Box::new(move |r, c| food::Food::new(k).draw(r, &Affine3A::IDENTITY, 0.0, c)));
     }

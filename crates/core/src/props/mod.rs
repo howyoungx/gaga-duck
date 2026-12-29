@@ -6,6 +6,8 @@ pub mod board;
 pub mod bundle;
 pub mod calendar;
 pub mod chick;
+pub mod crate_box;
+pub mod desk;
 pub mod egg;
 #[cfg(test)]
 mod family;
@@ -17,5 +19,6 @@ pub mod popup;
 pub mod rope;
 pub mod sign;
 pub mod souvenir;
+pub mod suds;
 pub mod toys;
 pub mod tub;

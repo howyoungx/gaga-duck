@@ -220,10 +220,21 @@ pub struct How {
     /// It slides off: 0 it is in its place, 1 nothing is left. In a tub (that is where `Rig::above` has cut the duck off) it lands on the
     /// brim, lies there, and melts: people see that if all of it takes a second or a little more.
     pub slid: f32,
+    /// So high there is water, and a brim around it (`f32::MIN`: there is none).
+    pub low: f32,
 }
 impl How {
-    pub const ALL: How = How { grown: 1.0, askew: 0.0, slid: 0.0 };
+    pub const ALL: How = How { grown: 1.0, askew: 0.0, slid: 0.0, low: f32::MIN };
+    /// Foam does not sink. A ball that comes down to the water stays on that and drifts out to the brim, and gets smaller there.
+    pub fn floats(&self, b: Ball) -> Ball {
+        let deep = (self.low + 0.4 * b.r - b.at.y).max(0.0);
+        let far = b.at.x.hypot(b.at.z).max(0.01);
+        let out = if deep > 0.0 { (far * (1.0 + 0.8 * deep)).min(DRIFTS.max(far - deep)) / far } else { 1.0 };
+        Ball { at: vec3(b.at.x * out, b.at.y + deep, b.at.z * out), grown: b.grown * (1.0 - 0.45 * smooth(0.0, 0.6, deep)), ..b }
+    }
 }
+/// Foam that drifts on the water gets so far out from the middle.
+const DRIFTS: f32 = 0.90;
 
 /// Around its chin, and a tip that hangs down to its belly.
 pub fn beard(rig: &mut Rig, how: &How, cam: &Cam) {
@@ -376,7 +387,8 @@ fn figure(who: usize, rig: &mut Rig, how: &How, cam: &Cam) {
             return Ball { at, r: seat.r, grown: if grown < 0.12 { 0.0 } else { grown } };
         }
         let on = a * ((1.0 - t) * (1.0 - 2.0 * t)) + b * (4.0 * t * (1.0 - t)) + c * (t * (2.0 * t - 1.0));
-        Ball { at: core.lerp(on, lerp(0.3, 1.0, grown)) + blown, r: seat.r, grown: grown * smooth(1.0, 0.55, t) }
+        let at = core.lerp(on, lerp(0.3, 1.0, grown)) + blown;
+        how.floats(Ball { at, r: seat.r, grown: grown * smooth(1.0, 0.55, t) })
     }).collect();
     // (As if the skin there were at rest, and only turned: that is near enough for a piece of a line.)
     let under = |i: usize, p: Vec3| who == 1 && how.slid == 0.0 && look::skin(all[i].0.way[1] + turned[i] * (p - balls[i].at)) < 0.0;

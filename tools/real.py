@@ -1118,7 +1118,7 @@ class Pad:
 # away some are others (see `Duck.how`).
 # What they can do together: those with a line of their own, and whether there are others behind "一起做". (As the core has it:
 # acts/together/mod.rs, `READY`.)
-DEEDS, MORE = ["健身", "读书"], False
+DEEDS, MORE = ["健身", "读书"], True
 
 
 class Deed(namedtuple("Deed", "name words cross")):
@@ -1126,8 +1126,8 @@ class Deed(namedtuple("Deed", "name words cross")):
     its size, from the middle between its feet: right, up)."""
 
 
-TOGETHER = [Deed("gym", "健身", (1.35, 2.05)), Deed("read", "读书", (1.30, 1.95)), Deed("belly", "画肚皮", (1.2, 1.9)), Deed("hide", "捉迷藏", (1.2, 1.9)),
-            Deed("work", "上班", (1.2, 1.9)), Deed("bath", "洗澡", (1.2, 1.9))][: len(DEEDS) + 4 * MORE]
+TOGETHER = [Deed("gym", "健身", (1.35, 2.05)), Deed("read", "读书", (1.30, 1.95)), Deed("hide", "捉迷藏", (1.30, 1.95)),
+            Deed("work", "上班", (1.30, 1.95)), Deed("bath", "洗澡", (1.35, 2.05))][: len(DEEDS) + 3 * MORE]
 ROWS = {
     "": (["心情", "感觉", "", "喂它", "一起玩", *DEEDS, *["一起做"] * MORE, "举个牌", "哄它睡"], ["退出", "隐藏", "", "怎么玩", "设置"]),
     "睡着": (["心情", "感觉", "", "叫醒它", "喂它"], ["退出", "隐藏", "", "怎么玩", "设置"]),
@@ -3235,10 +3235,16 @@ def deed(d):
         book.check(begins is not None and begins < 5, f"选了「{d.words}」{begins:.1f} 秒后看得见它动起来（先顶嘴的话最多三秒）" if begins else f"选了「{d.words}」，十秒里什么也没有发生")
         most = max(fills(s[2]) for s in film.shots)
         book.check(most < 0.45 * film.box.w * film.box.h and most < 4 * usual, f"四周没有垫着东西：最满的一张里不是桌面的像素有 {most / usual:.1f} 只鸭子那么多（要 4 只以内）")
-        # The cross shows itself when the pointer comes near.
-        move(*f.spot(d.cross[0] - 0.4, d.cross[1] - 0.3))
-        time.sleep(0.5)
-        click(*f.spot(*d.cross))
+        # The cross shows itself when the pointer comes near. It stands where there is more room: often that is the left side.
+        def cross(side):
+            move(*f.spot(side * (d.cross[0] - 0.4), d.cross[1] - 0.3))
+            time.sleep(0.5)
+            (x, y), r = f.spot(side * d.cross[0], d.cross[1]), round(0.1 * f.u)
+            wood = mask(shoot(Rect(x - r, y - r, x + r, y + r)).px(), (249, 235, 210), (255, 247, 222))
+            return wood.count(1) > 0.25 * len(wood)
+
+        side = next((s for s in (1, -1) if cross(s)), 1)
+        click(*f.spot(side * d.cross[0], d.cross[1]))
         aside()
         ends = until(lambda: (g := duck.see()) and near(f, g, 0.3) and fills(shoot(box).px()) < 1.12 * usual and now(), 6, 0.05)
         book.check(bool(ends), f"点叉，{'它收了东西，站回原处' if ends else '六秒以后还没有收完'}")
@@ -3321,7 +3327,8 @@ def sign():
     gone = until(lambda: rest.append(wood()) or rest[-1] - bare < 0.1 * f.u**2, 10, 0.3)
     book.check(bool(gone), f"叫它收了牌子，{'' if gone else '10 秒后'}木头颜色的点{'只剩' if gone else '还有'} {rest[-1]} 个")
     shoot(box).save("sign-away", "叫它收了牌子以后")
-    meter.say("举牌的时候")
+    # (With the picture for the clipboard in it: that alone is 2 MB, for a moment.)
+    meter.say("举牌的时候", 28)
 
 
 @step("bed", "哄它睡：看完整场上床；叫醒；再哄一次，点一下让它快点", 90, when="play")
@@ -3361,7 +3368,8 @@ def bed():
 
     film, long = to_bed(10, 30)
     film.strip("to-bed", "哄它睡：从选了那一行到睡着", 30, 5, 0.2)
-    book.check(10 <= long <= 22, f"不去管它，{long:.0f} 秒后躺好不动了（整场戏 17 秒上下，要在 10 到 22 秒之间）")
+    # (The last six seconds without a stir are not in it, and near the end it hardly moves: so from eight.)
+    book.check(8 <= long <= 22, f"不去管它，{long:.0f} 秒后躺好不动了（整场戏 17 秒上下，要在 8 到 22 秒之间）")
     wake("叫醒它").strip("wake", "叫醒它：从选了那一行到站回原处", 25, 5, 0.2)
     # On its way to where the bed will be: wherever it is then, it is in the middle of its window.
     film, short = to_bed(3, 26, [*((t, lambda: click(duck.at().x, duck.at().y)) for t in (1.6, 2.2)), (2.5, aside)])
@@ -3601,7 +3609,7 @@ def taps():
         def heard(since):
             return sum(t >= since and who == name and what == "左键按下" for t, who, what, *_ in hall.heard)
 
-        for part, gap in (("wing", 0.25), ("wing", 0.4), ("foot", 0.25), ("foot", 0.4)):
+        def twelve(part, gap):
             f = duck.look(8)
             move(*(f.feet[1] if part == "foot" else f.spot(*GRIPS[part][1])))
             time.sleep(0.5)
@@ -3612,9 +3620,18 @@ def taps():
                 time.sleep(0.05)
                 up()
                 time.sleep(gap - 0.05)
-            rows.append((part, gap, felt, heard(since)))
             aside()
+            return felt, heard(since)
+
+        for part, gap in (("wing", 0.25), ("wing", 0.4), ("foot", 0.25), ("foot", 0.4)):
+            felt, through = twelve(part, gap)
             time.sleep(1.5)
+            if not felt:
+                # Not one: the pointer was beside it. After so many pokes it stands there puffed up, and has its foot elsewhere.
+                time.sleep(4)
+                felt, through = twelve(part, gap)
+                time.sleep(1.5)
+            rows.append((part, gap, felt, through))
         large(shoot(around(f, 2.4, 2.4, 2.7, 0.4)), "taps", "它底下垫着一扇浅蓝的窗，刚连点完")
         # Does it hear at all? (Only now: in Wine a click brings that window up over the duck.)
         since = now()

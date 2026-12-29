@@ -7,7 +7,7 @@
 //!
 //! Never for anything that people really need: to hide it, to quit, to call it, to send it to bed or wake it, for quiet company, for
 //! settings, for a cross, for its sign. Those do not come by here.
-use super::DEEDS;
+use super::{work, DEEDS};
 use crate::acts::idle::Idle;
 use crate::acts::keys::{osc, wings};
 use crate::acts::{gloom, Act, Ctx, Flow, Reach, Room, Touch};
@@ -17,7 +17,7 @@ use crate::lines::{self, Lately, Say};
 use crate::memory::Sulks;
 use crate::mien;
 use crate::mood::today;
-use crate::pet::{Means, Pet};
+use crate::pet::{Ask, Means, Pet};
 use crate::pose::Pose;
 use crate::rig::{Cam, Region, Rig};
 use crate::soft::Node;
@@ -66,6 +66,10 @@ const RISES: f32 = 0.30;
 const COUNTS: f32 = 0.14;
 const COUNTED: f32 = 0.66;
 const FORGOTTEN: f32 = 120.0;
+/// For so many days a paper is good for that people have stamped for it (work/mod.rs): it need not wash, it need not lift anything.
+const LEAVE: f64 = 3.0;
+/// What the studio calls it when it shows them that.
+const PAPER: &str = "paper";
 
 /// A way to let them wait, whatever it is that they want. (One that needs the things of a deed belongs to that: `Deed::balks`.)
 struct Way {
@@ -136,6 +140,8 @@ enum Back {
     Words,
     /// It lets them wait first, in this way (see `ways`).
     Wait(usize),
+    /// It has a paper that says that it need not, with a stamp on it: it shows them that. (Which of `Memory::leave`.)
+    Paper(usize),
 }
 
 /// It is less than so many seconds ago. (A clock that was wrong when that was written down does not count.)
@@ -143,9 +149,16 @@ fn since(now: f64, then: f64, secs: f64) -> bool {
     (0.0..secs).contains(&(now - then))
 }
 
+/// It has the day off, and need not do this: which paper says so (`Memory::leave`).
+fn leave(p: &Pet, what: &str) -> Option<usize> {
+    let k = work::LEAVES.iter().position(|w| *w == what)?;
+    since(p.now.unix, p.memory.leave[k], LEAVE * DAY).then_some(k)
+}
+
 /// Does it talk back this time, when they want this act? Once in three times, never twice in a row; half of that is only words.
 fn due(p: &mut Pet, what: &str) -> Back {
     let (now, level, k) = (p.now.unix, p.mood.level, usize::from(p.settings.sass > 1));
+    let paper = leave(p, what);
     let s = &mut p.memory.sulks;
     s.asked = s.asked.saturating_add(1);
     let third = s.asked == PLAIN + 1;
@@ -167,7 +180,7 @@ fn due(p: &mut Pet, what: &str) -> Back {
         return Back::Yes;
     }
     (s.balked, s.row) = (true, 0);
-    let waits = third || p.bags.draw("balk, wait", 4, &mut p.rng) < OF_FOUR[k];
+    let waits = third || paper.is_some() || p.bags.draw("balk, wait", 4, &mut p.rng) < OF_FOUR[k];
     let day = today(p.now);
     if s.day != day {
         (s.day, s.times) = (day, 0);
@@ -178,6 +191,9 @@ fn due(p: &mut Pet, what: &str) -> Back {
         return Back::Words;
     }
     (s.last, s.times, s.waits) = (now, s.times + 1, s.waits.saturating_add(1));
+    if let Some(k) = paper {
+        return Back::Paper(k);
+    }
     // The first of the ways that only this thing has comes first of all, and then they take turns: among all of them two that it has
     // for everything. (Those come out of one bag for all things: people have seen them elsewhere.)
     let own = own(what);
@@ -214,6 +230,13 @@ pub fn asked(p: &mut Pet, act: Box<dyn Act>) -> Box<dyn Act> {
         Back::Wait(way) => {
             p.pout = Some(Pout::new(None, act.name()));
             Box::new(Balk { quick: quick(p.memory.sulks.waits), ..Balk::new(way, act) })
+        }
+        Back::Paper(k) => {
+            // (It is good for once.)
+            p.memory.leave[k] = 0.0;
+            p.ask(Ask::Save);
+            p.pout = Some(Pout::new(None, act.name()));
+            Box::new(Balk { quick: quick(p.memory.sulks.waits), ..Balk::showing(k, act) })
         }
     }
 }
@@ -326,8 +349,15 @@ impl Balk {
         let own = way.checked_sub(WAYS.len()).and_then(|k| own(then.name()).get(k)).map(|b| b.1());
         Balk { way: way.min(WAYS.len() - 1), own, t: 0.0, dt: 0.0, side: 0.0, quick: 1.0, feet: false, open: 0.0, shut: 0.0, full: 0.0, then: Some(then) }
     }
+    /// It shows them this paper of its.
+    fn showing(k: usize, then: Box<dyn Act>) -> Self {
+        Balk { own: Some(work::excuse(k)), ..Balk::new(0, then) }
+    }
     /// For the studio and for tests: this way (`ways`), and then that.
     pub fn named(way: &str, then: Box<dyn Act>) -> Option<Self> {
+        if way == PAPER {
+            return Some(Balk::showing(work::LEAVES.iter().position(|w| *w == then.name())?, then));
+        }
         let k = ways(then.name()).position(|w| w == way)?;
         Some(Balk::new(k, then))
     }

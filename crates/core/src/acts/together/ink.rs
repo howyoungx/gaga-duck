@@ -178,7 +178,7 @@ const WORD: [&[[f32; 2]]; 10] = [
 ];
 
 /// All lines of its print: from its middle, right and up (duck units).
-fn print() -> Vec<Vec<Vec2>> {
+pub fn print() -> Vec<Vec<Vec2>> {
     let half = 0.5 * (PRINT - STAMP.wide);
     // A frame with round corners, once around and a little further.
     let frame = (0..=20).map(|i| {
@@ -239,6 +239,10 @@ impl Ink {
     /// The print of a stamp: a frame with a word in it. `askew`: turned to the left by so many radians, as a hand does it (0.14 at most).
     pub fn stamp(rig: &Rig, spot: &Spot, askew: f32) -> Self {
         Ink { lines: print().iter().map(|l| laid(rig, spot, &l.iter().map(|p| Vec2::from_angle(askew).rotate(*p)).collect::<Vec<_>>())).collect(), ..Ink::default() }
+    }
+    /// Only where such a print is to go: its frame, in dashes.
+    pub fn frame(rig: &Rig, spot: &Spot) -> Self {
+        Ink { lines: laid(rig, spot, &print()[0]).chunks(3).step_by(2).map(<[Dot]>::to_vec).collect(), ..Ink::default() }
     }
     /// Two eyes and a mouth on its belly. The mouth is the last of its lines (2).
     pub fn smile(rig: &Rig) -> Self {

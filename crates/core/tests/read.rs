@@ -727,7 +727,8 @@ fn no_sound_is_heard_over_and_over() {
         let mut poked = 0.0;
         while r.reads() && r.l.now.unix < at(0, 15, 2).unix {
             r.step();
-            for c in r.heard.drain(..) {
+            // (Fingers that hold its skin while it moves draw that out: it creaks, notch after notch.)
+            for c in r.heard.drain(..).filter(|c| c.sound != Sound::Stretch) {
                 // (Its skin answers fingers as often as those press.)
                 let again = last.iter().filter(|(t, o)| r.l.now.unix - t < 0.25 && o.sound == c.sound && o.pitch == c.pitch && o.gain == c.gain).count();
                 assert!(again < 2, "poked every {every} s, after {:.2} s: {:?} is heard for the third time in a quarter of a second", r.l.now.unix - at(0, 15, 0).unix, c.sound);

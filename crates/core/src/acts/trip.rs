@@ -1025,9 +1025,6 @@ impl Act for Give {
     fn name(&self) -> &'static str {
         "give"
     }
-    fn bare(&self) -> bool {
-        true
-    }
     fn busy(&self) -> bool {
         true
     }

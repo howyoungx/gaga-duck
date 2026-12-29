@@ -4,7 +4,9 @@ mod common;
 #[path = "common/honest.rs"]
 mod honest;
 use common::{at, Life, HOUR};
+use gaga_core::acts::by_name;
 use gaga_core::acts::together::{ways, BALK, DEEDS};
+use gaga_core::canvas::Canvas;
 use gaga_core::glam::Vec2;
 use gaga_core::lines::{lines, Say};
 use gaga_core::memory::{Memory, Past, Sulks};
@@ -61,7 +63,7 @@ fn waits(l: &mut Life, what: u32) {
         if l.p.doing() == BALK {
             return;
         }
-        l.p.play(gaga_core::acts::by_name("idle", "").unwrap(), 0.0);
+        l.p.play(by_name("idle", "").unwrap(), 0.0);
         l.go(0.5);
     }
     panic!("it never lets them wait for {what}");
@@ -124,7 +126,7 @@ fn it_ends_in_every_way() {
         for end in d.ends.iter().chain(d.rare) {
             let mut l = afternoon();
             let level = l.level();
-            l.p.play(gaga_core::acts::by_name("do", &format!("{},{end}", d.name)).unwrap(), 0.3);
+            l.p.play(by_name("do", &format!("{},{end}", d.name)).unwrap(), 0.3);
             l.forget();
             until(&mut l, LONGEST, |l| l.p.together().is_none());
             assert!(l.level() > level + 3.0, "{} {end}: {} was {level}", d.name, l.level());
@@ -141,7 +143,7 @@ fn it_gets_better_from_day_to_day_and_remembers() {
         let next = d.says.iter().find(|s| s.0 == format!("{}.next", d.name)).unwrap_or_else(|| panic!("{} has nothing to tell the next day", d.name)).1;
         let mut l = afternoon();
         let once = |l: &mut Life| {
-            l.p.play(gaga_core::acts::by_name("do", d.name).unwrap(), 0.3);
+            l.p.play(by_name("do", d.name).unwrap(), 0.3);
             until(l, LONGEST, |l| l.p.together().is_none());
         };
         once(&mut l);
@@ -175,7 +177,7 @@ fn it_gets_tired_of_it() {
     for d in DEEDS {
         let mut l = afternoon();
         let took: Vec<f64> = (0..3).map(|_| {
-            l.p.play(gaga_core::acts::by_name("do", d.name).unwrap(), 0.3);
+            l.p.play(by_name("do", d.name).unwrap(), 0.3);
             l.step(1.0 / 60.0);
             until(&mut l, LONGEST, |l| l.p.together().is_none())
         }).collect();
@@ -215,6 +217,8 @@ fn it_works_beside_whoever_works() {
     // They stop: it looks up, and then it puts its things away.
     for d in DEEDS {
         let Some(along) = d.along else { continue };
+        // (There they are again, after those who have just gone.)
+        (l.p.world.typing, l.p.world.quiet) = (true, 0.5);
         l.p.play(along(), 0.3);
         l.go(5.0);
         let name = l.p.doing();
@@ -290,7 +294,7 @@ fn it_goes_on_when_it_is_pinched_and_not_when_it_is_lifted() {
             assert!(l.p.together().is_none() && l.p.doing() == "carry", "{} after {after} s: it does {}", d.name, l.p.doing());
             l.go(0.5);
             let mut bare = afternoon();
-            bare.p.play(gaga_core::acts::by_name("idle", "").unwrap(), 0.0);
+            bare.p.play(by_name("idle", "").unwrap(), 0.0);
             bare.p.frame();
             bare.p.pointer(Pointer::Down(at));
             for i in 1..=30 {
@@ -325,7 +329,7 @@ fn something_of_it_is_left_for_a_while() {
             l.p.command(else_);
             bare(&mut l);
             l.p.command(id::ENOUGH);
-            l.p.play(gaga_core::acts::by_name("idle", "").unwrap(), 0.0);
+            l.p.play(by_name("idle", "").unwrap(), 0.0);
             until(&mut l, 1.0, |l| l.p.wears() == Some(k));
         }
         l.restart(60.0);
@@ -375,7 +379,7 @@ fn it_talks_back_once_in_three_times() {
         l.step(1.0 / 60.0);
         l.p.command(id::SHOW);
         l.go(1.0);
-        l.p.play(gaga_core::acts::by_name("idle", "").unwrap(), 0.0);
+        l.p.play(by_name("idle", "").unwrap(), 0.0);
         l.go(0.5);
     }
     assert!((n / 4..=5 * n / 12).contains(&(words + waited)), "{words} and {waited} of {n}");
@@ -389,7 +393,7 @@ fn it_talks_back_once_in_three_times() {
         l.p.command(what);
         until(&mut l, 0.5, |l| does(l, what));
         assert!(!l.did(BALK) && !mouths(&l), "{:?}", l.said);
-        l.p.play(gaga_core::acts::by_name("idle", "").unwrap(), 0.0);
+        l.p.play(by_name("idle", "").unwrap(), 0.0);
         l.go(0.5);
     }
 }
@@ -421,7 +425,7 @@ fn whoever_does_not_wait_does_not_have_to() {
             let took = until(&mut l, 1.0, |l| does(l, then));
             assert!(took <= 0.2, "{what} after {after} s, {how}: {took} s");
             for i in 0..12 {
-                l.p.play(gaga_core::acts::by_name("idle", "").unwrap(), 0.0);
+                l.p.play(by_name("idle", "").unwrap(), 0.0);
                 l.go(40.0);
                 l.p.mood.set(60.0);
                 l.forget();
@@ -444,7 +448,7 @@ fn every_way_to_let_them_wait_is_soon_over() {
             let what = format!("{way} before {name}");
             let mut l = afternoon();
             let was = *l.p.pose();
-            l.p.play(gaga_core::acts::by_name("balk", &format!("{way},{name}")).expect(&what), 0.3);
+            l.p.play(by_name("balk", &format!("{way},{name}")).expect(&what), 0.3);
             l.forget();
             until(&mut l, 0.9, |l| other(l.p.pose(), &was) || !l.said.is_empty());
             let took = until(&mut l, 3.1, |l| does(l, id));
@@ -491,7 +495,7 @@ fn what_people_need_it_does_at_once() {
             assert!(!l.did(BALK) && !mouths(&l), "{what}: {:?} {:?}", l.did, l.said);
             l.p.hidden = false;
         }
-        l.p.play(gaga_core::acts::by_name("idle", "").unwrap(), 0.0);
+        l.p.play(by_name("idle", "").unwrap(), 0.0);
         l.go(2.0);
     }
 }
@@ -574,6 +578,104 @@ fn its_cross_ends_it() {
             }
         }
     }
+}
+
+/// It lives as high up on the screen as it can stand, or is large on a small one: all of the cross is on the screen, whatever stands
+/// over its head meanwhile, and a press on it ends it.
+#[test]
+fn its_cross_is_on_the_screen_however_high_it_stands() {
+    let mut bad = Vec::new();
+    for (k, d) in DEEDS.iter().enumerate() {
+        for (w, h, scale, size) in [(1600.0, 860.0, 1.0, 0), (1600.0, 860.0, 1.0, 1), (1600.0, 860.0, 1.5, 2), (844.0, 390.0, 1.3, 1)] {
+            for after in [2.0, 5.0, 9.0, 14.0] {
+                let mut l = afternoon();
+                l.p.settings.size = size;
+                l.p.areas = vec![Area { x: 0.0, y: 0.0, w, h, scale }];
+                (l.p.spot, l.p.home) = (Vec2::new(0.5 * w, 0.0), Vec2::new(0.5 * w, 0.0));
+                l.p.come_home();
+                l.p.play(by_name("do", d.name).unwrap(), 0.3);
+                l.go(after);
+                let Some(at) = l.p.cross().filter(|_| l.p.together() == Some(k)) else { continue };
+                if at.y < 0.17 * l.p.unit() {
+                    bad.push(format!("{} after {after} s, size {size} on {w} x {h}: {:.0} pixels from the upper edge", d.name, at.y));
+                    continue;
+                }
+                l.p.pointer(Pointer::Move(at));
+                l.go(0.5);
+                l.p.frame();
+                l.p.pointer(Pointer::Down(at));
+                l.p.pointer(Pointer::Up(at));
+                until(&mut l, 2.5, |l| l.p.together().is_none());
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{} {bad:#?}", bad.len());
+}
+
+/// Whoever pokes it on and on sees how it ends, too: it does not stand still for every poke for ever.
+#[test]
+fn it_comes_to_its_end_however_often_it_is_poked() {
+    for (k, d) in DEEDS.iter().enumerate() {
+        for every in [0.6, 1.1] {
+            let mut l = afternoon();
+            l.p.play(by_name("do", d.name).unwrap(), 0.3);
+            let (start, mut next) = (l.now.unix, l.now.unix + 1.0);
+            while l.p.together() == Some(k) {
+                let t = l.now.unix - start;
+                assert!(t < LONGEST + 20.0, "{}: poked every {every} s, it is still at it after {t:.0} s", d.name);
+                if l.now.unix >= next {
+                    next += every;
+                    l.p.frame();
+                    // (On its brow: there is nothing else to press.)
+                    let at = l.p.spot - Vec2::Y * 1.45 * l.p.unit();
+                    l.p.pointer(Pointer::Down(at));
+                    l.step(1.0 / 30.0);
+                    l.p.pointer(Pointer::Up(at));
+                }
+                l.step(1.0 / 30.0);
+            }
+        }
+    }
+}
+
+/// People scroll the page while it is at it: it gets smaller, and has its place in the margin now, close to the edge of the window. A
+/// moment later all of what they do is on the screen again, wherever it was cut off meanwhile, and its cross as well.
+#[test]
+fn it_moves_in_when_the_page_is_scrolled() {
+    const WIDE: f32 = 1280.0;
+    let mut bad = Vec::new();
+    for (k, d) in DEEDS.iter().enumerate() {
+        for after in [2.0, 4.5, 8.0, 13.0] {
+            let mut l = afternoon();
+            (l.p.areas, l.p.means) = (vec![Area { x: 0.0, y: 0.0, w: WIDE, h: 640.0, scale: 1.30 }], Means::Page);
+            (l.p.spot, l.p.home) = (Vec2::new(947.0, 600.0), Vec2::new(947.0, 600.0));
+            l.p.come_home();
+            l.go(1.0);
+            l.p.play(by_name("do", d.name).unwrap(), 0.3);
+            until(&mut l, 9.0, |l| l.p.together() == Some(k));
+            l.go(after);
+            if l.p.together() != Some(k) {
+                continue;
+            }
+            for _ in 0..15 {
+                l.p.areas[0].scale -= 0.40 / 15.0;
+                l.p.come_home();
+                l.p.home.x += 233.0 / 15.0;
+                l.p.spot.x += 233.0 / 15.0;
+                l.step(1.0 / 60.0);
+            }
+            l.go(1.5);
+            let f = l.p.frame();
+            let cut = |s: &Canvas| s.px.iter().enumerate().filter(|(i, p)| p[3] > 200 && f.x + (i % s.w) as i32 >= WIDE as i32).count();
+            let out = cut(&f.body) + cut(&f.air);
+            let far = (WIDE - l.p.spot.x) / l.p.unit();
+            let cross = l.p.cross().filter(|_| l.p.together() == Some(k)).map_or(0.0, |c| c.x + 13.0);
+            if out >= 12 || cross > WIDE {
+                bad.push(format!("{} after {after} s: {out} pixels are cut off, its cross ends at {cross:.0}, and it stands {far:.2} from the edge", d.name));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{bad:#?}");
 }
 
 /// Pulled about, clicked, scrubbed and teased all the while, on a desktop and on a telephone: no harm done, it comes to its end,

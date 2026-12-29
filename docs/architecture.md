@@ -63,7 +63,7 @@ tools/         env.sh 工具链；build.sh 打包；wine.sh 在 Linux 上用 Win
 
 ## 写一样「一起做」（acts/together）
 
-健身、读书已经在菜单里；画肚皮、捉迷藏、上班、洗澡眼下是壳子，`together/mod.rs` 的 `READY` 数到第几样，菜单里就有几样，测试把六样都走一遍。
+五样都在菜单里：健身、读书在第一层，捉迷藏、上班、洗澡在「一起做」里；画肚皮还没做完，占着最后一个位子。`together/mod.rs` 的 `READY` 数到第几样，菜单里就有几样；要加新的，先用 `stub.rs` 的壳子占个位，做完再数进去，测试把每一样都走一遍。
 
 健身、读书这些，一样一个文件（大的一个文件夹），文件里有一份 `DEED`，登记进 `DEEDS`；别处只认这一份，菜单、存档、画面工具、测试都照这张表走，加一样不用动别处。用不上的几项写 `..NONE`。
 
@@ -118,11 +118,22 @@ tools/         env.sh 工具链；build.sh 打包；wine.sh 在 Linux 上用 Win
 - 翅膀的描边比翅膀往前 .20：放在翅膀前面的道具要离它 .20 以上，不然那圈线会画在道具上。
 - `rolls` 别只看「现在翻不翻得动」：滚轮一拨有好几格，最后一页翻过去以后剩下的几格也要接住，停半秒再还给后面的网页（read/leaves.rs 的 `rolls`）。
 
-**现成的道具：** 杠铃和一粒青豆在 props/bar.rs（`Bar` 是棍子此刻怎么放，`Plate` 是两头挂的吃的，用 props/food/ 的模型；每张图重铺的只有棍子的皮）。立体书在 props/popup.rs（`card` 画一张纸片，`stick` 从书缝撑到纸片，`fish`、`eyes`、`bubble`、`hood`、`ribbon` 各画一样；`Book` 的 `paper` 和 `fold` 说东西该立在哪，`marker` 是从书缝里垂下来的带子）。木盆在 props/tub.rs，厚圆边的板在 props/board.rs，泡泡、胡子、狮子、尖帽子在 props/foam.rs，方框加「准」的印子和笑脸在 `ink.rs`。戴在鸭子身上看用 `studio act fit with=tub+suds@squashed`，单独看用 `studio act show with=tub:lid`；这两个动作只给画面工具用，不编进网页程序。
+**现成的道具：** 杠铃和一粒青豆在 props/bar.rs（`Bar` 是棍子此刻怎么放，`Plate` 是两头挂的吃的，用 props/food/ 的模型；每张图重铺的只有棍子的皮）。立体书在 props/popup.rs（`card` 画一张纸片，`stick` 从书缝撑到纸片，`fish`、`eyes`、`bubble`、`hood`、`ribbon` 各画一样；`Book` 的 `paper` 和 `fold` 说东西该立在哪，`marker` 是从书缝里垂下来的带子）。木盆在 props/tub.rs，厚圆边的板在 props/board.rs，泡泡、胡子、狮子、尖帽子在 props/foam.rs（`How::low` 是水面多高，帽子落到那儿就浮着、往盆沿散开），海绵和水在 props/suds.rs（`sponge` 捏多扁、`lump` 一团水、`ring` 一圈涟漪），倒扣着穿的纸箱在 props/crate_box.rs，小木桌、章、荷叶、散页、爆米花在 props/desk.rs（`table`、`stamp`、`leaf`、`sheet`、`popcorn`；`corner`、`skin` 用一排排点搭网格，做小道具能用）。「准」这个印子的线条是 `ink::print()`，画在平的东西上；贴着皮肤的虚线框是 `Ink::frame`，告诉人盖哪儿。戴在鸭子身上看用 `studio act fit with=tub+suds@squashed`，单独看用 `studio act show with=tub:lid`；这两个动作只给画面工具用，不编进网页程序。
 
 顶嘴只在 `balk.rs` 的 `due` 里决定，活动自己不管；什么时候绝不顶嘴也只写在那里。头十回里磨蹭和磨蹭之间不设间隔（刚拿到手的人一样一样试过去，看得到它的脾气），十回以后至少隔 20 分钟；等过四回以后它磨蹭得越来越快，最多快到 1.6 倍，话和声音一样不少。「安静陪着」时身上的画、章都先摘下（`bare`）。每一样都要过 tests/together.rs：从菜单选了，两秒内看得见它动；没人伸手也在一分钟内自己收尾；每一种收尾都演得完，都付了心情；哪一刻隐藏、退出、喂它、叫它睡、换一样，都收得住；捏它不散、拎它就走、三分之一秒后只剩一只鸭子；叉点得到；手机宽度上不切；没有大块的底；一天只进一档；第二天提一句，只提一次；怎么乱点乱拖都不坏。
 
 看：`studio act do with=gym` 从头演一遍（`with=gym,名字+名字` 点名要哪种岔子、哪种收尾），`did=gym:3,120` 当作做过三次、一共 120，`act idle mark=gym` 看身上剩下的，`act balk with=gym.warm,gym` 看顶嘴（`with=peeks,rope`、`with=peeks,catch` 看跳绳和接零食前面的；逗号后面不写就是跳绳），`with=gym/alone`、`gym/along`、`gym/next` 看它自己练、陪你忙、第二天提起。
+
+**做过几样以后学到的：**
+
+- 叉（`stop.rs`）平常鼠标近了才露。`near` 给 `f32::INFINITY` 就一直露着，没有鼠标也看得见；给 0 就让开，也按不到。开演一秒以后，叉没露出来也按得到：网页上的 Esc 就是这样从哪儿都能收。
+- 要换样子、换大小（捉迷藏里缩成一个图标），都在云最厚的那一张图里换；云盖不住的大东西先小一点，在云里长大。半路被打断也从同一种云里出来。
+- 东西要从头顶掉下来，先在 `room()` 里把地方要够，落地以后再还回去；画到一半才发现不够大，那一张要重画一遍，而且一直大到散场。费时的道具（纸箱的形状和正面的字）在它露面以前隔一张图先备好（hide/things.rs 的 `warms`）；按东西大小报画布的例子是 `Work::measures`。
+- 戳它的时候只停它自己，已经飞起来、掉下来的东西照样走完（`Work::flies` 说哪几段戳了也不停）。等人伸手也要有个头：上班等 25 秒（`PLAYS`），之后只有条子和脑门算数，免得它永远等下去。
+- `Act::pads()` 可以随场合变：能搓、又按在身上的时候为假，这样点一下放下海绵以后，在同一个地方按下去就是捏鸭子；按在身体外面、按叉、水团和呆毛这些会从指针底下跑开的东西才为真，免得连点两下漏到后面的窗口。
+- 演戏的函数标 `#[optimize(size)]`，常用的缓动（`smooth`、`part`、换表情）每出戏里只留一份（`#[inline(never)]`）；一个像素一个像素画的循环不标，照旧按快编。一秒算六十次的东西慢一点看不出来，网页程序小三分之一，画面不变。
+
+一样一个文件夹时怎么分：`mod.rs` 是主戏和人的手，`ends.rs` 是几种收尾，`aside.rs` 是顶嘴、留在身上的、第二天提起、你忙它也忙；再按这一样自己的东西分：hide/ 的 `icon.rs` 是图标和提示卡，`things.rs` 是云、纸箱、花盆和人的手；work/ 的 `truths.rs` 是盖了怎么应验；bath/ 的 `who.rs` 是它变成谁、那时候演什么。`Memory::leave` 是两张假条盖章的时间（存档里 `leave.bath`、`leave.gym`），三天内有效，用一次清零，由 `balk.rs` 的 `leave()` 决定拿不拿出来。点名看：`act do with=work,none+玉米两根+face`（条子写上面的字，收尾是 face、flip、ding、chick，岔子是 feet、covers、naps、snatch），`act do with=hide,box`（收尾 box、early、screen，少见的 chicks），`act do with=bath,skirt`（skirt、fluff、tower，少见的 double）；拿假条嘴硬是 `act balk with=paper,bath`。
 
 ## 写一个平时的小别扭（acts/daily）
 

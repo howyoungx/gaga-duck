@@ -201,7 +201,7 @@ pub fn sane(l: &Life, what: &str) {
             "balk.asked" | "balk.waits" => (0.0, 1e9 + 10.0),
             "balk.times" | "rare" => (0.0, 255.0),
             "balk.day" => (0.0, 1e6),
-            "balk.last" | "balk.told" => (0.0, now),
+            "balk.last" | "balk.told" | "leave.bath" | "leave.gym" => (0.0, now),
             "balk.balked" | "balk.cut" => (0.0, 1.0),
             // No longer than a few days it leaves it at words.
             "balk.meek" => (0.0, now + 4.0 * 24.0 * HOUR),

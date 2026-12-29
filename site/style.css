@@ -288,9 +288,9 @@ video { position: absolute; z-index: -1; left: 50%; bottom: 0; translate: -50% 0
 .deeds li:where(:nth-child(-n + 6), :last-child:nth-child(odd)) { grid-column: 1 / -1 }
 @media (min-width: 560px) and (max-width: 899px) { .deeds li:not(:last-child:nth-child(odd)) { grid-column: auto } }
 .deeds li:nth-child(n) { min-height: 0; padding-bottom: calc(min(100% / (var(--shape, 560 / 500)), 315px) + 10px) }
-.tiles .gym, .tiles .read { --shape: 800 / 560 } .tiles .balk { --shape: 800 / 520 }
-.tiles .gym { background: var(--sage) } .tiles .read { background: var(--air) } .tiles .stuck { background: var(--pond) } .tiles .balk { background: var(--sand) }
-.tiles .gym video, .tiles .read video { max-width: 450px } .tiles .balk video { max-width: 480px }
+.tiles .gym, .tiles .read, .tiles .hide, .tiles .work, .tiles .bath, .tiles .paint { --shape: 800 / 560 } .tiles .balk { --shape: 800 / 520 }
+.tiles .gym, .tiles .paint { background: var(--sage) } .tiles .read { background: var(--air) } .tiles .stuck, .tiles .bath { background: var(--pond) } .tiles .balk, .tiles .work { background: var(--sand) } .tiles .hide { background: var(--blush) }
+.tiles .gym video, .tiles .read video, .tiles .hide video, .tiles .work video, .tiles .bath video, .tiles .paint video { max-width: 450px } .tiles .balk video { max-width: 480px }
 /* (What is said in one breath stays in one line, unless the card is narrower than that.) */
 .deeds p { overflow-wrap: anywhere }
 
