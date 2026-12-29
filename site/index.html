@@ -56,7 +56,7 @@ document.addEventListener('click', hear)
 <script>
 // The numbers on this page, all in this one place. null: not measured yet, and whatever needs it stays hidden.
 const FACTS = {
-  zip: 3.0,       // MB: GAGA-windows.zip
+  zip: 3.1,       // MB: GAGA-windows.zip
   memory: 9,      // MB: private memory of GAGA.exe on the desktop, on a real Windows (tools/real.py, step `idle`); in bed `asleep`
 }
 const facts = () => document.querySelectorAll('[data-fact]').forEach(e => {
@@ -149,7 +149,9 @@ const facts = () => document.querySelectorAll('[data-fact]').forEach(e => {
         <button type="button" data-do="40">喂玉米</button>
         <button type="button" data-do="109">换装<sup>新</sup></button>
         <button type="button" data-do="160">健身</button>
+        <button type="button" data-do="167">学骑车<sup>新</sup></button>
         <button type="button" data-do="161">读书</button>
+        <button type="button" data-do="166">拔河<sup>新</sup></button>
         <button type="button" data-do="8">跳绳</button>
         <button type="button" data-do="9">接零食</button>
       </span>
@@ -207,7 +209,9 @@ const facts = () => document.querySelectorAll('[data-fact]').forEach(e => {
       <li class="work" data-clip="work" data-do="163"><h3>上班</h3><p>它来上班，<wbr>就为请假。<wbr>你盖一张，<wbr>应验一张。</p></li>
       <li class="bath" data-clip="bath" data-do="164"><h3>洗澡</h3><p>它说昨天洗过了。<wbr>泡泡堆在哪儿，<wbr>它就是谁。</p></li>
       <li class="paint" data-clip="paint" data-do="165"><h3>画肚皮</h3><p>给它肚皮画张嘴，<wbr>那张嘴只说真话。<wbr>它说着，<wbr>你还能添一笔。</p></li>
+      <li class="bike" data-clip="bike" data-do="167"><h3>学骑车<sup>新</sup></h3><p>它说早就会。<wbr>你推着走，<wbr>手别真放。</p></li>
       <li class="rope" data-clip="rope" data-do="8"><h3>跳绳</h3><p>邻居来摇绳，<wbr><span class="whole">你点一下，<wbr>它跳一下。</span></p></li>
+      <li class="tug" data-clip="tug" data-do="166"><h3>拔河<sup>新</sup></h3><p>它叼着绳子，<wbr>你拉那一头。<wbr>它说在赢。</p></li>
       <li class="catch" data-clip="catch" data-do="9"><h3>接零食</h3><p>天上掉吃的。<wbr><span class="mouse">鼠标</span><span class="hand">手</span>往哪边，<wbr>它往哪边跑。</p></li>
       <li class="stuck" data-clip="stuck" data-act="daily stuck,falls,left|daily so|daily waits|daily stuck,pops"><h3>小别扭</h3><p>嘴上说不要，<wbr>头还粘着你。<wbr><span class="whole">再点，<wbr>它换个法子。</span></p></li>
       <li class="balk" data-clip="balk" data-act="balk peeks,rope|balk gym.ears,gym|balk read.out,read|balk deflates,catch"><h3>顶嘴</h3><p>叫它跳绳，<wbr>它说不去。<wbr>尾巴答应了。<wbr><span class="whole">再点，<wbr>它换个法子。</span></p></li>
