@@ -16,6 +16,7 @@ import ctypes as C
 import json
 import os
 import queue
+import random
 import re
 import shutil
 import statistics
@@ -800,6 +801,7 @@ def front(h):
 
 # ---------------------------------------------------------------------------------------------------- the duck, from outside
 ORANGE = (205, 80, 0), (255, 195, 132)
+RED = (205, 60, 40), (245, 125, 105)
 WOOD = (212, 160, 96), (244, 206, 152)
 YELLOW = (236, 180, 30), (255, 228, 110)
 STAGE = (58, 110, 165)
@@ -810,6 +812,13 @@ def standing(px, box):
     """Where its beak and its feet are in a picture of the screen, told by their colour, as people do; none if it does not
     stand there."""
     m, wide = mask(px, *ORANGE), box.w
+    # On the last day of a year, and on the first of the next, a red calendar stands beside it, on orange feet of its own.
+    red = mask(px, *RED)
+    frame = [x for x in range(wide) if red[x::wide].count(1) >= 30]
+    if frame and frame[-1] - frame[0] > 20:
+        rod = (frame[-1] - frame[0]) // 5
+        a, b = max(0, frame[0] - rod), min(wide, frame[-1] + rod)
+        m = b"".join(m[y : y + a] + bytes(b - a) + m[y + b : y + wide] for y in range(0, len(m), wide))
     runs = []
     for y in range(box.h):
         n = m.count(1, y * wide, y * wide + wide)
@@ -1137,8 +1146,8 @@ ROWS = {
     "一起做": ([d.words for d in TOGETHER if d.words not in DEEDS], []),
     "举个牌": (["去吃饭了"], ["复制成图片", "把牌子收起来"]),
     "设置": ([], ["时光机", "", "开机时叫我"]),
-    "时光机": (["假装三小时没理它", "假装三天没理它", "假装天黑了", "假装天亮了", "假装要跨年了"], []),
-    "时光机出门": (["假装它该到家了"], []),
+    "时光机": (["假装三小时没理它", "假装三天没理它", "假装天黑了", "假装天亮了", "假装要跨年了"], ["回到现在"]),
+    "时光机出门": (["假装它该到家了"], ["回到现在"]),
 }
 
 
@@ -2705,7 +2714,9 @@ def explorer():
     names = [n[0] for n in taskbar(open_arrow=True) if n[0].startswith("GAGA")]
     shoot(screen()).save("explorer", "资源管理器重启以后，小箭头打开着")
     key(ESC)
-    book.check(bool(icon) or (None if not was else False), f"任务栏 {bar - since:.1f} 秒后又有了，" + (f"再过 {icon - bar:.1f} 秒鸭子头也回来了" if icon else "鸭子头没有回来"))
+    # (The taskbar of Windows 10 does not say where an icon is that lies behind the little arrow. The names tell whether it is there.)
+    back = f"再过 {icon - bar:.1f} 秒鸭子头也回来了" if icon else "鸭子头也回来了，收在小箭头里" if names else "鸭子头没有回来"
+    book.check(bool(icon or names) or (None if not was else False), f"任务栏 {bar - since:.1f} 秒后又有了，{back}")
     book.check(len(names) == 1 if names else None, f"读得到的鸭子头有 {len(names)} 个：{'、'.join(f'「{n}」' for n in names)}")
     stays("资源管理器重启", since)
     front(pad.h)
@@ -3525,15 +3536,14 @@ def edge():
     hides = lambda: saved().get("edge", "0").strip() == "1"
 
     def put():
-        """People push it against the edge of the screen and let go. Gives what is to be seen of it then: of the duck itself, what it
-        says hangs further in, and passes."""
+        """People push it against the edge of the screen and let go. Gives what is to be seen of it then: of the duck itself. What it
+        says hangs further in, the shortest word a little more than the duck when it leans out with both eyes; and passes."""
         if not hides():
             bring_to_edge(s.r - 14, y)
             until(hides, 8, 0.1)
         aside()
         time.sleep(4.5)
-        until(lambda: not seen_at(Rect(strip.l, strip.t, s.r - round(1.5 * f.u), strip.b)), 8, 0.2)
-        return seen_at(strip)
+        return until(lambda: (r := seen_at(strip)) and r.w < 1.25 * f.u and r, 14, 0.2) or seen_at(strip)
 
     def bring_to_edge(x, y):
         g = duck.look()
@@ -3691,15 +3701,154 @@ def taps():
             rows.append((part, gap, felt, through))
         f = duck.look(8)
         large(shoot(around(f, 2.4, 2.4, 2.7, 0.4)), "taps", "它底下垫着一扇浅蓝的窗，刚连点完")
-        # Does it hear at all? (Only now: in Wine a click brings that window up over the duck.)
-        since = now()
-        click(*f.spot(-2.2, 1.0))
+        # Does it hear at all? (Only now: in Wine a click brings that window up over the duck. After so many clicks the duck may have
+        # gone a little: so near that side of the window which is further from it.)
+        since, g = now(), rect_of(h)
+        click(g.l + 12 if f.x - g.l > g.r - f.x else g.r - 12, f.spot(0, 1.0)[1])
         beside = until(lambda: heard(since), 2)
     finally:
         hall.close(h)
     words = "；".join(f"{'翅膀' if part == 'wing' else '脚'}上每隔 {gap} 秒点一下，它接住 {felt} 下，漏到后面 {through} 下" for part, gap, felt, through in rows)
     book.check(bool(beside) and all(felt == 12 and not through for *_, felt, through in rows),
                f"停在一处连点十二下：{words}（点在它旁边，后面那扇窗{'听得见' if beside else '也没听见，漏没漏说不准'}）")
+
+
+@step("hours", "能做的每一样轮着来，几个小时不停：看它会不会越玩越大", 600, when="hours")
+def hours():
+    """What a program forgets to give back is little each time, and shows only after the hundredth. So: everything it can do, one after the
+    other, with a hand on it, again and again as long as there is time. Once it is hidden in the middle of it, once called to the middle of
+    the screen, and once it may play to its end."""
+    r, rows = random.Random(7), []
+    things = [*((*([] if d.words in DEEDS else ["一起做"]), d.words) for d in TOGETHER), ("一起玩", "跳绳"), ("一起玩", "接零食"),
+              ("喂它", "甜玉米"), ("举个牌", "去吃饭了"), ("哄它睡",), ("设置", "时光机", "假装三天没理它")]
+    pid, began = duck.pid, now()
+
+    def hand(f, secs, calm=0.4):
+        """Presses, pulls and rubs on it and around it, and for a while nothing."""
+        ends = now() + secs
+        while now() < ends:
+            x, y = f.spot(r.uniform(-1.2, 1.2), r.uniform(0.05, 2.0))
+            move(x, y)
+            time.sleep(0.12)
+            down()
+            for _ in range(r.choice((1, 1, 6, 20))):
+                move(x := x + r.randint(-9, 9), y := y + r.randint(-9, 9))
+                time.sleep(0.02)
+            time.sleep(r.choice((0.05, 0.2, 0.6)))
+            up()
+            time.sleep(calm + r.uniform(0, 1.4))
+
+    def one(path, ends):
+        f = duck.look(20)
+        f.u = zoom()
+        f.spot = lambda dx, dy: (round(f.x + dx * f.u), round(f.y - dy * f.u))
+        open_menu(spot=f.spot(0.15, 0.45))
+        choose(*path)
+        if path[-1] == "哄它睡":
+            aside()
+            time.sleep(20)
+            duck.how = "睡着"
+            hand(f, 6)
+            aside()
+            time.sleep(1)
+            open_menu(spot=(duck.at().x, duck.at().y))
+            choose("叫醒它")
+            duck.how = ""
+        elif path[0] == "设置":
+            # It only leaves while somebody is there to see it: the mouse stirs now and then, to and fro, for input while the pointer
+            # stays where it is would be somebody typing, and them it does not leave. (Wine takes many a move for that: there it may
+            # take minutes.) What stays is its nest, and that does not stir.
+            seen, ends = [], now() + (240 if WINE else 120)
+            try:
+                while len(seen) < 12 or len(set(seen[-12:])) > 1:
+                    if now() > ends:
+                        raise RuntimeError(f"{'四' if WINE else '两'}分钟了还没走，窗口 {duck.at()}")
+                    time.sleep(0.5)
+                    seen.append(shoot(duck.at().grow(4)).px())
+                    if len(seen) > 80 and len(seen) % 40 == 0:
+                        move(free().l + 12 + len(seen) // 40 % 2, free().b - 12)
+                duck.how = "出门"
+                open_menu(spot=f.spot(0, 0.15))
+                choose("设置", "时光机", "假装它该到家了")
+                duck.how = ""
+                aside()
+                until(duck.see, 60, 0.5)
+            finally:
+                # Three days later it may be New Year's Eve. So whatever has happened, the clock is set right again, and wherever it is,
+                # it comes back from there at once.
+                g = duck.see()
+                open_menu(spot=g.spot(0.15, 0.45) if g else f.spot(0, 0.15))
+                choose("设置", "时光机", "回到现在")
+                duck.how = ""
+                aside()
+                until(duck.see, 60, 0.5)
+        elif path[0] == "举个牌":
+            aside()
+            time.sleep(6)
+            open_menu(spot=f.spot(0, 1.5))
+            choose("举个牌", "把牌子收起来")
+        else:
+            hand(f, 15)
+            if ends == 0:
+                # (Whoever stands there with nothing in its wings may have been carried off by now.)
+                open_menu(spot=(duck.see() or f).spot(0.15, 0.45))
+                choose("隐藏")
+                time.sleep(1.5)
+        aside()
+        if ends == 2:
+            until(duck.see, 90, 0.5)
+
+    n = 0
+    # (As long as there is time for one more round like those before.)
+    while not n or left() > 1.3 * (now() - began) / n + 60:
+        n += 1
+        for i, path in enumerate(things):
+            # (The way out and home again takes two minutes: every third time is enough.)
+            if path[0] == "设置" and n % 3 != 1:
+                continue
+            if not duck.alive() or duck.pid != pid:
+                shoot(screen()).save("gone", f"第 {n} 遍，「{path[-1]}」之前")
+                return book.check(False, f"玩了 {(now() - began) / 60:.0f} 分钟，它没了（第 {n} 遍，「{path[-1]}」之前）")
+            t = now()
+            try:
+                one(path, (n + i) % 3)
+            except RuntimeError as e:
+                book.note(f"第 {n} 遍「{path[-1]}」：{e}")
+                close_menu()
+                duck.how = ""
+            # Whatever it was at, called it stands there again. (Not in the same moment: nobody has two hands for that.)
+            time.sleep(0.8)
+            call()
+            if n == 1:
+                print(f"           「{path[-1]}」{now() - t:.0f} 秒")
+        # Alone for a quarter of a minute: so each time it is counted in the same state.
+        call()
+        aside()
+        until(duck.see, 30, 0.5)
+        time.sleep(6)
+        a = duck.used()
+        time.sleep(10)
+        b = duck.used()
+        rows.append(SimpleNamespace(round=n, minute=(now() - began) / 60, own=b.own, most=b.most, handles=b.handles, gdi=b.gdi, user=b.user, core=share(a, b)[0]))
+        print(f"           第 {n} 遍，{rows[-1].minute:.0f} 分钟：内存 {b.own:.1f} MB（最多时 {b.most:.1f}），句柄 {b.handles}，画图对象 {b.gdi}，窗口对象 {b.user}")
+        if n == 1 or n % 8 == 0:
+            large(shoot(duck.at().grow(30)), "hours", f"第 {n} 遍以后，{rows[-1].minute:.0f} 分钟")
+        book.steps[-1]["rows"] = [vars(x) for x in rows]
+        book.write()
+    long = (now() - began) / 60
+    book.check(duck.alive() and duck.pid == pid and not strangers(), f"连着玩了 {long:.0f} 分钟、{n} 遍、{n * (len(things) - 1)} 样，它一直在，没有弹过窗")
+    # The first times it still gets to know what it will need. After that nothing may grow.
+    third = max(1, len(rows) // 3)
+    early, late = rows[third : 2 * third] or rows[:1], rows[-third:]
+    mid = lambda some, what: statistics.median(getattr(x, what) for x in some)
+    many = None if len(rows) < 6 else True
+    a, b = mid(early, "own"), mid(late, "own")
+    book.check(many and (b - a < 2.0 and (WINE or b < 25)), f"内存没有越玩越大：中间那段 {a:.1f} MB，最后那段 {b:.1f} MB（差要在 2 MB 以内）；最多的时候 {rows[-1].most:.1f} MB")
+    for what, words in (("handles", "句柄"), ("gdi", "画图对象"), ("user", "窗口对象")):
+        a, b = mid(early, what), mid(late, what)
+        book.check(many and b - a <= 3, f"{words}没有越玩越多：中间那段 {a:.0f} 个，最后那段 {b:.0f} 个")
+    if rows[-1].core is not None:
+        book.note(f"站着不动时占用：头一遍以后 {rows[0].core:.2f}%，最后 {rows[-1].core:.2f}%（合一个核）")
 
 
 @step("midnight", "把钟拨到十二月三十一日，看零点那一幕", 45, when=None)
@@ -3850,7 +3999,7 @@ def main():
     a.add_argument("out", nargs="?", default="real")
     a.add_argument("--zip", type=Path, default=ZIP)
     a.add_argument("--seconds", type=float, default=LIMIT)
-    a.add_argument("--only", default="", help="names of steps; play: its sleep, the egg, food, games, the sign, the bed, the trip; more: the edge of the screen, the wheel; do: what they do together; midnight")
+    a.add_argument("--only", default="", help="names of steps; play: its sleep, the egg, food, games, the sign, the bed, the trip; more: the edge of the screen, the wheel; do: what they do together; hours: all of it, as long as --seconds says; midnight")
     a = a.parse_args()
     if not WINE and not os.environ.get("GITHUB_ACTIONS"):
         sys.exit("这会接管整个桌面、改时区、重启任务栏、关掉浏览器，只在 GitHub 的一次性电脑上或 Wine 里跑")

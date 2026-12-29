@@ -1,14 +1,17 @@
 # Does with GAGA on a real Windows what people do, and brings home a page, numbers and pictures. What is done, and what
 # it answers of docs/真机检查.md, stands in tools/real.py. Takes the zip file people download; builds nothing.
 #
-# All of it would not fit into ten minutes, so there are four rounds. They may run at the same time.
+# All of it would not fit into ten minutes, so there are four rounds, and one that takes hours. They may run at the same time.
 #   gh workflow run windows.yml                         how it behaves, and what it takes: about eight minutes
 #   gh workflow run windows.yml -f only=play            its sleep and what it takes then, the egg, a meal, both games, the
 #                                                       sign, the bed, the trip; then the turn of the year: about nine minutes
 #   gh workflow run windows.yml -f only=more            how it hides at the edge of the screen, a slow wheel, many clicks at one
 #                                                       spot, a game that people leave, one that is stuck: about five minutes
 #   gh workflow run windows.yml -f only=do              what they do together, one after the other: about six minutes
+#   gh workflow run windows.yml -f only=hours           all it can do, one after the other, for almost five hours: whether it takes
+#                                                       more and more
 #   gh workflow run windows.yml -f only=film,screen     only these steps, of any round
+#   gh workflow run windows.yml -f os=windows-2022      any of these on the Windows before that, whose desktop is that of Windows 10
 #   gh run download --name real --dir real              the results of the last run; those of the second round are "play",
 #                                                       and "midnight"
 #
@@ -18,14 +21,17 @@ on:
   workflow_dispatch:
     inputs:
       only:
-        description: 空着是平常用的那一轮；play 是玩的那一轮；more 是躲屏幕边、滚轮、停着连点、玩到一半走开、卡住了再双击的那一小轮；do 是「一起做」每样一遍；也可以写几步的名字，逗号隔开
+        description: 空着是平常用的那一轮；play 是玩的那一轮；more 是躲屏幕边、滚轮、停着连点、玩到一半走开、卡住了再双击的那一小轮；do 是「一起做」每样一遍；hours 是能做的每一样轮着来，连着快五个小时；也可以写几步的名字，逗号隔开
         default: ''
+      os:
+        description: 在哪一代 Windows 上跑：windows-latest 的桌面和 Windows 11 一样，windows-2022 的和 Windows 10 一样
+        default: windows-latest
 permissions:
   contents: read
 jobs:
   real:
-    runs-on: windows-latest
-    timeout-minutes: 10
+    runs-on: ${{ inputs.os || 'windows-latest' }}
+    timeout-minutes: ${{ inputs.only == 'hours' && 310 || 10 }}
     steps:
       # Nothing of ours leaves that computer for a virus laboratory. The script makes sure of it again before it scans.
       - name: 杀毒软件不许把文件传出去
@@ -42,12 +48,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh release download -R "$GITHUB_REPOSITORY" -p GAGA-windows.zip -D site
       - name: 像人一样用一遍
-        timeout-minutes: 9
+        timeout-minutes: ${{ inputs.only == 'hours' && 300 || 9 }}
         shell: pwsh
         env:
           ONLY: ${{ inputs.only }}
+          SECS: ${{ inputs.only == 'hours' && 17400 || 500 }}
           PYTHONUTF8: 1
-        run: python tools/real.py real "--only=$env:ONLY"
+        run: python tools/real.py real "--only=$env:ONLY" "--seconds=$env:SECS"
       - name: 把那一页放到这里
         if: always()
         shell: bash
