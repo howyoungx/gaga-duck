@@ -146,6 +146,10 @@ impl Cue {
     pub fn new(sound: Sound, pitch: f32, gain: f32) -> Self {
         Cue { sound, pitch, gain, pan: 0.0, delay: 0.0, pull: 0.5, ring: None, dull: 0.0 }
     }
+    /// It sings that: however long the song is, its throat does not tire of it (`Throat` puts `dull` back to 0).
+    pub fn sung(sound: Sound, pitch: f32, gain: f32) -> Self {
+        Cue { dull: -1.0, ..Cue::new(sound, pitch, gain) }
+    }
     /// How fast to play what `render` made. The pitch of a duang is built in: played faster, it would wobble faster than
     /// the flesh that is seen.
     pub fn speed(&self) -> f32 {

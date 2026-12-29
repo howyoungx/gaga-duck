@@ -40,6 +40,10 @@ impl Throat {
     /// Goes over the sounds that begin now, on their way out. `now`: seconds, by any clock.
     pub fn tire(&mut self, cues: &mut Vec<Cue>, now: f64) {
         cues.retain_mut(|c| {
+            if c.dull < 0.0 {
+                c.dull = 0.0;
+                return true;
+            }
             if c.sound.is_voice() {
                 // A murmur is less of a strain than a quack.
                 let k = self.voice.add(c.gain, now);

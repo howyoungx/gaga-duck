@@ -42,6 +42,10 @@ SCENES = {
     'tug':     ('cbdff0', 800, 560, 74, 5.0, 16.5, 'do with=tug,row born=1 zoom=1.35 drag=1.8:-0.95,0.2>2.5:-1.75,0.8>30:-1.9,0.85'),
     # Somebody pushes the cart and lets go; it says how steadily they hold it, and then it looks behind.
     'bike':    ('bfe0de', 1000, 560, 60, 3.6, 11.6, 'do with=bike,sits born=1 zoom=1.25 drag=5.2:1.0,1.3>5.8:0.6,1.3>6.6:-0.8,1.3>7.5:-1.5,1.3'),
+    # It pounds with its bottom, somebody turns the dough; then it sticks, sinks in, comes out again, and has a red dot.
+    'cake':    ('cbdfc0', 800, 640, 78, 12.6, 25.0, 'do with=cake,dot born=1 zoom=1.2 tap=4:0,0.3 move=4.3:0,0.3>4.5:1.6,0.6 tap=5.5:0,0.3 move=5.8:0,0.3>5.9:1.6,0.6 tap=7:0,0.3 move=7.3:0,0.3>7.4:1.6,0.6 tap=8.5:0,0.3 move=8.8:0,0.3>8.9:1.6,0.6 tap=10:0,0.3 move=10.3:0,0.3>10.4:1.6,0.6 drag=14.6:0,0.4>15.1:0.1,0.9>15.6:0.1,1.5>16:0.1,1.6'),
+    # So high as somebody holds the baton, so long is it.
+    'sing':    ('f7cdbd', 800, 640, 60, 3.0, 11.6, 'do with=sing,runs did=sing:1,1,1 born=1 zoom=1.2 lead=2.5:1.1,1.0>3:1.1,2.1>4:1.1,2.1>4.6:1.1,0.4>5.6:1.1,0.4>6.4:1.1,1.5>7:1.1,1.0>8:1.0,2.0>9:1.1,0.6>10:1.0,1.9>11:1.1,1.2>12:1,2.0'),
     # Every press is right on time (crates/core/src/acts/rope/rules.rs), and the one at 4.457 shows off: so the rope turns gold.
     'rope':    ('f0e2c4', 800, 560, 92, 2.5, 7.0, 'rope touch zoom=1.257 tap=1.9:1.05,0.75 tap=2.727:1.05,0.75 tap=3.527:1.05,0.75 tap=4.327:1.05,0.75 tap=4.457:1.05,0.75 tap=5.127:1.05,0.75 tap=5.885:1.05,0.75 tap=6.633:1.05,0.75 tap=7.382:1.05,0.75 tap=8.13:1.05,0.75'),
     # Nobody holds the pointer: it plays by itself. The bubble gum, and the ribbon for ten in a row.
