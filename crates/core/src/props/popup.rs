@@ -245,7 +245,7 @@ fn blank(bites: u32) -> Rc<Blank> {
 
 /// What is in the book, all of it paper. Those up to `Hat` lie flat on their page; of the fish there are three pieces, which move.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Card { Umbrella, Smile, Six, Hat, Sun, Moon, Duck, Arrow, Fish, Jaw, Tail, Print, Rim, Sheet, Stick, White, Black, Knot, Bubble }
+pub enum Card { Umbrella, Smile, Six, Hat, Sun, Moon, Duck, Arrow, Fish, Jaw, Tail, Print, Rim, Sheet, Stick, White, Black, Knot, Bubble, Ring }
 
 /// How a piece of a card is made.
 enum Cut {
@@ -271,7 +271,7 @@ const NONE: f32 = 0.0;
 const LINED: f32 = -1.0;
 
 /// The colour of its rim, and all that there is on a card, in the order of `Card`.
-const CARDS: [(u32, &[Piece]); 19] = [
+const CARDS: [(u32, &[Piece]); 20] = [
     // Three hollows below, a stick with a crook.
     (RIM, &[
         Piece(Hard(&[
@@ -369,6 +369,8 @@ const CARDS: [(u32, &[Piece]); 19] = [
     (RIM, &[Piece(Dome, 0x2A1512, 0.0, 0.0, NONE)]),
     (RIM, &[Piece(Dome, RIBBON[0], 0.0, 0.0, LINED)]),
     (RIM, &[Piece(Dome, 0xC4E2F2, 0.0, 0.0, LINED)]),
+    // Behind an eye that is stuck on something as white as itself.
+    (RIM, &[Piece(Round(0.0, 0.0, 1.085), 0xB07A55, 0.02, 0.0, NONE)]),
 ];
 
 struct Made {
@@ -486,16 +488,21 @@ pub fn bubble(rig: &mut Rig, at: Vec3, r: f32, cam: &Cam) {
 /// Two eyes on something that has none: so large, and they look there (right and up, -1 to 1). `shut`: 0 to 1; then each is a line.
 #[optimize(size)]
 pub fn eyes(rig: &mut Rig, place: &Affine3A, r: f32, look: Vec2, shut: f32, cam: &Cam) {
-    let open = 1.0 - 0.9 * shut;
     for s in [1.0, -1.0] {
-        let at = |what: Card, p: Vec2, z: f32, size: Vec2, paint: Paint, rig: &mut Rig| shown(rig, what, &toys::at(place, p.extend(z) * r, Quat::IDENTITY, vec3(size.x, size.y, size.x) * r), paint, cam);
-        if shut > 0.7 {
-            at(Card::Black, vec2(1.02 * s, -0.15), 0.32, vec2(0.85, 0.16), Paint::SATIN, rig);
-            continue;
-        }
-        at(Card::White, vec2(1.02 * s, 0.0), 0.0, vec2(1.0, open), Paint::SATIN, rig);
-        at(Card::Black, vec2(1.02 * s, 0.0) + look * vec2(0.34, 0.34 * open), 0.32, vec2(0.56, 0.56 * open), Paint::GLOSSY, rig);
+        eye(rig, &within(place, Affine3A::from_translation(vec3(1.02 * s * r, 0.0, 0.0))), r, look, shut, cam);
     }
+}
+/// One of them, in the middle of its place.
+#[optimize(size)]
+pub fn eye(rig: &mut Rig, place: &Affine3A, r: f32, look: Vec2, shut: f32, cam: &Cam) {
+    let open = 1.0 - 0.9 * shut;
+    let at = |what: Card, p: Vec2, z: f32, size: Vec2, paint: Paint, rig: &mut Rig| shown(rig, what, &toys::at(place, p.extend(z) * r, Quat::IDENTITY, vec3(size.x, size.y, size.x) * r), paint, cam);
+    if shut > 0.7 {
+        at(Card::Black, vec2(0.0, -0.15), 0.32, vec2(0.85, 0.16), Paint::SATIN, rig);
+        return;
+    }
+    at(Card::White, Vec2::ZERO, 0.0, vec2(1.0, open), Paint::SATIN, rig);
+    at(Card::Black, look * vec2(0.34, 0.34 * open), 0.32, vec2(0.56, 0.56 * open), Paint::GLOSSY, rig);
 }
 
 /// The big fish, all round, with the duck in its mouth. In its own axes the head it has swallowed is in the middle, and its mouth is

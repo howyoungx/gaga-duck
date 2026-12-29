@@ -266,7 +266,7 @@ impl Pet {
         hides
     }
     /// Just out of the egg.
-    fn young(&self) -> bool {
+    pub(crate) fn young(&self) -> bool {
         (0.0..YOUNG * MINUTE).contains(&(self.now.unix - self.memory.born))
     }
     /// Up in the night, or no longer at its nap.

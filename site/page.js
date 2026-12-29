@@ -756,8 +756,9 @@ for (const li of $$('[data-clip]')) {
     if (li.parentNode.className === 'day') return next(() => day(+id, +feel, does), true, li)
     // (A meal, or something to do together.)
     if (id) return next(() => duck.state.away >= 0 ? excuse() : asked(+id), true, li)
+    // (Fingers cannot rest on its face: for them the card is the only way into that one, so it always begins it.)
     // Where the duck is out of sight, the clip shows what a pinch does. (All the others are worth a way back up to it.)
-    if (!v || along.matches || !li.closest('#play')) return next(() => see(does), true, li)
+    if (!v || along.matches || !li.closest('#play') || li.dataset.clip === 'stare') return next(() => see(does), true, li)
     // The stage of a game is in sight wherever they are: that is rolled up first.
     presses++
     if (playing !== null) duck.perform('idle')

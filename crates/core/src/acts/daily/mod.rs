@@ -6,6 +6,7 @@
 //!   `so`      it is not hungry, and looks away; but its beak opens                         (brain.rs, `grant`; feed/mod.rs)
 //!   `melts`   they are away: it goes flat, and has never lain there when they come near    (brain.rs, `next`)
 //!   `waits`   they are away for long: it sits there and looks the way they went            (brain.rs, `urge`)
+//!   `stare`   their pointer rests on its face: it takes that for a staring match           (stare.rs, `urge`)
 //!   `caught`  they have pressed it as it lay there flat, waited, or backed up, and let go: how that ends  (`let_go`, from touch.rs)
 //!
 //! What it does when it is poked in the middle of something is together/huff.rs. When a scene may come, and how often: see `Account` and
@@ -25,6 +26,7 @@ use glam::{Vec2, Vec3};
 mod backs;
 mod melts;
 pub mod so;
+mod stare;
 mod stuck;
 mod waits;
 
@@ -70,10 +72,11 @@ pub struct Account {
     unseen: bool,
     /// When it was last in the middle of one that can be `CAUGHT`, which one that was, and how it was turned.
     amid: Option<(f64, &'static str, f32)>,
+    stares: stare::Tally,
 }
 impl Default for Account {
     fn default() -> Self {
-        Account { shown: [f64::MIN; HOURLY], last: "", pinched: [f64::MIN; backs::OFTEN], place: Vec2::ZERO, day: 0, found: [0; 2], unseen: false, amid: None }
+        Account { shown: [f64::MIN; HOURLY], last: "", pinched: [f64::MIN; backs::OFTEN], place: Vec2::ZERO, day: 0, found: [0; 2], unseen: false, amid: None, stares: Default::default() }
     }
 }
 impl Account {
@@ -99,13 +102,18 @@ impl Account {
     }
 }
 
+/// Is it in the mood for any of them, whatever it has shown lately?
+fn calm(p: &Pet) -> bool {
+    let w = p.world;
+    let calm = p.brooding().is_none() && !p.hidden && !w.typing && !w.hush && p.sign.is_none() && !p.bedtime() && p.skew == 0.0;
+    calm && p.settings.sass > 0 && p.mood.level >= GLUM
+}
 /// May this one come now? Not if people do not like it cheeky, not in quiet company, not while they work, not with its wings full, not
 /// when it is tired or sad, and not while they turn its clock.
 fn may(p: &Pet, name: &str) -> bool {
-    let (a, w) = (&p.brain.daily, p.world);
-    let calm = p.brooding().is_none() && !p.hidden && !w.typing && !w.hush && p.sign.is_none() && !p.bedtime() && p.skew == 0.0;
+    let a = &p.brain.daily;
     let since = |k: usize| p.now.unix - a.shown[k];
-    calm && p.settings.sass > 0 && p.mood.level >= GLUM && (a.last != name || since(0) >= AGAIN) && since(HOURLY - 1) >= HOUR
+    calm(p) && (a.last != name || since(0) >= AGAIN) && since(HOURLY - 1) >= HOUR
 }
 /// One of those that people find when they come back: may it begin? (It counts as soon as somebody sees it, and not before.)
 fn finds(p: &mut Pet, name: &str) -> bool {
@@ -188,6 +196,9 @@ pub fn greets(p: &Pet) -> bool {
 /// In every tick in which nothing else is due (from `brain::urge`): they are away for long, and it sits down to wait for them.
 pub fn urge(p: &mut Pet) -> Option<Box<dyn Act>> {
     let (name, now, shows) = (p.doing(), p.now.unix, p.plain);
+    if let Some(a) = stare::urge(p) {
+        return Some(a);
+    }
     // In case that fingers come down on it now.
     let amid = match name {
         melts::NAME => shows.squash < melts::SEEN,
@@ -278,7 +289,7 @@ fn looks_away(c: &mut Ctx, b: Beat) {
 
 /// Starts one by its name: for the studio, for tests. After a comma: how it ends (stuck: "pops", "falls", "late"; melts: "flat", it
 /// lies there already; waits: "sits", it does already; so: which food; and "caught" for backs, melts and waits: they have just let go of
-/// it), and "left" for the other side. And "huff": it waits to be poked (together/huff.rs, `Shown::new` for what comes after the comma).
+/// it), "stare", and "left" for the other side. And "huff": it waits to be poked (together/huff.rs, `Shown::new` for what comes after the comma).
 pub fn by_name(with: &str) -> Option<Box<dyn Act>> {
     if let Some(how) = with.strip_prefix("huff") {
         return huff::Shown::new(how).map(|s| Box::new(s) as Box<dyn Act>);
@@ -305,6 +316,7 @@ pub fn by_name(with: &str) -> Option<Box<dyn Act>> {
         backs::NAME => Box::new(Backs::new(side, None)),
         melts::NAME => Box::new(Melts::new(how == "flat", true)),
         waits::NAME => Box::new(Waits::new(side, how == "sits")),
+        stare::NAME => Box::new(stare::Stare::new(None)),
         // The meal after which it says so: the food by its number.
         so::NAME => Box::new(super::feed::Feed::new(how.parse().unwrap_or(1)).cool(true)),
         _ => return None,

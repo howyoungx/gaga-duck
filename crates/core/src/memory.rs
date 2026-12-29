@@ -6,7 +6,7 @@ use crate::pond::Trip;
 use crate::util::Now;
 
 /// There is room for so many things to do together.
-pub const DEEDS: usize = 12;
+pub const DEEDS: usize = 16;
 /// One thing they have done together (acts/together): how often, how far they have got with it (pages, lifts: that is up to it),
 /// and when they did it last (unix seconds; 0: never).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
