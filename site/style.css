@@ -291,6 +291,7 @@ h3 { font-size: 23px }
 .tiles li { min-height: 246px; padding: 16px 16px 0; background: var(--sage) }
 .tiles p { margin-top: 3px; font-size: 15px; line-height: 1.5 }
 .tiles .cheek, .tiles .lift, .tiles .edge, .tiles .feed { grid-column: 1 / -1 }
+.tiles .dress { grid-column: 1 / -1; min-height: 368px }
 .tiles .cheek { min-height: 390px } .tiles .lift { min-height: 470px } .tiles .feed { min-height: 368px } .tiles .edge { min-height: 370px }
 .tiles .lift, .tiles .foot { background: var(--pond) } .tiles .beak, .tiles .catch { background: var(--blush) } .tiles .belly { background: var(--air) } .tiles .wing, .tiles .rope { background: var(--sand) } .tiles .edge { background: var(--air) }
 .tiles button, .day button { position: absolute; z-index: 2; inset: 0; border-radius: inherit }

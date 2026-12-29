@@ -5,6 +5,7 @@ pub mod book;
 pub mod brain;
 pub mod bubble;
 pub mod canvas;
+pub mod dress;
 pub mod face;
 pub mod fx;
 pub mod hand;

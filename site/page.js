@@ -15,7 +15,7 @@ const still = window.matchMedia('(prefers-reduced-motion: reduce)')
 const touch = window.matchMedia('(hover: none)')
 
 /// Numbers of the menu, see crates/core/src/menu.rs.
-const DO = { hide: 1, show: 4, up: 7, rope: 8, snacks: 9, mute: 24, loud: 26, meal: 40, hours: 100, days: 101, evening: 102, morning: 103, now: 104, home: 105, eve: 106, deeds: 160 }
+const DO = { hide: 1, show: 4, up: 7, rope: 8, snacks: 9, mute: 24, loud: 26, meal: 40, hours: 100, days: 101, evening: 102, morning: 103, now: 104, home: 105, eve: 106, dress: 109, deeds: 160 }
 
 const store = {
   get(k) { try { return localStorage.getItem(k) ?? '' } catch { return '' } },
@@ -326,7 +326,12 @@ const asked = async id => {
   keys()
   return on
 }
-const act = id => next(async () => told(id, await asked(id)), id !== DO.home)
+/// The button for its wardrobe stands for all eight things in there: every press puts on the next one.
+let worn = 0
+const act = id => {
+  if (id === DO.dress) id += worn++ % 8
+  return next(async () => told(id, await asked(id)), id !== DO.home)
+}
 /// It does that before their eyes, whatever it was doing. If it cannot, they hear why.
 const see = async does => {
   const press = presses, comes = await duck.perform(does)

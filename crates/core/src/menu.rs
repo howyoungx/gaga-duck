@@ -1,6 +1,7 @@
 //! The right-click menu, as a list. The Windows program shows it as a native menu, the page as its own.
 use crate::acts::{gloom, idle::Idle, sign, together::DEEDS, trip, year, Touch};
 use crate::brain::{night, Wish};
+use crate::dress::THINGS;
 use crate::lines::{self, Lately};
 use crate::memory::Memory;
 use crate::mood::Band;
@@ -62,6 +63,8 @@ pub mod id {
     pub const ENOUGH: u32 = 53;
     /// + which of sign::TEXTS
     pub const SIGN: u32 = 120;
+    /// + 0 nothing, 1 and more: which of dress::THINGS
+    pub const WEAR: u32 = 108;
     pub const SIGN_DOWN: u32 = 118;
     pub const COPY: u32 = 119;
     /// + which of BEDS, WAKES
@@ -219,6 +222,10 @@ impl Pet {
             }
             if !asleep {
                 o.push(self.signs());
+                let on = self.memory.wear as usize;
+                let mut all: Vec<Item> = THINGS.iter().enumerate().map(|(i, t)| choice(id::WEAR + 1 + i as u32, t.menu, on == i + 1)).collect();
+                all.extend([Item::Line, choice(id::WEAR, "什么都不戴", on == 0)]);
+                o.push(sub("换装", all));
             }
             if self.mood.level < 50.0 {
                 o.push(item(id::SIT, "陪它坐会儿"));
@@ -407,6 +414,8 @@ impl Pet {
                     return self.wish(Wish::Quiet(i as u8));
                 } else if let Some(i) = nth(id::WRITE, LETTERS.len()) {
                     return self.wish(Wish::Write(i as u8));
+                } else if let Some(i) = nth(id::WEAR, 1 + THINGS.len()) {
+                    return self.dress(i);
                 } else if let Some(i) = nth(id::SIZE, 3) {
                     s.size = i as u8;
                 } else if let Some(i) = nth(id::LOUD, 3) {

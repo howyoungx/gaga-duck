@@ -99,6 +99,8 @@ pub struct Memory {
     pub pinches: u32,
     /// The day (mood::today) on which it last found something for people by itself.
     pub found: u32,
+    /// What people have dressed it up in: 1 + which of dress::THINGS; 0: nothing.
+    pub wear: u8,
 }
 
 impl Memory {

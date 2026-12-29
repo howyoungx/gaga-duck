@@ -9,6 +9,7 @@ pub mod chick;
 pub mod crate_box;
 pub mod crayon;
 pub mod desk;
+pub mod dress;
 pub mod egg;
 #[cfg(test)]
 mod family;

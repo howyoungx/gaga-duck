@@ -2115,6 +2115,15 @@ impl Rig {
         self.verts[from..][..self.flesh(part).pos.len()].iter().map(|v| cam.place(Vec2::new(v.pos[0], v.pos[1]), v.pos[2]))
     }
 
+    /// The curl comes out of the top of what it wears on its head: so much further up, after `bend`. Its foot stays under that.
+    pub(crate) fn sprouts(&mut self, by: Vec3, cam: &Cam) {
+        let from: usize = self.parts[..Part::Tuft as usize].iter().map(|b| b.mesh.pos.len()).sum();
+        for (v, rest) in self.verts[from..].iter_mut().zip(&self.parts[Part::Tuft as usize].mesh.pos) {
+            let up = smooth(look::CURL[3].0.y, look::CURL[4].0.y, rest.y);
+            v.pos = cam.see(cam.place(Vec2::new(v.pos[0], v.pos[1]), v.pos[2]) + by * up);
+        }
+    }
+
     /// The line of the picture up to which its curl reaches, as it is bent now. (`Hook::Tuft` is what is highest at rest.)
     pub fn peak(&self) -> f32 {
         let from: usize = self.parts[..Part::Tuft as usize].iter().map(|b| b.mesh.pos.len()).sum();

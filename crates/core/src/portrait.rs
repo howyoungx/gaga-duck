@@ -60,6 +60,9 @@ impl Pet {
             self.rig.bend(&pose, &still, &cam);
             self.rig.pin(&pose, &still);
             self.act.props(&mut self.rig, &cam);
+            if self.act.shows_duck() {
+                self.dress.draw(&mut self.rig, &cam);
+            }
             if let Some(s) = &show {
                 s.draw(&mut self.rig, &cam);
             }

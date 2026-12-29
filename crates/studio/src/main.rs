@@ -2,6 +2,7 @@
 //!
 //!   studio looks [OUT.png]            the duck from all sides, with all faces
 //!   studio hero [OUT.png]             four big portraits, and the real size on dark, light and busy ground
+//!   studio dress [OUT.png] [0..7]     what it can wear, from all sides
 //!   studio film NAME [OUT.png] [zoom=1] [every=3] [cells=32] [mood=70]
 //!                                     fingers on it, as a strip of moments (`studio film` lists the scenes)
 //!   studio pulls [cheek|belly|...]    how flesh looks that is held so many pixels from its place (see pulls.rs)
@@ -191,6 +192,33 @@ fn looks(path: &str) {
         rig.draw(&mut r, &mut c.px, p, true, unit);
         let (x, y) = ((i % cols * cw) as i32, (i / cols * ch) as i32);
         s.lay(&c, x, y, [x, y, x + cw as i32, y + ch as i32]);
+    }
+    s.save(path);
+}
+
+/// What people can dress it up in, from all sides. `only`: just this one.
+fn dressed(path: &str, only: Option<usize>) {
+    use gaga_core::props::dress::{draw, Sits};
+    let mut rig = Rig::new();
+    let poses = [
+        Pose::default(), Pose { yaw: 0.6, ..Pose::default() }, Pose { yaw: -1.0, ..Pose::default() }, Pose { yaw: 1.57, ..Pose::default() },
+        Pose { yaw: 2.7, ..Pose::default() }, Pose { squash: 0.72, ..Pose::default() }, Pose { head: Vec3::new(-0.35, 0.4, 0.25), ..Pose::default() },
+    ];
+    let all: Vec<usize> = (0..gaga_core::dress::THINGS.len()).filter(|k| only.is_none_or(|o| o == *k)).collect();
+    let (cw, ch, unit) = if only.is_some() { (560usize, 620usize, 240.0) } else { (300, 320, 125.0) };
+    let mut s = Sheet::new(cw * poses.len(), ch * all.len(), [226, 232, 238]);
+    let mut r = Raster::new(cw, ch);
+    for (j, k) in all.into_iter().enumerate() {
+        for (i, p) in poses.iter().enumerate() {
+            let mut c = Canvas::new(cw, ch);
+            let cam = Cam::new(cw as f32 / 2.0, ch as f32 - 0.2 * unit, unit, TILT);
+            rig.bend(p, &Soft::default(), &cam);
+            rig.pin(p, &Soft::default());
+            draw(&mut rig, &cam, k, &Sits { on: 1.0, by: Vec3::ZERO, spin: 0.0, swing: Vec2::ZERO });
+            rig.draw(&mut r, &mut c.px, p, true, unit);
+            let (x, y) = ((i * cw) as i32, (j * ch) as i32);
+            s.lay(&c, x, y, [x, y, x + cw as i32, y + ch as i32]);
+        }
     }
     s.save(path);
 }
@@ -950,6 +978,7 @@ fn main() {
     let num = |i: usize, d: f32| s(i).and_then(|s| s.parse().ok()).unwrap_or(d);
     match s(0) {
         Some("looks") => looks(s(1).unwrap_or("shots/looks.png")),
+        Some("dress") => dressed(s(1).unwrap_or("shots/dress.png"), s(2).and_then(|k| k.parse().ok())),
         Some("hero") => hero(s(1).unwrap_or("shots/hero.png")),
         Some("film") => {
             film(s(1).unwrap_or(""), a.get(2..).unwrap_or(&[]));

@@ -300,6 +300,8 @@ impl Pet {
                     // One click too many for something that is just over; or it is for what it wears.
                 } else if let Some((region, at, out)) = on {
                     self.take(Hold { region, at, out, from: p, to: p, spot: self.spot, time: 0.0, rubbed: 0.0, lifted: false });
+                } else if self.plucks(p) {
+                    // The brim of its hat, say.
                 } else if self.act.movable() && self.solid(p) {
                     // (A stage that is just being rolled up does not take the duck along.)
                     if !self.rolls_up() {
@@ -460,6 +462,7 @@ impl Pet {
         self.act.movable()
             || self.act.wants(self.on_stage(p), None)
             || self.pad.holds(p)
+            || self.on_dress(p)
             || self.worn.iter().flatten().any(|w| w.over(self.on_stage(p)))
             || self.bubble.reply().is_some() && self.bubble.shows(p - self.corner())
             || self.act.shows_duck() && self.grasp(p).is_some()

@@ -233,6 +233,8 @@ pub struct Pet {
     pub(crate) worn: [Option<Worn>; 2],
     /// What people have drawn on it, say: that is in here and nowhere else (`Ctx::keeps`).
     pub(crate) keeps: crate::acts::Keeps,
+    /// What people have dressed it up in.
+    pub(crate) dress: crate::dress::Dress,
     /// Where they have just pressed what goes on between them (acts/together/pad.rs).
     pub(crate) pad: Pad,
     /// How it says that it will not while it does it already, and for how long it has done so (acts/together/balk.rs).
@@ -375,6 +377,7 @@ impl Pet {
             year: None,
             worn: [None, None],
             keeps: None,
+            dress: Default::default(),
             pad: Pad::default(),
             pout: None,
             reads: Reads::default(),
@@ -479,6 +482,7 @@ impl Pet {
             deeds: std::array::from_fn(|i| Past { last: m.deeds[i].last.min(now.unix), day: was.deeds[i].day, step: was.deeds[i].step, ..m.deeds[i] }),
             lag: m.lag,
             edge: m.edge,
+            wear: m.wear,
             record: if m.record != was.record { now.date() } else { was.record },
             // (That was not the end of a year: when it comes, it tells them of its board for that.)
             knows: m.knows & !Memory::WISHED | was.knows & Memory::WISHED,
@@ -918,6 +922,7 @@ impl Pet {
         pose.breath += ROUND * full;
         pose.wing.iter_mut().for_each(|w| w.raise += 0.15 * full);
         self.worn.iter().flatten().for_each(|w| w.wear(&mut pose));
+        crate::dress::tend(self, &mut pose, dt);
         if let Some(s) = &mut self.sign {
             s.wear(&mut pose, &mut self.soft, &mut self.cues, (self.spot.y - area.y) / unit, dt);
         }
@@ -956,7 +961,7 @@ impl Pet {
         if self.sign.is_none() {
             // The next one comes out of nothing.
             self.plain.stand = Stand { size: 0.0, grip: [0.0; 2], ..Stand::default() };
-            for (r, to) in self.rig.reach.iter_mut().zip(self.act.reach()) {
+            for (r, to) in self.rig.reach.iter_mut().zip(self.dress.reach(self.act.reach())) {
                 // Whoever is cut short lets go at once: the wing needs a moment to come back.
                 let left = r.grip - dt / LETS_GO;
                 if to.grip > 0.0 {
@@ -1218,6 +1223,7 @@ impl Pet {
         }
         if self.act.shows_duck() {
             self.worn.iter().flatten().for_each(|w| w.draw(&mut self.rig, &cam));
+            self.dress.draw(&mut self.rig, &cam);
         }
         if let (Some(s), true) = (&self.sign, self.act.shows_duck()) {
             s.draw(&mut self.rig, &cam);
@@ -1411,6 +1417,7 @@ impl Pet {
                 ("pines", some(self.pines.lively)),
                 ("menu", some(self.reads.lively())),
                 ("sign", self.sign.as_ref().map_or(0.0, |s| s.pace(unit))),
+                ("dress", self.dress.pace()),
                 ("worn", self.worn.iter().flatten().map(Worn::pace).fold(0.0, f32::max)),
             ],
             words: ("bubble", self.bubble.pace()),

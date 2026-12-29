@@ -36,6 +36,8 @@ SCENES = {
     'foot':    ('bfe0de', 560, 500, 46, -0.3, 3.25, 'idle zoom=1.7 drag=0.35:0.27,0.08>0.65:0.52,0.02>0.85:0.55,0.02 point=1.05:0,1.3'),
     # (With this seed it says thank you in its own way.)
     'feed':    ('cbdfc0', 560, 500, 46, -0.3, 7.0, 'feed with=0 seed=9 zoom=1.5 lead=0:2.2,1.9>0.55:1.35,1.9>0.9:1.3,1.15>1.25:1.3,1.2>1.8:2.2,1.6 point=5.5:0,1.3'),
+    # Whatever it puts on it does not want: a hat, headphones, horns, and off with them.
+    'dress':   ('cbdfc0', 560, 500, 46, -0.3, 11.0, 'idle seed=9 zoom=1.25 do=0.3:109 do=3.0:114 do=6.0:116 do=9.0:108'),
     # Every press is right on time (crates/core/src/acts/rope/rules.rs), and the one at 4.457 shows off: so the rope turns gold.
     'rope':    ('f0e2c4', 800, 560, 92, 2.5, 7.0, 'rope touch zoom=1.257 tap=1.9:1.05,0.75 tap=2.727:1.05,0.75 tap=3.527:1.05,0.75 tap=4.327:1.05,0.75 tap=4.457:1.05,0.75 tap=5.127:1.05,0.75 tap=5.885:1.05,0.75 tap=6.633:1.05,0.75 tap=7.382:1.05,0.75 tap=8.13:1.05,0.75'),
     # Nobody holds the pointer: it plays by itself. The bubble gum, and the ribbon for ten in a row.

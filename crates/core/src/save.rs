@@ -20,6 +20,7 @@ fn range(k: &str) -> (f64, f64) {
         "cold" | "snub" | "trip.calls" | "trip.missed" | "trip.letters" | "souvenir" | "gift" | "knows" | "wilted" | "balk.times" | "rare" => (0.0, 255.0),
         "mend" => (-1.0, 63.0),
         "edge" => (-1.0, 1.0),
+        "wear" => (0.0, crate::dress::THINGS.len() as f64),
         "lag" => (0.0, 200.0),
         "day" | "record" | "greeted" | "torn" | "hellos" | "today" | "found" | "balk.day" => (0.0, 1e6),
         _ if k.starts_with("on.") || k.starts_with("tale.") => (0.0, 1e6),
@@ -143,6 +144,9 @@ impl Pet {
         put("today", m.today.to_string());
         put("pinches", m.pinches.to_string());
         put("found", m.found.to_string());
+        if m.wear > 0 {
+            put("wear", m.wear.to_string());
+        }
         for v in &m.souvenirs {
             put("souvenir", v.to_string());
         }
@@ -159,6 +163,7 @@ impl Pet {
         self.memory.leave = [0.0; 2];
         self.memory.trip = None;
         self.memory.gift = None;
+        self.memory.wear = 0;
         self.mood.small.clear();
         self.mood.meals.clear();
         self.mood.games.clear();
@@ -206,6 +211,7 @@ impl Pet {
                 "meal" if self.mood.meals.len() < 50 => self.mood.meals.push(n),
                 "game" if self.mood.games.len() < 50 => self.mood.games.push(n),
                 "born" => m.born = n,
+                "wear" => m.wear = n as u8,
                 "meals" => m.meals = n as u32,
                 "touched" => m.touched = n as u32,
                 "rope" => m.rope_best = n as u32,
