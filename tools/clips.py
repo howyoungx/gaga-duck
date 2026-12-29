@@ -52,6 +52,10 @@ SCENES = {
     'lamp':    ('f0e2c4', 800, 560, 268, 1.0, 13.5, 'lamp zoom=1.4 spot=800,214 drag=2:0,-0.12>2.2:0,-0.4>2.4:0,-0.4 drag=4:0,-0.12>4.2:0,-0.4>4.4:0,-0.4 drag=6:0,-0.12>6.2:0,-0.4>6.4:0,-0.4 drag=9.5:0,-0.12>9.7:0,-0.4>9.9:0,-0.4'),
     # A stroke of the pump, and it is a foot that grows. Press that flat, and it comes up somewhere else.
     'pump':    ('cbdff0', 800, 560, 60, 1.0, 17.0, 'do with=pump,leak born=1 seed=3 zoom=1.35 tap=2.2:1.1,0.9 tap=3.9:0.45,0.1 tap=7:1.1,0.9 tap=7.4:1.1,0.9 tap=7.8:1.1,0.9 tap=8.2:1.1,0.9 tap=8.6:1.1,0.9 tap=9:1.1,0.9 tap=9.4:1.1,0.9 tap=9.8:1.1,0.9 tap=10.2:1.1,0.9 tap=13:0,0.6'),
+    # Three bowls and nothing under any of them. One of its cheeks is rather round.
+    'bowls':   ('f7cdbd', 800, 560, 74, 1.0, 17.5, 'do with=bowls,caught born=1 zoom=1.4 tap=3.5:-0.85,0 tap=5:0,1.0 tap=6.5:0.5,1.1 tap=13:0.85,0 tap=14.6:0.5,1.1'),
+    # It is perfect until somebody presses.
+    'photo':   ('f0e2c4', 800, 640, 74, 0.8, 17.5, 'do with=photo born=1 zoom=1.25 tap=2.2:1.1,0.02 tap=4.6:1.1,0.02 tap=11.3:1.1,0.02'),
     # Every press is right on time (crates/core/src/acts/rope/rules.rs), and the one at 4.457 shows off: so the rope turns gold.
     'rope':    ('f0e2c4', 800, 560, 92, 2.5, 7.0, 'rope touch zoom=1.257 tap=1.9:1.05,0.75 tap=2.727:1.05,0.75 tap=3.527:1.05,0.75 tap=4.327:1.05,0.75 tap=4.457:1.05,0.75 tap=5.127:1.05,0.75 tap=5.885:1.05,0.75 tap=6.633:1.05,0.75 tap=7.382:1.05,0.75 tap=8.13:1.05,0.75'),
     # Nobody holds the pointer: it plays by itself. The bubble gum, and the ribbon for ten in a row.

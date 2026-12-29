@@ -48,6 +48,8 @@ mod bike;
 mod cake;
 mod sing;
 mod pump;
+mod bowls;
+mod photo;
 
 pub use balk::{says_no, ways, NAME as BALK};
 pub(crate) use balk::{asked, pouts, Pout};
@@ -135,8 +137,10 @@ const ALL: &[Deed] = &[
     cake::DEED,
     sing::DEED,
     pump::DEED,
+    bowls::DEED,
+    photo::DEED,
 ];
-const READY: usize = 11;
+const READY: usize = 13;
 // (The unit tests know them all: they borrow one to try what all have in common.)
 pub const DEEDS: &[Deed] = ALL.split_at(if cfg!(test) { ALL.len() } else { READY }).0;
 const _: () = assert!(DEEDS.len() <= SLOTS);

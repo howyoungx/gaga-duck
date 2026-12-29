@@ -326,9 +326,9 @@ video { position: absolute; z-index: -1; left: 50%; bottom: 0; translate: -50% 0
 .deeds li:where(:nth-child(-n + 6), :last-child:nth-child(odd)) { grid-column: 1 / -1 }
 @media (min-width: 560px) and (max-width: 899px) { .deeds li:not(:last-child:nth-child(odd)) { grid-column: auto } }
 .deeds li:nth-child(n) { min-height: 0; padding-bottom: calc(min(100% / (var(--shape, 560 / 500)), 315px) + 10px) }
-.tiles .gym, .tiles .read, .tiles .hide, .tiles .work, .tiles .bath, .tiles .paint, .tiles .tug, .tiles .pump, .tiles .bowls, .tiles .photo, .tiles .stare, .tiles .lamp { --shape: 800 / 560 } .tiles .bike { --shape: 1000 / 560 } .tiles .cake, .tiles .sing { --shape: 800 / 640 } .tiles .balk { --shape: 800 / 520 }
+.tiles .gym, .tiles .read, .tiles .hide, .tiles .work, .tiles .bath, .tiles .paint, .tiles .tug, .tiles .pump, .tiles .bowls, .tiles .stare, .tiles .lamp { --shape: 800 / 560 } .tiles .bike { --shape: 1000 / 560 } .tiles .cake, .tiles .sing, .tiles .photo { --shape: 800 / 640 } .tiles .balk { --shape: 800 / 520 }
 .tiles .gym, .tiles .paint, .tiles .cake { background: var(--sage) } .tiles .tug { background: var(--air) } .tiles .bike { background: var(--pond) } .tiles .sing { background: var(--blush) } .tiles .pump { background: var(--air) } .tiles .bowls { background: var(--blush) } .tiles .photo { background: var(--sand) } .tiles .read { background: var(--air) } .tiles .stuck, .tiles .bath { background: var(--pond) } .tiles .balk, .tiles .work { background: var(--sand) } .tiles .hide { background: var(--blush) }
-.tiles .gym video, .tiles .read video, .tiles .hide video, .tiles .work video, .tiles .bath video, .tiles .paint video, .tiles .stare video, .tiles .lamp video { max-width: 450px } .tiles .balk video { max-width: 480px }
+.tiles .gym video, .tiles .read video, .tiles .hide video, .tiles .work video, .tiles .bath video, .tiles .paint video { max-width: 450px } .tiles .stare video { max-width: 290px } .tiles .lamp video { max-width: 290px } .tiles .balk video { max-width: 480px }
 /* (What is said in one breath stays in one line, unless the card is narrower than that.) */
 .deeds p { position: relative; overflow-wrap: anywhere }
 @media (max-width: 559px) { .deeds li:nth-child(n + 7) .sign { padding: 6px 10px 7px; font-size: 14px } }
@@ -477,7 +477,7 @@ details p { padding: 0 2em 18px 0; color: var(--soft) }
   .tiles .cheek p { max-width: 11em }
   .tiles .stare, .tiles .lamp { grid-column: span 3 }
   .tiles video { max-width: 290px } .tiles .cheek video { max-width: 450px; left: 66% } .tiles .lift video { max-width: none; width: 100%; height: auto }
-  .tiles :is(.stare, .lamp) video { max-width: 420px }
+  .tiles .stare video { max-width: 330px } .tiles .lamp video { max-width: 310px }
   .tiles .edge { grid-column: 1 / -1; min-height: 404px }
   .tiles .edge p { max-width: 17em } .tiles .edge video { width: auto; max-width: none; height: 390px }
 
