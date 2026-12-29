@@ -153,6 +153,8 @@ pub(crate) struct Before {
     pub memory: Memory,
     /// The sign that people have it hold up (its place in sign::TEXTS).
     pub sign: Option<u8>,
+    /// It has taken out its board for the new year by itself: that belongs to the night they wanted to see.
+    pub shows: bool,
 }
 
 /// Everything about one duck.
@@ -162,6 +164,8 @@ pub struct Pet {
     pub memory: Memory,
     pub world: World,
     pub areas: Vec<Area>,
+    /// The one of them it was on in the last picture (see `area`).
+    on: Area,
     /// Where its feet stand on the desktop.
     pub spot: Vec2,
     /// Where people last put it down: it never strolls far from there.
@@ -226,7 +230,7 @@ pub struct Pet {
     sky: Weather,
     pub(crate) year: Option<Year>,
     /// What is left on it of what they have done together.
-    pub(crate) worn: Option<Worn>,
+    pub(crate) worn: [Option<Worn>; 2],
     /// What people have drawn on it, say: that is in here and nowhere else (`Ctx::keeps`).
     pub(crate) keeps: crate::acts::Keeps,
     /// Where they have just pressed what goes on between them (acts/together/pad.rs).
@@ -310,6 +314,8 @@ const LETS_GO: f32 = 0.2;
 /// Nobody waits longer for an answer, whatever it has in its beak (seconds).
 const WAITS: f32 = 2.2;
 const NOWHERE: Area = Area { x: 0.0, y: 0.0, w: 1280.0, h: 720.0, scale: 1.0 };
+/// So far (pixels at 100%) it has to be over the line between two screens before it is on the other one.
+const TREMBLE: f32 = 12.0;
 /// So much room it has on either side, wherever it stands (duck units): its wings do not end behind the edge of the screen.
 pub const BESIDE: f32 = 1.0;
 
@@ -327,6 +333,7 @@ impl Pet {
             memory: Memory::default(),
             world: World::default(),
             areas: vec![NOWHERE],
+            on: NOWHERE,
             spot,
             home: spot,
             unit: UNITS[1],
@@ -366,7 +373,7 @@ impl Pet {
             pines: Pines::default(),
             sky: Weather::default(),
             year: None,
-            worn: None,
+            worn: [None, None],
             keeps: None,
             pad: Pad::default(),
             pout: None,
@@ -407,12 +414,12 @@ impl Pet {
     pub fn jump(&mut self, secs: f64, felt: bool) {
         if self.before.is_none() {
             let sign = self.sign.as_ref().filter(|s| s.stays() && s.text() < sign::CHOICES).map(|s| s.text() as u8);
-            self.before = Some(Before { mood: self.mood.clone(), brain: self.brain.clone(), memory: self.memory.clone(), sign });
+            self.before = Some(Before { mood: self.mood.clone(), brain: self.brain.clone(), memory: self.memory.clone(), sign, shows: false });
         }
         self.skew += secs;
         self.now = self.now.later(secs);
         self.mood.last = self.now.unix;
-        self.brain.jumped = true;
+        self.brain.jumped = Some(self.now.unix);
         self.brain.skip(secs, self.now.unix);
         // What it was just saying belongs to another hour, and so do its wet prints.
         self.bubble.hush();
@@ -432,17 +439,21 @@ impl Pet {
         self.now = self.now.later(-std::mem::take(&mut self.skew));
         (self.mood, self.brain) = (b.mood, b.brain);
         self.mood.last = self.now.unix;
-        self.brain.jumped = true;
+        self.brain.jumped = Some(self.now.unix);
         self.brain.skip(0.0, self.now.unix);
         if let Some(a) = brain::place(self) {
             self.play(a, 0.35);
         } else if matches!(self.doing(), "gloom" | "low" | "wilt" | "leave" | "away" | "back" | "give" | "sleep" | "brood" | "midnight" | "peek") {
             self.grounded(Box::new(acts::idle::Idle::default()));
         }
-        // To sleep, or in the rain, it had to put its sign away: it takes that out again. (It has done so before: nothing goes wrong.)
-        if let Some(k) = b.sign.filter(|_| !self.holds()) {
+        // To sleep, or in the rain, it had to put its sign away: it takes that out again. (It has done so before: nothing goes wrong.) The one
+        // that it has only shown them goes.
+        let own = b.shows && self.sign.as_ref().is_some_and(|s| s.text() == sign::NEW_YEAR);
+        if let Some(k) = b.sign.filter(|_| own || !self.holds()) {
             self.brain.no_slip = self.now.unix + 600.0;
             self.brain.wish = Some(Wish::Sign(k));
+        } else if own {
+            self.brain.wish = Some(Wish::SignDown);
         }
     }
     /// Begins something else on the ground where it lives, also when it lies in its bed: that stands high above it. Out of there it
@@ -469,7 +480,8 @@ impl Pet {
             lag: m.lag,
             edge: m.edge,
             record: if m.record != was.record { now.date() } else { was.record },
-            knows: m.knows,
+            // (That was not the end of a year: when it comes, it tells them of its board for that.)
+            knows: m.knows & !Memory::WISHED | was.knows & Memory::WISHED,
             today: if m.touched > was.touched { today(now) } else { was.today },
             pinches: if m.touched > was.touched { was.pinched(now) + (m.touched - was.touched) } else { was.pinches },
             ..was.clone()
@@ -483,7 +495,7 @@ impl Pet {
             if let Some(t) = &mut m.trip {
                 t.shift(secs);
             }
-            let deeds = m.deeds.iter_mut().map(|p| &mut p.last).chain(m.mark.as_mut().map(|q| &mut q.1));
+            let deeds = m.deeds.iter_mut().map(|p| &mut p.last).chain([&mut m.mark, &mut m.skin].into_iter().flatten().map(|q| &mut q.1));
             for t in [&mut m.home, &mut m.quiet, &mut m.sulks.last, &mut m.sulks.told, &mut m.sulks.meek].into_iter().chain(deeds) {
                 if *t > 0.0 {
                     *t += secs;
@@ -507,7 +519,7 @@ impl Pet {
         d.games.retain(|t| (1.0..=now).contains(t));
         m.home = m.home.min(now).max(0.0);
         m.deeds.iter_mut().for_each(|p| p.last = p.last.min(now).max(0.0));
-        m.mark = m.mark.filter(|q| q.1 > now && q.1 <= now + 86_400.0);
+        [m.mark, m.skin] = [m.mark, m.skin].map(|q| q.filter(|q| q.1 > now && q.1 <= now + 86_400.0));
         m.sulks.settle(now);
         m.leave = m.leave.map(|t| t.min(now).max(0.0));
         // Over while the program was not running, or longer than a day can be.
@@ -524,8 +536,9 @@ impl Pet {
 
     /// The program has started: hatches, says hello, sleeps on or is still away, whatever time and memory say.
     pub fn begin(&mut self) {
-        (self.sign, self.pines, self.worn, self.keeps) = (None, Pines::default(), None, None);
+        (self.sign, self.pines, self.worn, self.keeps) = (None, Pines::default(), [None, None], None);
         let off = self.now.unix - self.mood.last;
+        self.memory.turns(self.now.later(-off), self.now);
         self.off = off.max(0.0);
         if off < 0.0 {
             self.set_back(off);
@@ -591,9 +604,12 @@ impl Pet {
         *self.areas.iter().min_by(|a, b| a.off(p).total_cmp(&b.off(p))).unwrap_or(&NOWHERE)
     }
     /// The screen it stands on. While it is carried, the one the fingers are on: where its feet hang depends on its
-    /// size then, and its size on the screen, so between two scales it would never come to rest.
+    /// size then, and its size on the screen, so between two scales it would never come to rest. Neither would it with a hand that
+    /// trembles right on the line between them: so it stays with the one it was on until it is a little way inside the other.
     pub fn area(&self) -> Area {
-        self.near(self.hand.hold.filter(|h| h.lifted).map_or(self.spot, |h| h.to))
+        let p = self.hand.hold.filter(|h| h.lifted).map_or(self.spot, |h| h.to);
+        let a = self.near(p);
+        if self.on.off(p) - a.off(p) < TREMBLE * self.on.scale && self.areas.contains(&self.on) { self.on } else { a }
     }
     /// Desktop pixels per duck unit.
     pub fn unit(&self) -> f32 {
@@ -643,11 +659,15 @@ impl Pet {
         self.old = if self.fade < self.fade_len { self.old.with(self.act.room()) } else { self.act.room() };
         self.spill = [0.0; 4];
         let mut old = std::mem::replace(&mut self.act, act);
-        if old.pack(0.0) {
-            if matches!(old.name(), "rope" | "catch") || together::find(old.name()).is_some() {
-                // In the middle of a game: what people have won in it is written down.
-                self.asks.push(Ask::Save);
-            }
+        let packs = old.pack(0.0);
+        if packs && (matches!(old.name(), "rope" | "catch") || together::find(old.name()).is_some()) {
+            // In the middle of a game: what people have won in it is written down.
+            self.asks.push(Ask::Save);
+        }
+        if self.hidden {
+            // Nobody sees how its things are put away, where the stars fly, and what it was saying: called back, it is there alone.
+            (self.rest, self.bubble, self.fx) = (None, Bubble::default(), Fx::default());
+        } else if packs {
             self.cues.extend(old.parting());
             (self.rest, self.stood) = (Some(old), self.spot);
         }
@@ -679,9 +699,9 @@ impl Pet {
     pub fn together(&self) -> Option<usize> {
         together::find(self.act.name())
     }
-    /// Of which of them something is left on it now (acts/together/mark.rs).
+    /// Of which of them something is left on it now (acts/together/mark.rs): what it wears, or else what is painted on it.
     pub fn wears(&self) -> Option<usize> {
-        self.worn.as_ref().map(Worn::deed)
+        self.worn.iter().flatten().next().map(Worn::deed)
     }
     /// Where the small cross is that ends what it is doing, on the desktop.
     pub fn cross(&self) -> Option<Vec2> {
@@ -767,6 +787,7 @@ impl Pet {
             self.set_back(gap);
         } else if gap > 300.0 {
             self.brain.away(gap as f32, now.unix);
+            self.memory.turns(now.later(-gap), now);
         }
         // Hidden, it is as good as in front of a full screen: nobody can see what it does.
         let world = World { hush: self.world.hush || self.hidden, ..self.world };
@@ -786,6 +807,7 @@ impl Pet {
         let (night, brooding) = (self.bedtime(), self.brooding());
         self.since += dt;
         self.act_t += dt;
+        self.on = self.area();
         self.grow(dt);
         let unit = self.unit();
         let area = self.area();
@@ -895,8 +917,9 @@ impl Pet {
         let full = self.mood.plump();
         pose.breath += ROUND * full;
         pose.wing.iter_mut().for_each(|w| w.raise += 0.15 * full);
-        if let Some(w) = &self.worn {
-            w.wear(&mut pose);
+        self.worn.iter().flatten().for_each(|w| w.wear(&mut pose));
+        if let Some(s) = &mut self.sign {
+            s.wear(&mut pose, &mut self.soft, &mut self.cues, (self.spot.y - area.y) / unit, dt);
         }
         let on = (2.5 * full * dt).exp();
         self.soft.nodes[Node::Belly as usize].v *= on;
@@ -912,7 +935,7 @@ impl Pet {
         self.life.settle(&mut pose.face, dt);
         // The whole duck sways, then what hangs on it swings, then the flesh is drawn to where the fingers are.
         let moved = (self.spot - was) / unit;
-        let feel = Feel::of(self.stuff, self.mood.spirit(), asleep).firmer(self.worn.as_ref().map_or(0.0, |w| w.firm()));
+        let feel = Feel::of(self.stuff, self.mood.spirit(), asleep).firmer(self.worn.iter().flatten().map(Worn::firm).sum());
         // On its back it lies in bed.
         self.soft.feel = if pose.pitch > 1.0 || self.act.bedded() { feel.in_bed() } else { feel };
         self.soft.sway(&mut pose, dt);
@@ -949,7 +972,7 @@ impl Pet {
         }
         self.fx.step(dt);
         self.sky.step(dt, self.spot, unit, &mut self.rng);
-        year::tend(self, dt, moved.x);
+        year::tend(self, dt, moved);
         together::tend(self, dt);
         self.bubble.step(dt);
         self.settle_up(dt);
@@ -1193,8 +1216,8 @@ impl Pet {
         if let Some(y) = &self.year {
             y.draw(&mut self.rig, &cam);
         }
-        if let (Some(w), true) = (&self.worn, self.act.shows_duck()) {
-            w.draw(&mut self.rig, &cam);
+        if self.act.shows_duck() {
+            self.worn.iter().flatten().for_each(|w| w.draw(&mut self.rig, &cam));
         }
         if let (Some(s), true) = (&self.sign, self.act.shows_duck()) {
             s.draw(&mut self.rig, &cam);
@@ -1293,6 +1316,7 @@ impl Pet {
             if let Some(y) = &self.year {
                 y.shade(&mut self.air, &self.body, &cam);
             }
+            self.fx.lying(&mut self.air, &cam);
             self.shade = shade;
         }
         let shadow = if kept { [0; 4] } else { self.air.drawn().part };
@@ -1387,7 +1411,7 @@ impl Pet {
                 ("pines", some(self.pines.lively)),
                 ("menu", some(self.reads.lively())),
                 ("sign", self.sign.as_ref().map_or(0.0, |s| s.pace(unit))),
-                ("worn", self.worn.as_ref().map_or(0.0, Worn::pace)),
+                ("worn", self.worn.iter().flatten().map(Worn::pace).fold(0.0, f32::max)),
             ],
             words: ("bubble", self.bubble.pace()),
         })

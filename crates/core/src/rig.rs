@@ -11,6 +11,7 @@ use crate::shape::{bends, blur, cling, finger, gradient, occlusions, wrap, wrap_
 use crate::soft::{Node, Soft, Touched, NODES, SCALP, TIP};
 use crate::util::smooth_inlined as smooth;
 use glam::{Affine3A, EulerRot, Mat3, Mat3A, Quat, Vec2, Vec3, Vec3A};
+use std::cell::OnceCell;
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use std::rc::Rc;
 use wide::f32x4;
@@ -395,7 +396,14 @@ pub struct Rig {
     seen: Option<Rc<[u32]>>,
     /// And if those are the ones above some height, that height (see `above`).
     level: Option<f32>,
+    /// The border they are cut off at, and before which camera (see `only`).
+    border: Option<(Cam, Far)>,
+    /// The corners of the duck around which nothing is left out of this picture: found as soon as somebody asks (see `shows`).
+    whole: OnceCell<Vec<bool>>,
 }
+
+/// How far a place of the stage is on the side of a border that is seen (duck units; below 0: it is not).
+pub type Far = Box<dyn Fn(Vec3) -> f32>;
 
 /// The foot of the tuft's stalk, above the hem that lies on the skin.
 const WILT: Vec3 = look::CURL[3].0;
@@ -1330,6 +1338,8 @@ impl Rig {
             shades: 0,
             seen: None,
             level: None,
+            border: None,
+            whole: OnceCell::new(),
         };
         rig.hooks = rig.fasteners();
         rig.arms = [rig.arm(Part::WingL), rig.arm(Part::WingR)];
@@ -1609,7 +1619,7 @@ impl Rig {
         self.strip();
         // Who lights it in another way or covers a part of it says so for every picture.
         self.lamp = None;
-        (self.seen, self.level) = (None, None);
+        (self.seen, self.level, self.border, self.whole) = (None, None, None, OnceCell::new());
         if self.faded != self.pale {
             self.faded = self.pale;
             let mut first = 0;
@@ -2757,20 +2767,39 @@ impl Rig {
     pub fn veil(&mut self, seen: &Rc<[u32]>) {
         self.seen = Some(seen.clone());
     }
+    /// Is its skin drawn at all in this picture there where that dot is? Under a quilt it is not (see `veil`), and what lies on it would come
+    /// through that. (For a border see `stick`.)
+    pub fn shows(&self, d: &Dot) -> bool {
+        let Some(seen) = self.seen.as_ref().filter(|_| self.border.is_none()) else { return true };
+        let whole = self.whole.get_or_init(|| {
+            let (mut out, mut whole) = (vec![true; self.duck.1 / 3], vec![true; self.duck.0]);
+            seen.iter().for_each(|t| out[*t as usize] = false);
+            for (_, k) in out.iter().zip(self.idx.chunks_exact(3)).filter(|t| *t.0) {
+                k.iter().for_each(|i| whole[*i as usize] = false);
+            }
+            whole
+        });
+        d.of.iter().any(|i| whole[*i as usize])
+    }
+    /// How far that dot is on the side of the border that is seen (duck units; below 0 it is not: see `only`).
+    pub fn out(&self, d: &Dot) -> f32 {
+        self.border.as_ref().map_or(f32::MAX, |(cam, border)| border(self.stands(d, cam).0))
+    }
     /// Draws nothing of the duck that is lower than `y` on the stage as it is bent now (it stands in a tub, say): after `bend`.
     /// What is put on it afterwards can ask for that height, and stay above it as well.
     pub fn above(&mut self, y: f32, cam: &Cam) {
-        self.only(cam, &|p| p.y - y);
+        self.only(cam, Box::new(move |p| p.y - y));
         self.level = Some(y);
     }
     /// How high the water stands around it in this picture: what `above` has been told.
     pub fn level(&self) -> Option<f32> {
         self.level
     }
-    /// The same for a border of any shape. `far`: how far a place of the stage is on the side that is seen (duck units; below 0: it
-    /// is not). Of a triangle that crosses the border all is drawn: whatever hides the rest has to begin a little before it.
-    pub fn only(&mut self, cam: &Cam, far: &dyn Fn(Vec3) -> f32) {
-        let far: Vec<f32> = self.verts[..self.duck.0].iter().map(|v| far(cam.place(Vec2::new(v.pos[0], v.pos[1]), v.pos[2]))).collect();
+    /// The same for a border of any shape. Of a triangle that crosses it all is drawn: whatever hides the rest has to begin a little
+    /// before it.
+    pub fn only(&mut self, cam: &Cam, border: Far) {
+        let far: Vec<f32> = self.verts[..self.duck.0].iter().map(|v| border(cam.place(Vec2::new(v.pos[0], v.pos[1]), v.pos[2]))).collect();
+        self.border = Some((*cam, border));
         let was = self.last.seen.take();
         let mut before = was.iter().flat_map(|w| w.iter()).peekable();
         let seen: Vec<u32> = (0..).zip(self.idx[..self.duck.1].chunks_exact(3)).filter(|(t, k)| {
@@ -2781,6 +2810,94 @@ impl Rig {
         }).map(|(t, _)| t).collect();
         self.last.seen = was;
         self.seen = self.last.seen.clone().filter(|w| w[..] == seen[..]).or_else(|| Some(seen.into()));
+    }
+
+    /// Puts something into the picture that lies on its skin (the lines somebody has drawn there, say; its corners are places of the
+    /// stage): after `only`. Where a border keeps the skin from being drawn this is not drawn either, and it ends right on that.
+    #[optimize(size)]
+    pub fn stick(&mut self, mut m: Mesh, paint: Paint, cam: &Cam) {
+        if let Some((own, border)) = &self.border {
+            let far: Vec<f32> = m.pos.iter().map(|p| cam.see(*p)).map(|p| border(own.place(Vec2::new(p[0], p[1]), p[2]))).collect();
+            // A corner beyond the border goes back to it, towards one of its neighbours on this side: the shortest way there. So there are always
+            // as many corners and triangles as without a border: else every picture would have to be made anew while the duck only breathes.
+            let mut back = vec![(0.0, 0); far.len()];
+            for t in m.idx.chunks_exact_mut(3) {
+                let [a, b, c] = [t[0], t[1], t[2]].map(|i| i as usize);
+                for (i, j) in [(a, b), (b, c), (c, a), (b, a), (c, b), (a, c)].into_iter().filter(|(i, j)| far[*i] <= 0.0 && far[*j] > 0.0) {
+                    let steep = (far[j] - far[i]) / m.pos[i].distance(m.pos[j]).max(1e-6);
+                    if steep > back[i].0 {
+                        back[i] = (steep, j);
+                    }
+                }
+                if far[a].max(far[b]).max(far[c]) <= 0.0 {
+                    // (Between three times the same corner there is nothing.)
+                    t.fill(t[0]);
+                }
+            }
+            for (i, (_, j)) in back.into_iter().enumerate().filter(|b| b.1.0 > 0.0) {
+                m.pos[i] = m.pos[i].lerp(m.pos[j], far[i] / (far[i] - far[j]));
+            }
+        }
+        self.add(&m, &Affine3A::IDENTITY, paint, cam);
+    }
+
+    /// What of it is bent out over the rim of something that it sits in (a belly that fingers draw over the brim of a tub, say) lies on
+    /// that, and does not hang down before it; and its feet stay inside: after `bend`, and before `only`. `rim`, for a piece of it at a
+    /// place of the stage: how high it is held there, where in the rim all goes that is much lower, how much of that counts there (0:
+    /// nothing); and how near to us it may be: what is nearer is seen where it is, but behind whatever stands further out than that.
+    #[optimize(size)]
+    pub fn rests(&mut self, cam: &Cam, rim: &dyn Fn(Part, Vec3) -> (f32, Vec3, f32, f32)) {
+        let (mut from, mut any, mut hides) = (0, false, false);
+        for b in &self.parts {
+            let own = from..from + b.mesh.pos.len();
+            from = own.end;
+            let foot = matches!(b.part, Part::FootL | Part::FootR);
+            for v in &mut self.verts[own] {
+                let p = cam.place(Vec2::new(v.pos[0], v.pos[1]), v.pos[2]);
+                let (high, edge, much, near) = rim(b.part, p);
+                let behind = p.z > near;
+                if behind {
+                    hides = true;
+                    v.pos[2] = cam.see(p.with_z(near))[2];
+                }
+                let deep = high - p.y;
+                if deep <= 0.0 || much <= 0.0 {
+                    continue;
+                }
+                any = true;
+                if foot {
+                    v.pos = cam.see(p.lerp((edge * 0.8).with_y(p.y), much));
+                    continue;
+                }
+                // It gives a little, and the less the further it is. What is lower goes round below, and back into the rim: so its line is
+                // round there, and nobody sees where it ends.
+                let sags = (high - edge.y).max(0.01);
+                let gives = (-deep / sags).exp();
+                let (down, back) = (1.0 - gives, (1.0 - gives) * (1.0 - gives));
+                let to = Vec3::new(p.x, high, p.z).lerp(edge, back).with_y(high + (edge.y - high) * down);
+                let at = cam.see(p.lerp(to, much));
+                v.pos = [at[0], at[1], if behind { at[2].min(v.pos[2]) } else { at[2] }, at[3]];
+                // (Down there it faces the ground.)
+                let [x, y, z, _] = v.nrm;
+                let (out, long) = (Vec2::new(p.x - edge.x, p.z - edge.z), x.hypot(y).hypot(z));
+                let turns = Vec3::new(x * gives, y * (1.0 - back) - out.dot(Vec2::new(x, z)) * 2.0 * down * gives / sags, z * gives);
+                let n = Vec3::new(x, y, z).lerp(turns.normalize_or(-Vec3::Y) * long, much).normalize_or(-Vec3::Y) * long;
+                v.nrm = [n.x, n.y, n.z, 0.0];
+            }
+        }
+        if hides {
+            // (Skin that draws back behind a wing has a depth of its own.)
+            for (i, z) in &mut self.depths {
+                *z = z.min(self.verts[*i as usize].pos[2]);
+            }
+        }
+        if any {
+            // Others of its triangles face us now.
+            for (t, front) in self.idx[..self.duck.1].chunks_exact(3).zip(&mut self.front) {
+                let [a, b, c] = [t[0], t[1], t[2]].map(|i| Vec2::from_slice(&self.verts[i as usize].pos));
+                *front = (b - a).perp_dot(c - a) < 0.0;
+            }
+        }
     }
 
     /// Where a hook is on the duck at rest.

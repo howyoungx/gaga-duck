@@ -140,6 +140,8 @@ pub struct Hand {
     /// Where the pointer is on the desktop, if anybody told us.
     pub pointer: Option<Vec2>,
     pub hold: Option<Hold>,
+    /// It has not got hold of the duck, but of what stands around that, and pulls all of it over the desktop: so far by now (pixels).
+    pub tows: Option<f32>,
     /// Rubbing just now.
     pub rubbing: bool,
     /// It was let go so close to the outer edge of the screens that it may hide there: 1 the right one, -1 the left.

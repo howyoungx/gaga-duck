@@ -160,10 +160,18 @@ impl Act for Balk {
     fn pace(&self) -> f32 {
         60.0
     }
+    /// It turns away without a word. (On its other side that would come from the owl.)
+    fn wordless(&self) -> Option<f32> {
+        (self.how == How::Cover).then_some(-self.side)
+    }
     #[optimize(size)]
     fn step(&mut self, c: &mut Ctx) -> Flow {
         if self.side == 0.0 {
             self.side = c.rng.sign();
+            // (Where it goes there has to be room for two steps, and for what its belly thinks of that.)
+            if self.how == How::Cover && c.free(-self.side) < c.free(self.side).min(3.5) {
+                self.side = -self.side;
+            }
             self.times = crate::acts::together::find("read").map_or(0, |k| c.memory.deeds[k].times);
         }
         let was = self.t;

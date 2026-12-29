@@ -8,7 +8,7 @@ mod picture;
 
 use super::{trip::Back, Act, Ctx, Flow, Room, Touch};
 use crate::brain::Wish;
-use crate::canvas::{ink, Canvas};
+use crate::canvas::{ink, put, round_box, tone, Canvas};
 use crate::lines::{lines, Say};
 use crate::paper::Paper;
 use crate::pet::{Ask, Means};
@@ -17,7 +17,7 @@ use crate::pose::Pose;
 use crate::rig::{Cam, Region, Rig};
 use crate::synth::Sound;
 use crate::text;
-use crate::util::{hold, Now};
+use crate::util::{hold, smooth, Now};
 use call::Call;
 use camp::{flat, roomy};
 use glam::{Vec2, Vec3};
@@ -50,10 +50,24 @@ struct Tale {
     at: Vec2,
     half: f32,
 }
-/// The size of its letters, and how far they and their rim reach from the middle of the line (1/96 inch).
+/// The size of its letters, and how far the cream around them reaches: from the ends of the line, and from its middle (1/96 inch).
 const TALE: f32 = 14.0;
-const RIM: Vec2 = Vec2::new(4.0, 14.0);
+const RIM: Vec2 = Vec2::new(13.0, 14.0);
+const CREAM: u32 = 0xFFF8E8;
 const GOES: f32 = 0.10;
+
+/// What is behind words that have no paper of their own: a round strip without an edge. It gets thinner over the last `soft` pixels.
+fn mist(c: &mut Canvas, mid: Vec2, half: Vec2, soft: f32, a: f32) {
+    let (from, to) = ((mid - half).floor().max(Vec2::ZERO), (mid + half).ceil().max(Vec2::ZERO));
+    let (x0, y0, x1, y1) = (from.x as usize, from.y as usize, (to.x as usize).min(c.w), (to.y as usize).min(c.h));
+    let (w, px, cream) = (c.w, c.on([x0, y0, x1, y1]), tone(CREAM));
+    for y in y0..y1 {
+        for x in x0..x1 {
+            let out = round_box(Vec2::new(x as f32 + 0.5, y as f32 + 0.5) - mid, half, half.y);
+            put(&mut px[y * w + x], cream * (a * smooth(0.0, -soft, out)));
+        }
+    }
+}
 
 pub struct Away {
     camp: Camp,
@@ -264,11 +278,14 @@ impl Away {
         }
         if let Some(t) = &mut self.tale {
             t.half = 0.5 * text::measure(t.words, (TALE * scale).round()).x / c.unit;
-            let half = t.half + edge;
+            let half = t.half + RIM.x * self.camp.inch;
             // (The smaller it all is, the larger is the sign beside it.)
             t.at = self.camp.shift + Vec2::new(0.15, 1.38);
             t.at.y = t.at.y.max(self.camp.post() + RIM.y * self.camp.inch);
             t.at.x = t.at.x.max(half - screen.left).min(screen.right - half);
+            if c.means == Means::Touch {
+                t.at = clear(&self.camp, &screen, t.at, Vec2::new(half, RIM.y * self.camp.inch));
+            }
         }
     }
 
@@ -362,14 +379,17 @@ fn screen(c: &Ctx) -> Room {
 }
 
 /// On a page that is played with fingers the button for the menu floats beside the nest meanwhile (`beside` in site/page.js),
-/// and whoever has read something wants to answer it: no sheet may lie there. Where its middle can be instead, as near to
-/// `mid` as that goes: on the left of the button, on its right, above it or below it, wherever there is room for all of it.
+/// and whoever has read something wants to answer it: no sheet may lie there, and no words. Where its middle can be instead, as
+/// near to `mid` as that goes: on the left of the button, on its right, above it or below it, wherever there is room for all of it.
 fn clear(camp: &Camp, screen: &Room, mid: Vec2, half: Vec2) -> Vec2 {
     // The button has 44 pixels, however small the page draws all this. How small, nobody knows here: a pixel is this many
     // duck units at most.
     let px = (camp.inch / 0.7).max(1.0 / 75.0);
     let x = (camp.shift.x + 1.10).min(screen.right - 30.0 * px);
     let low = (camp.shift.y + 0.72).min(screen.up - 56.0 * px);
+    if (mid.x - x).abs() >= 27.0 * px + half.x || mid.y - half.y >= low + 54.0 * px || mid.y + half.y <= low {
+        return mid;
+    }
     let places = [
         Vec2::new(mid.x.min(x - 27.0 * px - half.x), mid.y),
         Vec2::new(mid.x.max(x + 27.0 * px + half.x), mid.y),
@@ -532,10 +552,13 @@ impl Act for Away {
             v.air(&self.camp, c, cam);
         }
         for t in self.left.1.iter().chain(&self.tale) {
-            // Pale letters with a dark brown rim: they can be read on any wallpaper.
+            // Brown letters on a breath of cream: they can be read on a page that is full of black ones, and on any wallpaper.
             let a = hold(t.t, t.len, 0.35, 0.6) * t.stays;
-            let mid = Vec2::new(cam.x + t.at.x * cam.unit, cam.y - t.at.y * cam.unit).round();
-            text::write_rimmed(c, mid, (TALE * self.camp.inch * cam.unit).round(), ink(0xFFF8E8, a), ink(0x64452B, 0.95 * a), t.words);
+            let (mid, inch) = (Vec2::new(cam.x + t.at.x * cam.unit, cam.y - t.at.y * cam.unit).round(), self.camp.inch * cam.unit);
+            let size = (TALE * inch).round();
+            let half = 0.5 * text::measure(t.words, size).x;
+            mist(c, mid, Vec2::new(half, 0.0) + RIM * inch, 4.0 * inch, 0.95 * a);
+            text::write(c, mid - Vec2::X * half, size, ink(0x5A3617, a), t.words);
         }
     }
 }

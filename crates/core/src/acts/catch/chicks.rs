@@ -1,7 +1,7 @@
 //! The two chicks, one on either side: all that falls comes from them. They take it out from behind their backs and throw it up.
 //! What the duck misses is theirs; one of them holds up the sign, and in the end both of them slip behind the duck again.
 use super::duck::{pan, Bend};
-use super::grown;
+use super::{grown, RIM};
 use super::rules::{Drop, Field, What, FLOOR, RUN as FAST};
 use super::stage::{Bits, Kind};
 use super::treats::Treats;
@@ -154,6 +154,10 @@ const BEHIND: f32 = -0.85;
 const BEFORE: f32 = 1.30;
 /// How far in front of the line where they fall things come to rest: so far that whoever eats there stands before its wings.
 const OUT: f32 = 0.65;
+/// Half as long as the longest of them is. And what has bounced off a head goes so far to the side, all its hops together, as it would in so many
+/// seconds of the first one.
+const LONG: f32 = 0.32;
+const HOPS: f32 = 0.82;
 /// How tall a chick is, and how near to its middle something falls on its head. It sees stars only once in a while.
 const TALL: f32 = 0.82;
 const HEAD: f32 = 0.33;
@@ -411,9 +415,14 @@ impl Yard {
         let (id, what, at) = (d.id, d.what, d.at.extend(self.z));
         self.food.push(Fallen { id, what, at, v, turn: angle(d, t), spin: v.x * -7.0, lies: 0.0, yaw: v.x * 0.25, eaten: 0.0, size: 1.0 });
     }
+    /// So far to each side something may lie, in a game that goes so far: there all of it is still on the screen. (Nearer to us everything is
+    /// further out, in the picture.)
+    fn verge(&self, half: f32) -> f32 {
+        (half + RIM) / grown(FLOOR, self.z + OUT) - LONG
+    }
     /// One that got past the duck comes down on a chick. True: it bounces off, and is ours from now on.
-    pub fn struck(&mut self, c: &mut Ctx, d: &Drop, t: f32) -> bool {
-        let z = self.z;
+    pub fn struck(&mut self, c: &mut Ctx, d: &Drop, t: f32, half: f32) -> bool {
+        let (z, verge) = (self.z, self.verge(half));
         let under = |h: &&mut Helper| {
             let top = h.at.y + TALL * h.show.squash;
             h.doing != Doing::Hides && h.hit > 0.3 && (h.at.x - d.at.x).abs() < HEAD && (h.at.z - z).abs() < HEAD + 0.15 && (top - 0.35..top + 0.10).contains(&d.at.y)
@@ -425,13 +434,15 @@ impl Yard {
         h.hit = 0.0;
         let off = if (d.at.x - h.at.x).abs() > 0.05 { (d.at.x - h.at.x).signum() } else { c.rng.sign() };
         c.cues.push(Cue { pan: pan(d.at.x), ..Cue::new(Sound::Bonk, 1.45, 0.45) });
-        self.take(d, t, Vec2::new(off * c.rng.range(1.0, 1.4), 2.3));
+        // (Close to the edge of the screen it does not hop so far.)
+        let room = (verge - off * d.at.x).max(0.0);
+        self.take(d, t, Vec2::new(off * c.rng.range(1.0, 1.4).min(room / HOPS), 2.3));
         true
     }
 
     pub fn step(&mut self, c: &mut Ctx, bits: &mut Bits, n: &Around) {
         self.t += c.dt;
-        self.drop(c.dt, n.half - 0.2);
+        self.drop(c.dt, self.verge(n.half));
         if !self.over {
             self.share();
         }

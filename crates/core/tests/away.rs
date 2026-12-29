@@ -93,10 +93,14 @@ impl Camp {
         };
         at.iter().map(px).max().unwrap_or(0)
     }
-    /// What is painted now, at any place on the desktop.
+    /// What is painted now, at any place on the desktop: the body, or what is in the air.
     fn picture(&mut self) -> impl Fn(Vec2) -> [u8; 4] {
+        self.layer(false)
+    }
+    fn layer(&mut self, air: bool) -> impl Fn(Vec2) -> [u8; 4] {
         let f = self.p.frame();
-        let (at, wide, high, px) = (Vec2::new(f.x as f32, f.y as f32), f.body.w, f.body.h, f.body.px.clone());
+        let c = if air { f.air } else { f.body };
+        let (at, wide, high, px) = (Vec2::new(f.x as f32, f.y as f32), c.w, c.h, c.px.clone());
         move |q| {
             let q = (q - at).floor();
             if q.min_element() < 0.0 || q.x as usize >= wide || q.y as usize >= high { [0; 4] } else { px[q.y as usize * wide + q.x as usize] }
@@ -156,6 +160,35 @@ fn the_storyteller_does_not_write_on_the_sign() {
             }
         }
         assert!(told > 20, "size {size}: only {told} pictures with words");
+    }
+}
+
+/// What the storyteller says has no bubble. It hangs over whatever is open there, a white page full of black letters above all: around
+/// every letter there is enough cream, and nothing of the page comes through that.
+#[test]
+fn what_the_storyteller_says_can_be_read_over_a_page() {
+    for size in 0..3 {
+        let mut c = Camp::new(60.0, 3600.0);
+        c.p.settings.size = size;
+        c.go(2.0);
+        c.choose(id::CALL);
+        c.go(2.6);
+        let low = c.desk(Vec2::Y * 1.15).y as i32;
+        let f = c.p.frame();
+        let at = |x: i32, y: i32| if x.min(y) < 0 || x >= f.air.w as i32 { [0; 4] } else { f.air.px[y as usize * f.air.w + x as usize] };
+        let light = |p: [u8; 4]| p[..3].iter().map(|c| *c as i32).sum::<i32>() / 3;
+        let (mut ink, mut bare) = (0, 0);
+        for y in 0..low - f.y {
+            for x in 0..f.air.w as i32 {
+                // A letter is dark. Three pixels away there may be more of it, or cream; but not the desktop.
+                if at(x, y)[3] > 200 && light(at(x, y)) < 110 {
+                    ink += 1;
+                    bare += [(3, 0), (-3, 0), (0, 3), (0, -3)].iter().filter(|q| at(x + q.0, y + q.1)[3] < 215).count();
+                }
+            }
+        }
+        assert!(ink > 150, "size {size}: {ink} dark pixels are no letters");
+        assert!(bare == 0, "size {size}: {bare} places right beside a letter let the page through");
     }
 }
 
@@ -309,6 +342,49 @@ fn no_sheet_lies_over_the_button() {
                 if over > 0 {
                     bad.push(format!("{what} lies over {over} pixels of the button"));
                 }
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{} of {all}: {bad:#?}", bad.len());
+}
+
+/// Nor do the words that come from far away, which hang over the sign on a strip of cream. They go to the left of it where they are long,
+/// and hang neither over the sign nor beyond the edge of the screen there.
+#[test]
+fn no_words_from_afar_lie_over_the_button() {
+    let mut c = Camp::new(1900.0, 3600.0);
+    (c.p.means, c.p.world) = (Means::Touch, there(2000.0));
+    let screens = [(320.0, 506.0, 0.8), (360.0, 578.0, 0.8), (390.0, 782.0, 1.3), (430.0, 870.0, 1.4), (844.0, 328.0, 0.7), (768.0, 962.0, 1.4)];
+    let (mut bad, mut all) = (vec![], 0);
+    for ((wide, ground, zoom), size) in screens.into_iter().flat_map(|s| (0..3).map(move |size| (s, size))) {
+        let zoom = f32::min(zoom, wide / (4.27 * UNITS[size as usize]));
+        let u = zoom * UNITS[size as usize];
+        c.p.settings.size = size;
+        c.p.areas = vec![Area { x: 0.0, y: 0.0, w: wide, h: ground, scale: zoom }];
+        for (x, y) in [(0.66, 1.0), (0.02, 1.0), (0.98, 1.0), (0.35, 0.7), (0.70, 0.4), (0.05, 0.4)] {
+            let spot = Vec2::new(x * wide, (y * ground).min(ground - 0.44 * u).max(1.6 * u));
+            (c.p.spot, c.p.home) = (spot, spot);
+            let now = c.now.unix;
+            c.p.memory.trip = Some(Trip { from: now - 1900.0, until: now + 1700.0, total: 3600.0, ..Trip::default() });
+            c.go(1.5);
+            let spot = c.p.spot;
+            let aside = ((1.52 * u - spot.x).max(0.0) + (wide - 1.42 * u - spot.x).min(0.0)).clamp(-1.2 * u, 1.2 * u);
+            let button = Vec2::new((spot.x + aside + 1.1 * u - 22.0).clamp(8.0, wide - 52.0), (spot.y - 0.72 * u - 48.0).max(8.0)) + 22.0;
+            // (Each time it says something else.)
+            for trips in 2..5 {
+                (c.p.memory.trips, c.p.memory.trip.as_mut().unwrap().lamp) = (trips, false);
+                c.choose(id::LAMP);
+                c.go(1.2);
+                let now = c.layer(true);
+                let over = (0..44 * 44).map(|i| Vec2::new((i % 44) as f32, (i / 44) as f32) - 21.5).filter(|q| q.length() < 22.0 && now(button + q)[3] > 60).count();
+                // The strip itself, on the screen and beyond its edges.
+                let strip: Vec<(i32, i32)> = (-60..ground as i32).flat_map(|y| (-60..wide as i32 + 60).map(move |x| (x, y))).filter(|&(x, y)| now(Vec2::new(x as f32, y as f32))[3] > 200).collect();
+                let (from, to) = (strip.iter().map(|p| p.0).min().unwrap_or(0), strip.iter().map(|p| p.0).max().unwrap_or(0));
+                all += 1;
+                if over > 0 || to - from < 60 || from < 0 || to >= wide as i32 {
+                    bad.push(format!("{wide} by {ground}, size {size}, nest at {:.0}, {:.0}: the words, from {from} to {to}, lie over {over} pixels of the button", spot.x, spot.y));
+                }
+                c.go(8.0);
             }
         }
     }

@@ -306,10 +306,10 @@ impl Things {
         if self.planted && self.gone.is_none_or(|t| t <= HIDES) {
             // Above the rim, all of it; and what is above the earth, only inside of the pot. (Which may be rocking just then.)
             let own = self.pot.place().inverse();
-            rig.only(cam, &|p| {
+            rig.only(cam, Box::new(move |p| {
                 let p = own.transform_point3(p);
                 (p.y - RIM).max((p.y - EARTH).min(0.16 - vec2(p.x, p.z).length())) * LARGE
-            });
+            }));
         }
         let b = Crate { size: self.crate_.size * left, ..self.crate_ };
         if b.size > 0.01 {
@@ -317,10 +317,11 @@ impl Things {
             let cam = &if b.worn { cam.worn() } else { *cam };
             if b.worn {
                 let own = place.inverse();
-                rig.only(cam, &|p| {
+                let (swallows, size) = (b.swallows, b.size);
+                rig.only(cam, Box::new(move |p| {
                     let y = own.transform_point3(p).y;
-                    (-y - b.swallows).max(y - crate_box::HIGH + 0.02) * b.size
-                });
+                    (-y - swallows).max(y - crate_box::HIGH + 0.02) * size
+                }));
             }
             let all = self.crates.get_or_init(CrateBox::default);
             let swing = self.flaps.x.clamp(-0.02, 1.2);

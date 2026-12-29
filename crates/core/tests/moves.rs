@@ -661,6 +661,114 @@ fn whoever_goes_for_its_face_finds_it() {
     assert!(missed.is_empty(), "{} of 54 clicks go past it (number, seconds to get there, seconds until the click, taken): {missed:?}", missed.len());
 }
 
+/// How far onto the screen anything of it is to be seen (pixels), and the rows between which that is.
+fn shows(l: &mut Life, side: f32) -> (f32, [f32; 2]) {
+    let f = l.p.frame();
+    let (w, edge) = (f.body.w, if side > 0.0 { DESK.w } else { 0.0 });
+    let all: Vec<Vec2> = (0..f.body.px.len()).filter(|i| f.body.px[*i][3] > 200).map(|i| Vec2::new((f.x + (i % w) as i32) as f32, (f.y + (i / w) as i32) as f32)).collect();
+    let far = all.iter().fold(0.0f32, |a, q| a.max(side * (edge - q.x)));
+    (far, [all.iter().fold(f32::MAX, |a, q| a.min(q.y)), all.iter().fold(0.0f32, |a, q| a.max(q.y))])
+}
+
+/// Now and then it leans out with both eyes, to see what is going on. At any moment of that somebody sees it, goes there and clicks: at
+/// the middle of what they have seen, or (`any`) a moment later at anything of its head. None: it has not leaned out. Else how long all
+/// that took them, and whether it got it out.
+fn sets_out(l: &mut Life, r: &mut Rng, i: u64, any: bool) -> Option<(f32, f32, bool)> {
+    let (side, size) = (if i % 2 == 0 { 1.0 } else { -1.0 }, (i / 2 % 3) as u8);
+    hidden(l, side, size, 100 + i);
+    let u = l.p.unit();
+    // Until it leans out; and then at any moment of that, up to the last.
+    let leans = (0..60 * 20).any(|k| {
+        l.step(FRAME);
+        k % 3 == 0 && shows(l, side).0 > 0.9 * u
+    });
+    l.go(r.range(0.0, 2.4) as f64);
+    let (far, [top, low]) = shows(l, side);
+    if !leans || far < 0.8 * u {
+        return None;
+    }
+    let edge = if side > 0.0 { DESK.w } else { 0.0 };
+    let q = if any {
+        let (rim, chin) = ((0.08 * u) as usize, l.p.spot.y - 0.9 * u);
+        let f = l.p.frame();
+        let shows = |x: usize, y: usize| f.body.px[y * f.body.w + x][3] > 200;
+        let all: Vec<Vec2> = (rim..f.body.h - rim).flat_map(|y| (rim..f.body.w - rim).map(move |x| (x, y)))
+            .filter(|&(x, y)| [(0, 0), (rim, 0), (0, rim)].iter().all(|d| shows(x - d.0, y - d.1) && shows(x + d.0, y + d.1)))
+            .map(|(x, y)| Vec2::new((f.x + x as i32) as f32 + 0.5, (f.y + y as i32) as f32 + 0.5)).filter(|q| q.y < chin).collect();
+        *r.pick(&all)
+    } else {
+        Vec2::new(edge - side * 0.5 * far, top + 0.36 * (low - top))
+    };
+    let (secs, waits) = (*r.pick(&[0.2, 0.35, 0.6, 1.0]), if any { *r.pick(&[0.02, 0.1, 0.25, 0.5]) } else { *r.pick(&[0.02, 0.1, 0.5, 1.6]) });
+    for _ in 0..if any { r.range(0.0, 18.0) as usize } else { 0 } {
+        l.step(FRAME);
+    }
+    let from = Vec2::new(edge - side * r.range(500.0, 700.0), l.p.spot.y - r.range(0.5, 2.5) * u);
+    hand(l, from, q, secs);
+    for k in 0..(waits * 60.0) as usize {
+        l.step(FRAME);
+        if k % 4 == 0 {
+            l.p.frame();
+        }
+    }
+    let f = l.p.frame();
+    let there = Vec2::new(q.x - f.x as f32, q.y - f.y as f32);
+    let painted = there.x >= 0.0 && (there.x as usize) < f.body.w && f.body.px[there.y as usize * f.body.w + there.x as usize][3] > 0;
+    let took = l.p.pointer(Pointer::Down(q)) && painted;
+    for _ in 0..5 {
+        l.step(FRAME);
+    }
+    l.p.pointer(Pointer::Up(q));
+    l.go(1.5);
+    Some((secs, waits, took && l.p.memory.edge == 0))
+}
+/// Whoever sets out for it finds it, also when it was just about to draw back.
+#[test]
+fn whoever_sets_out_while_it_leans_out_finds_it() {
+    let (mut l, mut r) = (Life::new(at(0, 15, 0)), Rng::new(23));
+    let all: Vec<_> = (0..36).filter_map(|i| sets_out(&mut l, &mut r, i, false).map(|s| (i, s))).collect();
+    let missed: Vec<_> = all.iter().filter(|s| !s.1.2).collect();
+    assert!(all.len() > 20, "it has leaned out only {} times", all.len());
+    assert!(missed.is_empty(), "{} of {} clicks go past it (number, seconds to get there, seconds until the click): {missed:?}", missed.len(), all.len());
+}
+/// Its eye, its beak, its cheek: what they saw as they set out counts, also when it has drawn back from there meanwhile.
+#[test]
+fn it_does_not_draw_back_from_under_a_hand() {
+    let (mut l, mut r) = (Life::new(at(0, 15, 0)), Rng::new(5));
+    let all: Vec<_> = (0..80).filter_map(|i| sets_out(&mut l, &mut r, i, true).map(|s| (i, s))).collect();
+    let missed: Vec<_> = all.iter().filter(|s| !s.1.2).collect();
+    assert!(all.len() > 45, "it has leaned out only {} times", all.len());
+    assert!(missed.is_empty(), "{} of {} clicks go past it (number, seconds to get there, seconds until the click): {missed:?}", missed.len(), all.len());
+}
+/// But whoever has been busy at that edge for a while means what is there: as soon as it has drawn back that is all theirs again.
+#[test]
+fn it_draws_back_from_a_scroll_bar() {
+    let mut l = Life::new(at(0, 15, 0));
+    let mut times = 0;
+    for i in 0..6u64 {
+        let side = if i % 2 == 0 { 1.0 } else { -1.0 };
+        hidden(&mut l, side, (i / 2) as u8, 40 + i);
+        let u = l.p.unit();
+        l.p.pointer(Pointer::Move(Vec2::new(if side > 0.0 { DESK.w - 9.0 } else { 9.0 }, l.p.spot.y - 4.5 * u)));
+        l.go(1.5);
+        // (All but nothing is painted around what is small, always.)
+        let thin = |l: &mut Life| l.p.frame().body.px.iter().filter(|p| p[3] == 1).count();
+        let (rim, mut out) = (thin(&mut l), false);
+        for _ in 0..60 * 14 {
+            l.step(FRAME);
+            let far = shows(&mut l, side).0;
+            if out && far < 0.8 * u {
+                let now = thin(&mut l);
+                assert!(now < 2 * rim + 200, "size {}, side {side}: it still catches clicks at {now} places where it was, {rim} before", i / 2);
+                times += 1;
+                break;
+            }
+            out |= far > 0.9 * u;
+        }
+    }
+    assert!(times > 3, "it has leaned out only {times} times");
+}
+
 /// Where it was a moment ago a click is still meant for it. But not for long: then that place belongs to the window behind.
 #[test]
 fn its_place_is_free_again_soon_after_it_has_hidden() {
@@ -852,6 +960,43 @@ fn it_hides_where_it_is_put_down_if_that_is_an_edge() {
     assert_eq!(edge::near(&l.p), Some(1.0));
     l.p.spot = Vec2::new(1890.0, 1150.0);
     assert_eq!(edge::near(&l.p), None);
+}
+
+/// Carried from one screen to another that shows everything larger, or smaller, it takes on its other size once. A hand trembles: held on the
+/// line between the two, or halfway over the taskbar that lies there, it does not swell and shrink with that.
+#[test]
+fn between_two_screens_it_changes_its_size_once() {
+    let beside = [LEFT_ONE, RIGHT_ONE];
+    let below = [Area { h: 860.0, ..LEFT_ONE }, Area { y: 900.0, ..LEFT_ONE }];
+    for (screens, line, way) in [(beside, Vec2::new(1600.0, 600.0), Vec2::X), (below, Vec2::new(800.0, 880.0), Vec2::Y)] {
+        for scales in [[1.0, 1.5], [1.5, 1.0]] {
+            let mut l = Life::new(at(0, 15, 0));
+            play(&mut l, "idle", "", 900.0, 1);
+            l.p.areas = [0, 1].map(|i| Area { scale: scales[i], ..screens[i] }).to_vec();
+            (l.p.spot, l.p.home) = (Vec2::new(700.0, 500.0), Vec2::new(700.0, 500.0));
+            l.p.come_home();
+            let q = l.belly();
+            assert!(l.p.pointer(Pointer::Down(q)));
+            // Slowly there; right on the line for two seconds, two pixels to and fro; and on.
+            let hand = |i: usize| match i {
+                0..240 => q.lerp(line, i as f32 / 240.0),
+                240..360 => line + way * if i / 4 % 2 == 0 { -2.0 } else { 2.0 },
+                _ => line + way * (i - 360) as f32,
+            };
+            let sizes: Vec<f32> = (0..500).map(|i| {
+                l.p.pointer(Pointer::Move(hand(i)));
+                l.step(FRAME);
+                l.p.unit()
+            }).collect();
+            assert_eq!(l.p.doing(), "carry");
+            let turns = sizes.windows(2).filter(|w| (w[0] < 125.0) != (w[1] < 125.0)).count();
+            assert_eq!(turns, 1, "from {} to {}, going {way}: so often it changes its size", scales[0], scales[1]);
+            // As long as the hand trembles there, it stays as large as it was.
+            let still = &sizes[245..360];
+            let (low, high) = still.iter().fold((f32::MAX, 0.0f32), |a, u| (a.0.min(*u), a.1.max(*u)));
+            assert!(high - low < 1.0, "from {} to {}, going {way}: held there it is between {low} and {high}", scales[0], scales[1]);
+        }
+    }
 }
 
 /// Behind the edge it is still the same duck: it goes to bed, eats, and speaks at most once.

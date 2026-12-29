@@ -112,23 +112,29 @@ pub struct Brain {
     /// So long nobody was there until just now (seconds), and when that was. It has not greeted them yet.
     absent: f32,
     back: f64,
-    /// When it last spoke, whatever made it.
+    /// When it last spoke, whatever made it; and when people last typed something.
     spoke: f64,
+    typed: f64,
     /// What it is about to do was asked for by people.
     pub(crate) asked: bool,
     /// Since when something fills the whole screen (a film, a talk).
     full: Option<f64>,
     /// People have just turned its clock on or back.
-    pub(crate) jumped: bool,
+    pub(crate) jumped: Option<f64>,
     /// They have let hours go by at once without a kind word for it, and have not seen yet what that did to it.
     pub(crate) wilts: bool,
     /// Until then it takes out the right sign at once.
     pub(crate) no_slip: f64,
     /// They have just said that it may start with the computer.
     promised: bool,
-    /// The last new year it has spoken of (Now::date); and the one that came while they had their hands full.
+    /// The last new year it has spoken of (Now::date); and the one that came while they had their hands full. The last evening on which
+    /// it has told them that it stays up.
     pub(crate) new_year: u32,
     missed: u32,
+    watch: u32,
+    /// On the last day of a year: they have had it put up its board for the new one, and have not told it otherwise since. It takes that
+    /// up again whenever its wings are free.
+    board: bool,
     /// On the last day of a year: from then on it may have a look under the last page again.
     pub(crate) peek: f64,
     /// When its menu was opened, until it is closed again.
@@ -159,7 +165,7 @@ impl Brain {
     }
     /// The clock on the wall was set: everything is as far away as before.
     pub(crate) fn shift(&mut self, secs: f64) {
-        for t in [&mut self.big, &mut self.stroll, &mut self.talk, &mut self.hint, &mut self.up_until, &mut self.nap_until, &mut self.put_down, &mut self.at_work, &mut self.spoke_of_rest, &mut self.spoke, &mut self.back, &mut self.yawned, &mut self.no_slip, &mut self.menu, &mut self.peek] {
+        for t in [&mut self.big, &mut self.stroll, &mut self.talk, &mut self.hint, &mut self.up_until, &mut self.nap_until, &mut self.put_down, &mut self.at_work, &mut self.spoke_of_rest, &mut self.spoke, &mut self.typed, &mut self.back, &mut self.yawned, &mut self.no_slip, &mut self.menu, &mut self.peek] {
             *t += secs;
         }
         if let Some(t) = &mut self.tired {
@@ -184,7 +190,12 @@ impl Pet {
         let t = self.now.unix;
         // Just out of the egg, late in the evening: people have only begun to know it.
         let new = (0.0..30.0 * MINUTE).contains(&(t - self.memory.born));
-        t < self.brain.nap_until || !new && t >= self.brain.up_until && (night(&self.settings, &self.now) || self.sleeps_in())
+        t < self.brain.nap_until || !new && t >= self.brain.up_until && !self.sees_it_in() && (night(&self.settings, &self.now) || self.sleeps_in())
+    }
+    /// With its board for the new year it does not go to bed on the last evening of the old one: it stays up until that is over, and a
+    /// little longer, whatever its wings are needed for meanwhile.
+    fn sees_it_in(&self) -> bool {
+        self.brain.board && last_day(self.now)
     }
     /// How loud a shell plays its sounds. At night others are in bed, even if it is up; and so it is when it takes a nap: then
     /// 8 dB less, about half as loud to the ear.
@@ -226,6 +237,10 @@ impl Pet {
     }
     pub fn wish(&mut self, w: Wish) {
         self.brain.wish = Some(w);
+        // (A sign that they have chosen stays when their time machine is back.)
+        if let (Wish::Sign(_), Some(b)) = (w, &mut self.before) {
+            b.shows = false;
+        }
         // Whatever comes of it, called from the pond or out of its bed: it is for them.
         self.own = false;
         // It had lost all heart, and they want something with it: that counts from this moment on. Else it would lie down in the
@@ -264,7 +279,7 @@ impl Pet {
         b.up_until = b.up_until.max(self.now.unix + long * MINUTE);
     }
     pub(crate) fn sent_to_bed(&mut self) {
-        (self.brain.up_until, self.brain.to_bed) = (0.0, true);
+        (self.brain.up_until, self.brain.to_bed, self.brain.board) = (0.0, true, false);
         // By day, or just out of its egg, it would not go by itself.
         if !self.bedtime() {
             self.brain.nap_until = self.now.unix + 45.0 * MINUTE;
@@ -349,8 +364,10 @@ pub fn next(p: &mut Pet) -> Box<dyn Act> {
     }
     // Sad, it does not get up between one while at its puddle and the next.
     let mopes = p.doing() == "low" && gloom::mopes(&p.mood);
+    let board = p.sees_it_in();
     if p.doing() != "idle" && !mopes {
         return Box::new(Idle::new(match p.mood.band() {
+            _ if board => p.rng.range(4.0, 8.0),
             _ if young => p.rng.range(8.0, 20.0),
             Band::Happy => p.rng.range(18.0, 50.0),
             Band::Calm => p.rng.range(25.0, 70.0),
@@ -365,6 +382,10 @@ pub fn next(p: &mut Pet) -> Box<dyn Act> {
         if let Some(a) = edge::back(p) {
             return a;
         }
+    }
+    // Its board for the new year goes up again. (What it has just said is read first.)
+    if board && !w.typing && !w.hush {
+        return if p.words().is_none() { Box::new(sign::Play::again(true)) } else { Box::new(Idle::new(3.0)) };
     }
     // Hours without a kind word have brought it down so far that people can see it, if they are there.
     if !w.typing && !w.hush && w.quiet < 120.0 && p.mood.wilts() {
@@ -452,16 +473,51 @@ fn near(p: &Pet) -> bool {
     p.hand.pointer.is_some_and(|q| q.distance(p.spot) < 260.0 * p.area().scale)
 }
 
+/// Whoever has typed something in the last so many seconds may be writing to somebody; from this hour on it does not wait for that any more.
+const WRITES: f64 = 60.0;
+const LAST: u8 = 21;
+/// From this hour on it is the last evening of a year.
+const EVE: u8 = 17;
+/// Which new year people wish each other just now (see `lines::new_year`), and how many days of it have gone by: 0 on its first day, -1 on
+/// the day before.
+fn new_year_of(now: Now) -> Option<(Say, i64)> {
+    crate::lines::new_year(now).map(|(s, first)| (s, now.date() as i64 - first as i64))
+}
+/// The last day of a year, until the new one is a few minutes old. (Its days begin at five.)
+fn last_day(now: Now) -> bool {
+    new_year_of(now).is_some_and(|(_, day)| day == -1 && now.hour >= 5 || day == 0 && (now.minutes() as f64) < WOKEN)
+}
 /// What it says once in its life: three hints, to people who have not found out by themselves; and on the third day a
-/// question.
+/// question. Once at every turn of the year, too: when people write to each other, on the evening before and on the first day, and for two
+/// more days after the lunar new year.
 fn once(p: &mut Pet, w: World) -> Option<Say> {
+    let year = new_year_of(p.now);
+    if year.is_none() {
+        p.memory.knows &= !Memory::WISHED;
+    }
     let (t, knows) = (p.now.unix, p.memory.knows);
-    if t < p.brain.hint || t - p.brain.spoke < HINT || !p.settings.talk || w.typing || w.hush || w.quiet > THERE || p.mood.band() < Band::Calm {
+    if t < p.brain.hint || t - p.brain.spoke < HINT || !p.settings.talk || w.typing || w.hush || w.quiet > THERE || p.mood.band() < Band::Low {
         return None;
     }
+    // (By the evening nobody may have touched it all day. In low spirits it gives no hints; but of a new year there is only one.)
+    let calm = p.mood.band() > Band::Low;
     let days = p.now.date() as i64 - p.now.later(p.memory.born - t).date() as i64;
     let asks = p.can_autostart && !p.settings.autostart && days >= 2 && w.quiet < 10.0;
-    let all = [(Say::HintPinch, Memory::PINCHED, true), (Say::HintLift, Memory::LIFTED, true), (Say::HintMenu, Memory::MENU, true), (Say::AskAutostart, Memory::ASKED, asks)];
+    let turns = year.filter(|(s, day)| match *day {
+        -1 => p.now.hour >= EVE,
+        day => day == 0 || *s == Say::Spring && (1..=2).contains(&day),
+    });
+    let year = if turns.is_some_and(|y| y.0 == Say::Spring) { Say::AskSpring } else { Say::AskYear };
+    // They write to somebody just then: it waits until a whole minute has gone by since the last key. If there is no such minute all
+    // evening, a short pause is enough.
+    let turns = turns.is_some() && (t - p.brain.typed >= WRITES || p.now.hour >= LAST);
+    let all = [
+        (Say::HintPinch, Memory::PINCHED, calm),
+        (Say::HintLift, Memory::LIFTED, calm),
+        (Say::HintMenu, Memory::MENU, calm),
+        (year, Memory::WISHED, turns),
+        (Say::AskAutostart, Memory::ASKED, asks && calm),
+    ];
     let (s, bit, _) = all.into_iter().find(|(_, bit, now)| knows & bit == 0 && *now)?;
     p.memory.knows |= bit;
     p.ask(Ask::Save);
@@ -587,11 +643,23 @@ pub fn urge(p: &mut Pet) -> Option<Box<dyn Act>> {
     if p.words().is_some() {
         p.brain.spoke = t;
     }
+    if p.world.typing {
+        p.brain.typed = t;
+    }
+    // (While they are out it holds up another one for them; and marks it gives itself. Sent to bed it still has it in its wings for a moment.)
+    let kept = p.sign.as_ref().filter(|s| s.stays() && (sign::LEAVING..sign::CHOICES).contains(&s.text()));
+    p.brain.board = last_day(p.now) && !p.brain.to_bed && kept.map_or(p.brain.board, |s| s.text() == sign::NEW_YEAR);
     // Somebody was kind to it meanwhile. Or it does not get up for that, in its bed.
     p.brain.wilts &= p.brain.cares == p.mood.cares && !p.asleep() && p.gone().is_none();
     // It notices when people turn its clock: often enough nothing else tells them that anything has happened. (Hours alone do.
-    // They are no joke.)
-    if std::mem::take(&mut p.brain.jumped) && !p.world.hush {
+    // They are no joke.) If there is a sign to be put away at that hour, or to be taken out again, it says so after that: whatever it says
+    // before is over as soon as a sign moves. (Where the hours are to be seen in it, it says nothing, and does not make up for that later.)
+    let moves = |p: &Pet, at: f64| {
+        let begins = matches!(p.brain.wish, Some(Wish::Sign(_) | Wish::SignDown)) || p.holds() && t - at < 0.5;
+        !p.brain.wilts && (begins || p.doing() == "sign" && p.act.busy())
+    };
+    let jumped = p.brain.jumped.is_some_and(|at| p.world.hush || !moves(p, at)) && p.brain.jumped.take().is_some();
+    if jumped && !p.world.hush {
         if p.hidden {
             p.ask(Ask::Show);
         }
@@ -611,7 +679,7 @@ pub fn urge(p: &mut Pet) -> Option<Box<dyn Act>> {
     // In a hand it can do nothing else, but go. And just past the reeds it hears nothing before it is at the pond.
     let deaf = p.held() || p.doing() == "leave" && p.gone().is_some();
     match p.doing() {
-        "sign" | "held" | "react" | "snap" | "carry" | "drop" | together::BALK => {}
+        "sign" | "held" | "react" | "snap" | "carry" | "drop" | "midnight" | together::BALK => {}
         // Carried to the edge of the screen it comes out again for that, and goes back there when it is done.
         "edge" => p.recall(),
         _ => p.brain.owes = None,
@@ -667,6 +735,17 @@ pub fn urge(p: &mut Pet) -> Option<Box<dyn Act>> {
     if p.asleep() || p.hidden || p.world.hush {
         return None;
     }
+    // Its hour has come, but tonight it sees the old year out. They hear of that once, as soon as they have a moment. (Not in quiet company.
+    // And whoever just comes back hears that, and no hello besides. But if it had a sign up for them meanwhile, they hear about that first.)
+    let owes = p.sign.as_ref().is_some_and(|s| s.owes());
+    let eve = p.now.hour >= EVE && night(&p.settings, &p.now) && p.sees_it_in() && p.brooding().is_none() && !owes;
+    if eve && p.brain.watch != p.now.date() && quiet < THERE && !p.world.typing && t - p.brain.spoke > HINT && p.mood.band() >= Band::Low {
+        p.brain.watch = p.now.date();
+        if p.settings.talk {
+            p.say(Say::Watch);
+            p.brain.spoke = t;
+        }
+    }
     // With a sign in its wings it stands beside its egg until it may put that down.
     if let Some(left) = p.brooding().filter(|_| !p.holds()) {
         if p.doing() != "brood" {
@@ -696,18 +775,24 @@ pub fn urge(p: &mut Pet) -> Option<Box<dyn Act>> {
         return Some(a);
     }
     let mute = t - p.brain.spoke < silence(p.mood.band()) * MINUTE;
-    if quiet < 5.0 && p.brain.absent > 600.0 && !p.world.typing && p.doing() != "gloom" {
-        return Some(Box::new(meet::Hello::again(std::mem::take(&mut p.brain.absent)).mute(mute)));
-    }
-    if full.is_some_and(|f| t - f > 5.0 * MINUTE) {
-        return Some(Box::new(meet::Hello::show_over().mute(mute)));
+    let back = quiet < 5.0 && p.brain.absent > 600.0 && !p.world.typing && p.doing() != "gloom";
+    // (A film may end when nobody is there. Then a sign that says so stays up; and when they are back that has its own word for them, now.)
+    let out = p.sign.as_ref().is_some_and(|s| s.stands_in() || s.stays() && s.text() < sign::LEAVING && quiet >= 5.0);
+    if back || !out && full.is_some_and(|f| t - f > 5.0 * MINUTE) {
+        let absent = if back { std::mem::take(&mut p.brain.absent) } else { 0.0 };
+        // It does not put its board for the new year down for that: it greets them from there.
+        if p.holds() && p.sees_it_in() {
+            let says = if back { Say::Returned } else { Say::ShowOver };
+            return Some(Box::new(sign::Hold::back((!mute && p.settings.talk).then_some(says))));
+        }
+        return Some(Box::new(if back { meet::Hello::again(absent) } else { meet::Hello::show_over() }.mute(mute)));
     }
     if p.doing() == "idle" {
         finds(p);
     }
     // What it has for them, to say or to give, waits until they are here and it has nothing else to do. (After quiet
     // company that has to wait like its hints: see `hatches`.)
-    let idle = matches!(p.doing(), "idle" | "low") && p.words().is_none() && p.worn.as_ref().is_none_or(|w| !w.waits()) && t >= p.brain.hint;
+    let idle = matches!(p.doing(), "idle" | "low") && p.words().is_none() && !p.worn.iter().flatten().any(|w| w.waits()) && t >= p.brain.hint;
     if !idle || quiet >= 5.0 || p.world.typing || night(&p.settings, &p.now) {
         return None;
     }
@@ -773,7 +858,16 @@ fn new_year(p: &mut Pet) -> Option<Box<dyn Act>> {
             // That is its greeting, too.
             p.brain.absent = 0.0;
             let says = if night { Say::Midnight } else { Say::NewYear };
-            return Some(Box::new(year::Midnight::new(turns, (!told).then_some(says))));
+            // Its board for the new year it puts away only for a moment. If a finger cuts in, it does not forget that. Whoever has come with
+            // the time machine sees all of that night: it takes the board out by itself.
+            let mut board = p.sees_it_in() || p.sign.as_ref().is_some_and(|s| s.text() == sign::NEW_YEAR);
+            if let Some(b) = p.before.as_mut().filter(|_| turns && p.sign.is_none()) {
+                (board, b.shows) = (true, b.sign != Some(sign::NEW_YEAR as u8));
+            }
+            if board {
+                (p.brain.owes, p.brain.no_slip) = (Some(Wish::Sign(sign::NEW_YEAR as u8)), p.now.unix + 600.0);
+            }
+            return Some(Box::new(year::Midnight::new(turns, (!told).then_some(says)).board(board)));
         }
     } else if night && !told && (!late || year::cramped(p)) {
         // There is no room for a calendar, or somebody has cut in when the page was off.
@@ -873,6 +967,13 @@ fn called(p: &mut Pet) -> Box<dyn Act> {
 fn grant(p: &mut Pet, w: Wish) -> Option<Box<dyn Act>> {
     let t = p.now.unix;
     let out = p.gone().is_some();
+    if w == Wish::SignDown {
+        // (Also while it has only put it away to tear the last page off its calendar.)
+        p.brain.board = false;
+        if p.doing() == "midnight" {
+            p.touches.push(Touch::Bare);
+        }
+    }
     // Still in its shell, or just coming out: the wish waits until it can stand, and that is soon.
     if p.doing() == "egg" && !matches!(w, Wish::Quit | Wish::Hide | Wish::Show) {
         p.brain.wish = Some(w);
@@ -1007,10 +1108,12 @@ fn grant(p: &mut Pet, w: Wish) -> Option<Box<dyn Act>> {
             if p.bedtime() {
                 p.stay_up();
             }
-            if let Some(b) = &mut p.before {
+            if let Some(b) = p.before.as_mut().filter(|b| !b.shows) {
                 b.sign = Some(k);
             }
-            Some(Box::new(sign::Play::fetch(p, k as usize)))
+            // (Back from another hour it has something to say about that, and not about its sign.)
+            let mute = p.brain.jumped.is_some();
+            Some(Box::new(sign::Play::fetch(p, k as usize).mute(mute)))
         }
         Wish::SignDown => {
             if let Some(b) = &mut p.before {

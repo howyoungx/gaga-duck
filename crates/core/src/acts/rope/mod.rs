@@ -9,7 +9,7 @@
 use super::{Act, Ctx, Flow, Room};
 use crate::canvas::Canvas;
 use crate::fx::Bit;
-use crate::hud::{catches, round, Hud, Raised};
+use crate::hud::{catches, round, strip_catches, Hud, Raised};
 use crate::lines::Say;
 use crate::mood::Care;
 use crate::pet::{Ask, Means};
@@ -1233,7 +1233,6 @@ impl Rope {
     /// What goes on by itself: notes, hearts, dust.
     fn after(&mut self, c: &mut Ctx) {
         self.hud.hint = self.prompt(c);
-        self.hud.fingers = c.means == Means::Touch;
         // The key is there while it waits for them. (But of all that can be read there is only a little at a time: a count and a sign,
         // or a count and what the duck says, are enough.)
         let alone = self.rules.n == 0 || self.hud.hint.is_none() && c.bubble.words().is_none();
@@ -1314,6 +1313,19 @@ impl Rope {
             _ => false,
         }
     }
+    /// Fingers do not hover, and come down where they hide nothing: below its feet, when it has been put down in the middle of the screen.
+    /// There a press is a jump as well, down to the edge of the screen; and so is the very first one, or the next after a trip, for that is
+    /// what the sign asks for. The board asks for one more at the end of a round, as long as it is held up. But when nobody has pressed for
+    /// so long they may want to move the page.
+    fn beneath(&self) -> bool {
+        let p = &self.people;
+        self.hud.fingers && self.hud.below > 0.0 && !p.with_keys() && p.air.is_none() && match self.scene {
+            Scene::Enter => true,
+            Scene::Play => p.count.is_some() || !p.held && p.waited() < people::ASKED,
+            Scene::End(e) => self.t < e.board() + people::ASKED,
+            _ => false,
+        }
+    }
     /// And then there is the one spot on which a hand still rests that has just pressed, wherever that is. It may be on the sign or on the
     /// board, and those are gone as soon as the rope goes round: the next press there is a jump as well. And people press once more before
     /// they have seen that it is over, or twice where once would do.
@@ -1357,6 +1369,7 @@ impl Act for Rope {
             self.rules.shift(ms - 16.7);
         }
         let heard = c.cues.len();
+        self.hud.hands(c);
         if self.game {
             self.input(c);
         }
@@ -1438,11 +1451,12 @@ impl Act for Rope {
         self.staged() || self.scene == Scene::Walk
     }
     fn room(&self) -> Room {
+        let room = Room { down: if self.hud.fingers { ROOM.down.max(self.hud.below) } else { ROOM.down }, ..ROOM };
         match self.scene {
             // Up it goes; and the board is held up there, until it has sunk again, and until the hand has gone that has pressed up there.
-            Scene::End(_) => Room { up: TALL, ..ROOM },
-            _ if self.staged() && (self.hud.boards() || self.rests().is_some_and(|at| at.y > ROOM.up - self.people.palm)) => Room { up: TALL, ..ROOM },
-            _ if self.staged() => ROOM,
+            Scene::End(_) => Room { up: TALL, ..room },
+            _ if self.staged() && (self.hud.boards() || self.rests().is_some_and(|at| at.y > ROOM.up - self.people.palm)) => Room { up: TALL, ..room },
+            _ if self.staged() => room,
             _ => Room { up: 2.95, ..Room::default() },
         }
     }
@@ -1530,6 +1544,10 @@ impl Act for Rope {
             for (mid, half) in self.hud.spots(u, self.peak.get()).into_iter().flatten() {
                 catches(c, Hud::spot(cam, mid), half * u, |_| 1.0);
             }
+        }
+        if self.beneath() {
+            let deep = self.hud.below * 0.5;
+            strip_catches(c, Hud::spot(cam, -Vec2::Y * deep), Vec2::new(stage::REACH, deep) * u);
         }
         if let Some(at) = self.rests() {
             catches(c, Hud::spot(cam, at), Vec2::splat(self.people.palm * u), round);

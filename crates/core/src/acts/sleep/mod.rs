@@ -11,6 +11,7 @@ use super::{Act, Ctx, Flow, Room, Touch};
 use crate::brain;
 use crate::canvas::Canvas;
 use crate::look;
+use crate::memory::Memory;
 use crate::pose::Pose;
 use crate::props::bed::stage::{self, Cap, Stage};
 use crate::props::bed::{self, Kit, Lit, Moment};
@@ -261,7 +262,14 @@ impl Sleep {
         self.clock = c.now.unix;
         let in_bed = self.beat >= Beat::Hop;
         self.beside(c);
-        self.stage.off = if in_bed { Vec2::ZERO } else { Vec2::new(0.8, 0.0) - self.stand };
+        self.stage.off = if in_bed {
+            Vec2::ZERO
+        } else if c.memory.knows & Memory::BERTH != 0 {
+            // (It may be on a little walk: the bed is not.)
+            (*c.home - c.spot) / c.full()
+        } else {
+            Vec2::new(0.8, 0.0) - self.stand
+        };
         self.stage.off += self.strays(c);
         self.way = (self.stage.off + self.stand).length();
         if in_bed {
@@ -275,10 +283,13 @@ impl Sleep {
             self.stage.tilt = TILT;
         }
     }
-    /// Room enough beside the bed? Else it falls down right behind the duck.
+    /// Room enough beside the bed? Else it falls down right behind the duck. (Where people have pulled it once it has to come down again,
+    /// also near the left edge of the screen.)
     fn beside(&mut self, c: &Ctx) {
-        let wide = c.area.w > (SPAN - STAND.x + stage::reach().right) * c.full();
-        self.stand = if wide { STAND } else { stage::seen_at(BESIDE) };
+        let left = (SPAN - STAND.x) * c.full();
+        let there = c.memory.knows & Memory::BERTH == 0 || c.home.x - c.area.x > left;
+        let wide = c.area.w > left + stage::reach().right * c.full();
+        self.stand = if wide && there { STAND } else { stage::seen_at(BESIDE) };
     }
     /// So far (duck units) the bed would have to move for all of it to be on this screen, and the duck beside it as long as
     /// that stands there. Either may still be growing: it is the size they are going to have that counts.
@@ -470,6 +481,9 @@ impl Act for Sleep {
     fn firm(&self) -> bool {
         // On its feet it can be picked up; out of the bed nobody drags it.
         self.in_bed() || !self.play.far
+    }
+    fn hauls(&self) -> bool {
+        self.beat == Beat::Asleep
     }
     fn bedded(&self) -> bool {
         self.beat >= Beat::Reach && self.beat < Beat::Rise

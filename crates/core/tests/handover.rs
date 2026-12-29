@@ -72,7 +72,7 @@ const FINE: &[(&str, f64, f64, &str)] = &[
     ("do hide,leak+screen with a hand", 16.50, 16.65, "its wing comes down, and out from behind its belly"),
     ("do belly,prone is cut short after 22", 21.95, 22.10, "just then it opens its eyes, and after the first picture of that it is cut short"),
     ("the end of do read,hat with the pointer", 28.68, 28.83, "plop, and its face looks out of the mouth of the fish"),
-    ("the end of do hide,chicks", 19.50, 19.65, "it goes from one place to another behind its cloud, which is as white as its down"),
+    ("the end of do hide,chicks", 19.85, 20.00, "it goes from one place to another behind its cloud, which is as white as its down"),
     ("egg", 2.85, 3.00, "it turns round in its egg, and the shell before it is as good as white there"),
     ("food 4 is held at 2.8, 1.6", 3.78, 3.93, "it stretches its neck, and gets there with three pixels in a picture"),
 ];

@@ -4,7 +4,7 @@ use super::night::LIGHT;
 use super::*;
 use crate::face::Eye;
 use crate::hand::give;
-use crate::lines::Say;
+use crate::lines::{lines, Say};
 use crate::mood::Care;
 use crate::props::bed::quilt;
 use crate::synth::Sound;
@@ -26,6 +26,11 @@ const LONG: f32 = 1.03;
 /// cloth.
 const TUG: f32 = 0.17;
 const LIFT: f32 = 0.6;
+/// Its bed has been put down: so long after that it has one more thing to say, if what it has said on the way has been read by then; and
+/// so much later it is not about that any more. So long it mumbles.
+const STOPS: [f32; 2] = [1.0, 4.0];
+const READ: f32 = 1.8;
+const MUMBLES: f32 = 1.4;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum On {
@@ -39,8 +44,15 @@ enum On {
 
 #[derive(Default)]
 pub(super) struct Play {
-    /// Pulled so far that it comes along, if it is on its feet.
+    /// Pulled so far that it comes along, if it is on its feet. In bed all of that does, and it has said something about that.
     pub far: bool,
+    hauled: bool,
+    /// Those words have been heard on this way. And seconds since the bed was put down after that, as long as it still has to say
+    /// something about it; then, seconds since it has. How firmly its eyes stay shut meanwhile (0 to 1).
+    rides: bool,
+    stops: Option<f32>,
+    asks: Option<f32>,
+    shut: f32,
     /// How near it is to waking up, 0 to 1.
     awake: f32,
     /// Seconds since: a smack of the lips, an eye opened (and which, for how long), it turned its back to us.
@@ -70,9 +82,10 @@ pub(super) struct Play {
     /// How far the corner of the quilt is lifted; seconds the pointer has rested there.
     invite: f32,
     waits: f32,
-    /// Where the scene was in the last step, seconds it has not been moved, and how it swings when it is.
+    /// Where the scene was in the last step, seconds it has not been moved, and how it swings when it is. And where it fell asleep.
     pub spot: Vec2,
     pub rests: f32,
+    pub from: Option<Vec2>,
     cradle: Spring,
 }
 
@@ -82,7 +95,7 @@ impl Play {
         self.on.is_some()
     }
     pub fn lively(&self) -> bool {
-        self.eye.is_some() || self.smack.is_some() || self.on.is_some() || self.back.is_some_and(|t| t < 1.2 || t > 5.5) || (0.01..0.99).contains(&self.invite)
+        self.eye.is_some() || self.stops.is_some() || self.asks.is_some() || self.smack.is_some() || self.on.is_some() || self.back.is_some_and(|t| t < 1.2 || t > 5.5) || (0.01..0.99).contains(&self.invite)
             || (0.001..0.999).contains(&self.wing) || self.poked.iter().any(|t| (0.001..3.5).contains(t)) || self.tug.x.length() > 0.002 || self.tug.v.length() > 0.02 || self.press.x.length() > 0.004 || self.press.v.length() > 0.02 || self.rests < 1.0 || self.covers
     }
 }
@@ -163,7 +176,9 @@ impl Sleep {
             if let Some(i) = [Region::FootL, Region::FootR].iter().position(|r| hold == Some(*r)) { self.play.poked[i] = 0.001 }
         }
         self.play.held = hold.is_some();
+        self.hauled(c);
         self.answers(c);
+        self.stops(c);
         self.tugs(c);
         self.feet(c);
         self.covers(c);
@@ -232,6 +247,49 @@ impl Sleep {
             p.smack = Some(0.0);
             self.burst(c);
         }
+    }
+    /// They draw all of its bed along by its cheek, or by a post. Very well: but nobody has said anything about getting up.
+    fn hauled(&mut self, c: &mut Ctx) {
+        let p = &mut self.play;
+        let tows = c.hand.tows.is_some_and(|way| way > c.unit);
+        if (p.held && p.far || tows) && !p.hauled {
+            p.hauled = true;
+            c.sound(Sound::Hum, 0.82, 0.3);
+            if !c.world.hush { c.tell(Say::Hauled) }
+        }
+        p.hauled &= p.held || tows;
+        // (If it peeps, that is over now.)
+        if let Some((t, _, long)) = p.eye.as_mut().filter(|_| p.hauled) {
+            *long = long.min(*t);
+            *t += 2.0 * c.dt;
+        }
+    }
+    /// The bed stands again. It does not wake up for that, but it would like to know where this is.
+    fn stops(&mut self, c: &mut Ctx) {
+        let p = &mut self.play;
+        let mumbled = c.bubble.words().map(|w| lines(Say::Hauled).iter().any(|l| l.0 == w));
+        p.rides |= p.hauled && mumbled == Some(true);
+        if !p.hauled && std::mem::take(&mut p.rides) { p.stops = Some(0.0) }
+        // (Whoever takes hold of it again is not there yet; and it does not talk into anything else.)
+        p.stops = p.stops.map(|t| t + c.dt).filter(|t| !p.held && *t < STOPS[1] && mumbled != Some(false));
+        let free = c.settings.talk && !c.world.hush && !c.world.typing;
+        if p.stops.is_some_and(|t| t > STOPS[0]) && p.rests > 0.5 && c.bubble.stood().is_none_or(|t| t > READ) {
+            p.stops = None;
+            if free {
+                p.asks = Some(0.0);
+                c.sound(Sound::Whisper, 0.90, 0.25);
+                c.tell(Say::Arrived);
+            }
+        }
+        let q = &mut *c.pose;
+        if let Some(t) = &mut p.asks {
+            *t += c.dt;
+            q.beak = q.beak.max(0.30 * smooth(0.1, 0.2, *t) * smooth(MUMBLES, MUMBLES - 0.3, *t) * (*t * 17.0).sin().max(0.0));
+        }
+        // Neither does it peep: all of this is said with its eyes shut.
+        glide(&mut p.shut, if p.hauled || p.stops.is_some() || p.asks.is_some() { 1.0 } else { 0.0 }, 0.05, c.dt);
+        q.face.eye.iter_mut().for_each(|e| e.upper = e.upper.min(lerp(e.upper, Eye::ASLEEP.upper, p.shut)));
+        p.asks = p.asks.filter(|t| *t < 3.0);
     }
     /// What it does about it.
     fn answers(&mut self, c: &mut Ctx) {

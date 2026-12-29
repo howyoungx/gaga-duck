@@ -135,7 +135,7 @@ impl Balks {
         p.head += vec3(-0.26, 0.22 * side, 0.0) * sees * (1.0 - lifts);
         face(p, &mien::SHY, -0.7 * side, 0.4, lifts);
         p.squash += 0.05 * hold(t, 0.28, 0.06, 0.12);
-        if c.at(0.34) {
+        if c.at(0.20) {
             tell(c, "jam");
         }
         for h in hits {

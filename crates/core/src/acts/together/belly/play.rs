@@ -8,6 +8,7 @@ use crate::acts::together::{find, lines, Both};
 use crate::acts::{Act, Ctx, Flow, Room, Touch};
 use crate::canvas::Canvas;
 use crate::face::Eye;
+use crate::look::NECK;
 use crate::fx::Bit;
 use crate::mien;
 use crate::pet::{Ask, Means, UNITS};
@@ -21,6 +22,7 @@ use crate::synth::Sound;
 use crate::util::{back_out, bump, glide, hold, lerp, part, smooth, Wob};
 use glam::{vec2, vec3, Vec2, Vec3};
 use std::cell::OnceCell;
+use std::f32::consts::FRAC_PI_2;
 use std::rc::Rc;
 
 /// What goes on, one after the other. (What is left out for those who are tired of it, or when nobody has come, `after` knows.)
@@ -84,6 +86,8 @@ const SKY: f32 = 70.0;
 /// Between two sentences (seconds), and a little more where nobody has poked its belly.
 const APART: f32 = 2.0;
 const BY_ITSELF: f32 = 2.4;
+/// So long the truth stands there.
+const TOLD: f32 = 1.9;
 /// So far they have to draw, all in all (pixels at 100%): whoever only clicks has not begun.
 const LEAST: f32 = 3.0;
 /// So long after they have lifted the crayon it is taken for done (seconds); at so many strokes, or pixels at 100%, it surely is.
@@ -103,6 +107,29 @@ const WAX: f32 = 900.0;
 const LONG: f32 = 20.0;
 /// So long after somebody has only clicked it has a word about that (seconds); and then the crayon shows what else could be done here.
 const DOTTED: f32 = 0.80;
+/// While its belly has the word a press on that is a tickle, as ever. A hand that has gone on so far without letting go draws (pixels at
+/// 100%): one with a mouse, and a finger. (A click hardly moves a mouse by three, and Windows itself calls it dragging from four on. A
+/// finger rolls while it presses: telephones allow it eight to ten.)
+const SLIDE: [f32; 2] = [5.0, 10.0];
+/// Whether a hand that has just come down is going to draw or to poke is not known before it has slid that far, or has been there for so long
+/// (seconds). Until then it does not go on to where nobody could draw.
+const UNSURE: f32 = 0.35;
+/// The crayon has been put away by then: so soon it is in their hand all the same (seconds). They lift it, and it stays there for a moment,
+/// for whoever only sets it down anew; then its wing comes for it. And so much later all goes on that has waited for that.
+const LEAPS: f32 = 0.05;
+const LINGERS: f32 = 0.30;
+const RESTS: f32 = 0.55;
+/// For so long it waits for their hand in one round, all in all (seconds): then the crayon is taken out of that, a slide is a tickle again, and it
+/// comes to its end. But as often as its belly has asked for more they get at least so much of that, and wax for so many pixels at 100%:
+/// what it asks for can be done.
+const WAITS: f32 = 15.0;
+const GIVES: f32 = 4.0;
+const SPARE: f32 = 300.0;
+/// So often its beak has had enough of that; after that they draw without a word. And so long what its belly says to that stands there.
+const TRADES: u32 = 3;
+const READS: f32 = 2.0;
+/// The same where nobody could draw in what follows: people have to hear that, and to get there with their hand.
+const ASKS: f32 = 4.0;
 /// So high on its belly is what people draw there, as a rule (at rest).
 pub const MIDDLE: f32 = 0.30;
 /// So far it bends over its belly to cover that: its shoulders come to the front, and from there its wings go down to it.
@@ -177,6 +204,12 @@ struct Stick {
     held: f32,
     /// It is being put away, for so long already. Below 0: not yet.
     away: f32,
+    /// It has slipped out of the air (`Belly::falls`); and so much of its shadow is on the ground.
+    fell: bool,
+    shade: f32,
+    /// It is away, and so far it looks out from there (0 to 1), on this side (1: the right of the picture, -1: the left).
+    peeks: f32,
+    out: f32,
     /// Where its tip is while it is in nobody's wing, on the stage. And the dot of its skin that it touches just now, or how much of the
     /// way to that it has gone (0 to 1).
     tip: Vec3,
@@ -185,8 +218,76 @@ struct Stick {
     deep: f32,
     /// Its skin faces this way where it touches that. Zero: it does not.
     off: Vec3,
-    /// Somebody has just taken it: so it was seen then, and so much of the way from there to their hand it still has to go (1 to 0).
-    from: Option<(crayon::At, f32)>,
+    /// Somebody has just taken it: so it was seen then, and so much of the way from there to their hand it still has to go (1 to 0); all of
+    /// that takes so long (seconds). From behind its back that way goes over this place, around its side.
+    from: Option<(crayon::At, Option<Vec3>, f32)>,
+    takes: f32,
+}
+
+/// What people add to the face while its belly has the word. All else waits for that; and then the two of them have a word about it.
+struct More {
+    /// Their hand is at it just now (where: `Belly::hand`). They have done that before in this round.
+    draws: bool,
+    any: bool,
+    /// So long ago they have lifted the crayon; and for so long all else has waited for their hand, in this round (seconds). So long it does
+    /// that, and so far they may draw in all (pixels at 100%).
+    rest: f32,
+    kept: f32,
+    may: f32,
+    wax: f32,
+    /// That is used up, and the crayon has been taken out of a hand that has not let go yet.
+    held: bool,
+    /// Nobody has said anything about the last stroke yet; that has come in this beat, and there all had been said.
+    new: Option<(Beat, bool)>,
+    /// How often its beak has had enough of that. Who has the word about it just now (1: its beak, 2: its belly), and for how long.
+    trades: u32,
+    turn: u32,
+    since: f32,
+    /// They press it already, but could not draw there until now: here their hand was then (on the stage), and there their line begins.
+    from: Option<Vec2>,
+    /// They have drawn where its words hung: those got out of the way, and nobody has read them.
+    unread: bool,
+    /// It says that there is no crayon left; and which line of that it was.
+    hides: bool,
+    line: usize,
+    /// What waits had been said.
+    said: bool,
+    /// So much of all else stands still; and so much of that is for their hand (0 to 1).
+    waits: f32,
+    still: f32,
+    /// So far a hand has to slide until it draws (duck units).
+    far: f32,
+    /// Its own time.
+    t: f32,
+}
+impl Default for More {
+    fn default() -> Self {
+        More { draws: false, any: false, rest: 9.0, kept: 0.0, may: WAITS, wax: WAX, held: false, new: None, trades: 0, turn: 0, since: 0.0, from: None, unread: false, hides: false, line: 0, said: false, waits: 0.0, still: 0.0, far: 1.0, t: 0.0 }
+    }
+}
+impl More {
+    /// For their hand, and for a moment longer: they may set the crayon down once more.
+    fn hand(&self) -> bool {
+        self.draws || self.rest < RESTS
+    }
+    /// They have had their share, `drawn` so far.
+    fn enough(&self, drawn: f32) -> bool {
+        self.kept >= self.may || drawn >= self.wax
+    }
+}
+
+/// A line that has only just been begun: its belly moves away under it for a moment longer.
+struct Early {
+    /// The lines from before that.
+    before: Vec<Vec<Dot>>,
+    /// Where their hand has been since (on the desktop, at 100%).
+    path: Vec<Vec2>,
+    /// Where each of its dots was laid down (pixels).
+    there: Vec<Vec2>,
+    /// So long it has been as large as it gets.
+    still: f32,
+    /// It was getting larger just then, or in the middle of something: that goes on when they have lifted the crayon.
+    grows: bool,
 }
 
 pub struct Belly {
@@ -199,7 +300,7 @@ pub struct Belly {
     /// Its sentence for this beat has been said. And so long nobody has said anything.
     said: bool,
     quiet: f32,
-    /// How many of the four that it may say when nobody has come are gone.
+    /// So often it or its belly has said something so far.
     words: u32,
     /// How it is asked for by name, for the studio and for tests.
     with: String,
@@ -232,9 +333,8 @@ pub struct Belly {
     wait: Wait,
     /// Where their hand draws; how long this stroke has been going on; how long nobody has drawn, how long ago they have begun.
     hand: Option<Vec2>,
-    /// They have begun while its belly was still moving, when it came nearer, say: the lines from before that, where their hand has been
-    /// since (on the desktop, at 100%), and how long it has been as large as it gets.
-    early: Option<(Vec<Vec<Dot>>, Vec<Vec2>, f32)>,
+    /// The line has only just been begun, and its belly still moves under it.
+    early: Option<Early>,
     /// Where somebody has pinched it, and how long ago: whoever does that again there does not mean to draw.
     pinched: (Vec2, f32),
     stroke: f32,
@@ -242,8 +342,12 @@ pub struct Belly {
     since: f32,
     /// How it was before this stroke: how many lines there were, how far they had drawn, and whether that was nothing.
     whole: (usize, f32, bool),
+    /// It has dropped off, all is drawn meanwhile, and its belly wakes up first; and speaks. It sleeps on for a moment.
+    naps: bool,
     /// They have had their turn: from now on nobody draws there.
     closed: bool,
+    /// And what they add to it all the same, once it speaks.
+    more: More,
     /// Somebody has only clicked, and so far to the right the dot is. What they could do has been said; and that this is its face, too.
     dot: Option<f32>,
     hinted: bool,
@@ -259,11 +363,13 @@ pub struct Belly {
     trick: usize,
     trick_t: f32,
     /// The beat, or what comes in between, that this step belongs to, and for how long that has been going on.
-    part: (Beat, bool),
+    part: (Beat, bool, u32),
     begun: f32,
 
     rounds: u32,
     claim: Option<usize>,
+    /// What it has claimed is one of those for when nobody has come.
+    waited: bool,
     poked: bool,
     told: u32,
     pub end: &'static str,
@@ -325,9 +431,9 @@ impl Belly {
         Belly {
             both: Both::new("belly", with), now: Beat::Fetches, t: 0.0, was: -1.0, fresh: true, said: false, quiet: 9.0, words: 0, with: with.to_string(),
             knows: false, tired: false, then: Beat::Draw, left: true, side: -1.0, face: None, own: Vec::new(), hip: None, others: Vec::new(), lost: None, steps: [Vec::new(), Vec::new()], bow: Vec::new(), ghost: Ink::default(), demo: 99.0, eyed: 0.0, wax: [CRAYON.colour; 2],
-            stick: Stick { wing: 0, near: 0.30, at: Vec2::ZERO, turn: 3.3, sway: Wob::default(), left: Vec2::ZERO, way: Vec2::ZERO, free: 0.0, size: 0.0, held: 0.0, away: -1.0, tip: Vec3::ZERO, on: None, deep: 0.0, off: Vec3::ZERO, from: None }, wait: Wait::default(), hand: None, early: None, pinched: (Vec2::ZERO, 9.0), stroke: 0.0,
-            whole: (0, 0.0, true), closed: false, dot: None, hinted: false, faced: false,
-            rest: 0.0, since: 0.0, drawn: 0.0, felt: 0.0, shivers: 0, shiver: 0.0, laughs: 9.0, trick: usize::MAX, trick_t: -1.0, part: (Beat::Fetches, false), begun: 0.0, rounds: 0, claim: None,
+            stick: Stick { wing: 0, near: 0.30, at: Vec2::ZERO, turn: 3.3, sway: Wob::default(), left: Vec2::ZERO, way: Vec2::ZERO, free: 0.0, size: 0.0, held: 0.0, away: -1.0, fell: false, shade: 0.0, peeks: 0.0, out: 1.0, tip: Vec3::ZERO, on: None, deep: 0.0, off: Vec3::ZERO, from: None, takes: SLIDES }, wait: Wait::default(), hand: None, early: None, pinched: (Vec2::ZERO, 9.0), stroke: 0.0,
+            whole: (0, 0.0, true), naps: false, closed: false, more: More::default(), dot: None, hinted: false, faced: false,
+            rest: 0.0, since: 0.0, drawn: 0.0, felt: 0.0, shivers: 0, shiver: 0.0, laughs: 9.0, trick: usize::MAX, trick_t: -1.0, part: (Beat::Fetches, false, 0), begun: 0.0, rounds: 0, claim: None, waited: false,
             poked: false, told: 0, end: "", voices: [(9.0, 0.0); 2], look: Look::default(), big: 0.0, grown: 1.0, off: 0.0, lies: None, rump: 0.0, bows: 0.0, cover: 0.0, strain: [0.0; 2], full: 0.5,
             held: Pose::default(), soft: 0.06, low: 0.0, skin: None, flat: None, marked: false, packs: 0.0, paper: OnceCell::new(), sheet: 0.0,
             turned: 0.0, rubs: 0.0, holds: 0.0, shush: 0.0,
@@ -355,6 +461,54 @@ impl Belly {
             Beat::Chokes => self.t < JUMPS,
             _ => false,
         }
+    }
+
+    /// Its belly has the word, and lies open before them: whoever slides over it adds something. (Not while its wings are over it or nobody sees
+    /// it, not with a stump, and not when all this has waited long enough.)
+    fn takes_more(&self) -> bool {
+        let there = match self.now {
+            Beat::Judges => self.said,
+            Beat::Answers | Beat::Asks | Beat::Me | Beat::Claims | Beat::Truth => true,
+            Beat::Tells => self.said && self.cover < 0.1,
+            Beat::Ends => match self.end {
+                "hiccup" => true,
+                "hush" => self.held.yaw.abs() < 0.2,
+                _ => false,
+            },
+            _ => false,
+        };
+        there && !self.more.enough(self.drawn) && self.face.as_ref().is_some_and(|f| !f.lines.full())
+    }
+    /// A hand has only just come down on it, and that may become a line.
+    fn may_draw(&self, c: &Ctx) -> bool {
+        self.takes_more() && c.hand.hold.as_ref().is_some_and(|h| h.region == Region::Belly && h.time < UNSURE)
+    }
+    /// It is the turn of what the two of them have to say about a new stroke: when what was being said has been said.
+    fn due(&self) -> bool {
+        let Some((beat, said)) = self.more.new else { return false };
+        match self.now {
+            // (Nobody has heard a word from its belly yet: that wakes it up. If there is something on it that could speak.)
+            Beat::Judges => self.said && !self.dumb(),
+            Beat::Claims => !self.said,
+            // (What hung there while they drew has been read by now, if it could be seen. Who that was is a question that its beak has: first
+            // there is an answer to that.)
+            Beat::Answers | Beat::Me | Beat::Truth => self.said && (self.quiet >= TOLD || beat == self.now && said && !self.more.unread),
+            Beat::Tells => self.said,
+            Beat::Ends => true,
+            _ => false,
+        }
+    }
+    /// What comes after this is nothing that anybody could draw on.
+    fn shuts(&self) -> bool {
+        matches!(self.now, Beat::Tells | Beat::Ends) || self.now == Beat::Truth && self.rounds + 1 >= self.all()
+    }
+    /// So often the two of them talk about what it claims.
+    fn all(&self) -> u32 {
+        if self.tired { 1 } else { 2 }
+    }
+    /// All of it waits: for their hand, or for what those two have to say about that.
+    fn waits_now(&self) -> bool {
+        self.more.hand() || self.more.turn > 0 || self.due()
     }
 
     // ---- who says what ----
@@ -407,6 +561,15 @@ impl Belly {
 
     // ---- what comes after what ----
 
+    /// It tells people what this will be, once. (What it has grumbled about that is read first, or what its belly thinks of the hand that was there.)
+    fn invites(&mut self, c: &mut Ctx) {
+        if self.words == 0 && c.bubble.free() {
+            self.both.say(c, "ready");
+            self.heard(c, 0);
+            // (Its belly is their paper: before they hang there, on a small telephone, these are over.)
+            c.bubble.or_not();
+        }
+    }
     fn next(&mut self, c: &mut Ctx) {
         use Beat::*;
         let t = self.t;
@@ -414,16 +577,19 @@ impl Belly {
             Fetches => {
                 if self.at(0.42) {
                     c.sound(Sound::Pop, 1.15, 0.5);
-                    self.both.say(c, "ready");
-                    self.heard(c, 0);
-                    // (Its belly is their paper: before they hang there, on a small telephone, these are over.)
-                    c.bubble.or_not();
+                }
+                if t >= 0.42 {
+                    self.invites(c);
                 }
                 if t > 1.25 {
                     self.goes(Nearer);
                 }
             }
             Nearer => {
+                // (Then the crayon is at the belly already, and everybody sees what that is about.)
+                if t < 0.42 {
+                    self.invites(c);
+                }
                 if self.at(BEGINS) {
                     self.demo = 0.0;
                 }
@@ -460,7 +626,8 @@ impl Belly {
                     self.beak(c, "sniffs");
                 }
                 if self.said && self.quiet >= if self.dumb() { 1.4 } else { APART } {
-                    self.speaks(Answers);
+                    // (Its belly may have asked for more by now: then that was its first word.)
+                    self.speaks(if self.more.trades == 0 { Answers } else if self.knows { Claims } else { Asks });
                 }
             }
             Chokes => {
@@ -480,6 +647,10 @@ impl Belly {
                 if !self.said {
                     let first = self.first(c);
                     self.belly(c, first);
+                }
+                if self.naps && self.at(HEARS) {
+                    c.sound(Sound::Surprise, 1.2, 0.5);
+                    c.soft.bounce(2.2);
                 }
                 if self.said && self.quiet >= APART {
                     self.goes(if self.left || self.knows { Claims } else { Asks });
@@ -503,9 +674,16 @@ impl Belly {
             }
             Claims => {
                 if !self.said {
-                    if let Some(k) = self.both.claims(c, if self.left { "waited" } else { "mouth" }) {
-                        self.claim = Some(k);
-                        self.heard(c, 0);
+                    // (Whoever has just been caught asleep is never tired, if that has not been said yet.)
+                    let k = if self.left {
+                        self.both.claims(c, "waited").inspect(|_| self.heard(c, 0))
+                    } else if std::mem::take(&mut self.naps) {
+                        self.claims(c, "mouth", AWAKE)
+                    } else {
+                        self.both.claims(c, "mouth").inspect(|_| self.heard(c, 0))
+                    };
+                    if k.is_some() {
+                        (self.claim, self.waited) = (k, self.left);
                     }
                     return;
                 }
@@ -521,14 +699,14 @@ impl Belly {
                 }
             }
             Truth => {
-                if !self.said && self.both.corrects(c, "truth", self.claim.unwrap_or(0), -self.side) {
+                // (Somebody may have come after all in the middle of what it said about that.)
+                if !self.said && self.both.corrects(c, if self.waited { "did" } else { "truth" }, self.claim.unwrap_or(0), -self.side) {
                     self.told += 1;
                     self.heard(c, 1);
                 }
-                if self.said && self.quiet >= 1.9 {
+                if self.said && self.quiet >= TOLD && !self.may_draw(c) {
                     self.rounds += 1;
-                    let all = if self.tired { 1 } else { 2 };
-                    self.goes(if self.rounds < all { Claims } else { Swells });
+                    self.goes(if self.rounds < self.all() { Claims } else { Swells });
                 }
             }
             Swells => {
@@ -592,7 +770,7 @@ impl Belly {
                         self.both.done(c, self.told);
                     }
                 }
-                if self.said && t > 2.5 {
+                if self.said && t > 2.5 && !self.may_draw(c) {
                     self.end = if self.tired { "" } else { self.both.ending(c) };
                     self.goes(if self.tired { Goes } else { Ends });
                 }
@@ -600,6 +778,66 @@ impl Belly {
             Ends => {}
             Goes => {}
         }
+    }
+
+    /// It claims one of these, as `Both::claims` does; but a bag that nobody has opened yet begins with this one.
+    fn claims(&mut self, c: &mut Ctx, occasion: &str, first: usize) -> Option<usize> {
+        let (bag, all) = find("belly").and_then(|k| lines(k, occasion)).filter(|_| self.both.t - self.both.spoke >= APART)?;
+        let k = c.bags.open(bag, first, all.len(), c.rng);
+        self.both.spoke = self.both.t;
+        c.say(all[k]);
+        self.heard(c, 0);
+        Some(k)
+    }
+    /// There is something new on it. Its beak has had enough of that, and its belly never has; then all goes on where it has waited. (They have
+    /// drawn until the crayon was taken out of their hand: there is none left, says its beak, and its belly knows where that is.)
+    fn trades(&mut self, c: &mut Ctx, dt: f32) {
+        if self.more.hand() {
+            return;
+        }
+        self.more.since += dt;
+        // (Whoever still pokes it has an answer to that, and reads it first.)
+        let free = c.bubble.free();
+        match self.more.turn {
+            // (It may have burst out laughing: that first.)
+            0 => {
+                let (said, hides) = (self.said, self.more.enough(self.drawn));
+                if let Some(line) = Some(()).filter(|_| self.laughs > 0.95 && free).and_then(|_| self.claims(c, if hides { "gone" } else { "enough" }, 0)) {
+                    let m = &mut self.more;
+                    (m.turn, m.since, m.said, m.new, m.trades, m.hides, m.line) = (1, 0.0, said, None, m.trades + 1, hides, line);
+                }
+            }
+            1 => {
+                // (Somebody who never stops poking gets no other answer.)
+                if self.more.since >= APART && free && self.asks_for_more(c) || self.more.since >= 3.0 * APART {
+                    (self.more.turn, self.more.since) = (2, 0.0);
+                }
+            }
+            _ => {
+                if self.more.since >= if self.shuts() { ASKS } else { READS } {
+                    // (What stood there before that is gone by now, and has been read.)
+                    (self.more.turn, self.said, self.quiet) = (0, self.more.said, 9.0);
+                }
+            }
+        }
+    }
+    /// Its belly does not want them to stop. Whatever it says to that, they can go on now, for one good stroke at least. (On a belly without any
+    /// room left for that it says that there is none.) False: something else was said just now.
+    fn asks_for_more(&mut self, c: &mut Ctx) -> bool {
+        let room = self.face.as_ref().map_or(0.0, |f| f.lines.room());
+        let (what, line) = match self.more.hides {
+            _ if room < SPARE => ("many", None),
+            true => ("there", Some(self.more.line)),
+            false => ("more", None),
+        };
+        let Some((bag, all)) = find("belly").and_then(|k| lines(k, what)).filter(|_| self.both.t - self.both.spoke >= APART) else { return false };
+        let line = line.unwrap_or_else(|| c.bags.open(bag, 0, all.len(), c.rng));
+        let yes = self.knows_better(c, what, line, -self.side);
+        if yes && room >= SPARE {
+            let m = &mut self.more;
+            (m.may, m.wax) = (m.may.max(m.kept + GIVES), m.wax.max(self.drawn + SPARE));
+        }
+        yes
     }
 
     /// There is nothing on its belly that could speak.
@@ -689,19 +927,27 @@ impl Belly {
 
     /// They hold the crayon to its belly, move it, lift it. (Whoever dots two eyes quickly does that more than once in one step.)
     fn strokes(&mut self, c: &mut Ctx) {
-        self.grows_under(c);
+        self.moves_under(c);
         let mut moves: Vec<Vec2> = Vec::new();
         let mut down = false;
         for t in c.touches {
             match *t {
-                Touch::Down(p) if self.draws() && !self.both.wants(p) => {
+                Touch::Down(p) if (self.draws() || self.takes_more()) && !self.both.wants(p) => {
+                    let p = self.more.from.take().filter(|_| !self.draws()).unwrap_or(p);
                     if self.hand.is_some() {
                         self.line(c, std::mem::take(&mut moves), down, true);
                     }
+                    (self.more.draws, self.more.held) = (!self.draws(), false);
                     (self.hand, down) = (Some(p), true);
                     moves.push(p);
                 }
                 Touch::Move(p) if self.hand.is_some() => moves.push(p),
+                // (The crayon was taken out of a hand that has never let go; now there is more, and it is in there again.)
+                Touch::Move(p) if self.more.held && self.takes_more() => {
+                    (self.more.draws, self.more.held) = (true, false);
+                    (self.hand, down) = (Some(p), true);
+                    moves.push(p);
+                }
                 Touch::Up(p) if self.hand.is_some() => {
                     moves.push(p);
                     self.line(c, std::mem::take(&mut moves), std::mem::take(&mut down), true);
@@ -710,25 +956,39 @@ impl Belly {
                     moves.clear();
                     self.breaks_off(c, std::mem::take(&mut down));
                 }
+                Touch::Up(_) | Touch::Lost => self.more.held = false,
                 _ => {}
             }
         }
         if self.hand.is_some() {
-            self.line(c, moves, down, false);
-            self.minds(c);
+            // (They would go on for ever: then it is as if they had lifted it.)
+            let enough = self.more.draws && !down && self.more.enough(self.drawn);
+            self.more.held = enough;
+            self.line(c, moves, down, enough);
+            if !self.more.draws {
+                self.minds(c);
+            }
         }
+    }
+    /// There the crayon draws (on the stage). What they add later goes onto its belly and nothing else: the line ends where that does.
+    fn there(&self, c: &Ctx, at: Vec2) -> Option<Vec2> {
+        let low = || c.skin.dot(at).is_some_and(|d| c.skin.rig.lies(&d).y < NECK.y);
+        (!self.more.draws || low()).then_some(at)
     }
     /// Their hand is gone in the middle of a stroke, and nobody knows where it has let go: that one does not count. It pales, and all that was
     /// done before it stays. `down`: it has only just begun, and there is nothing of it yet.
     fn breaks_off(&mut self, c: &Ctx, down: bool) {
         self.hand = None;
+        if std::mem::take(&mut self.more.draws) {
+            self.more.rest = 0.0;
+        }
         if down {
             return;
         }
         let (lines, drawn, left) = self.whole;
         if let Some(f) = &mut self.face {
             self.lost = Some((f.cuts(lines), 1.0));
-            f.read(c.skin.rig);
+            if self.more.any { f.read_on(c.skin.rig) } else { f.read(c.skin.rig) }
         }
         (self.early, self.drawn, self.left, self.rest) = (None, drawn, left, 0.0);
     }
@@ -739,32 +999,53 @@ impl Belly {
         let on = rig.pick(cam.x + at.x * cam.unit, cam.y - at.y * cam.unit).map(|o| o.0);
         self.faced = matches!(on, Some(Region::Head | Region::CheekL | Region::CheekR | Region::Beak)) && self.beak(c, "face");
     }
-    /// It gets larger under their hand, or its belly springs back: what they have drawn meanwhile is laid on its skin once more, for the line is
-    /// to be where their hand was.
-    fn grows_under(&mut self, c: &mut Ctx) {
-        let (Some(f), Some((before, path, still))) = (&mut self.face, &mut self.early) else { return };
-        let dt = std::mem::replace(&mut c.dt, 9.0);
-        f.lines = Ink::of(before.clone());
-        for at in path.iter().map(|p| *p * c.area.scale) {
-            f.lines.draw(c, Some(vec2(at.x - c.spot.x, c.spot.y - at.y) / c.unit));
+    /// It looks round at them, gets larger under their hand, or its belly springs back: what they have drawn meanwhile is laid on its skin once
+    /// more, for the line is to be where their hand was.
+    fn moves_under(&mut self, c: &mut Ctx) {
+        let Some(mut e) = self.early.take() else { return };
+        let Some(lines) = self.face.as_ref().map(|f| f.lines.rows()) else { return };
+        let there: Vec<Vec2> = lines[e.before.len().min(lines.len())..].iter().flatten().map(|d| c.skin.stands(d).truncate() * c.unit).collect();
+        // (A quarter of a pixel is not seen, and to lay a long line anew takes a while.)
+        let moved = there.len() < e.there.len() || there.iter().zip(&e.there).any(|(a, b)| a.distance(*b) > 0.25 * c.area.scale);
+        if moved {
+            let mut lines = Ink::of(e.before.clone());
+            let dt = std::mem::replace(&mut c.dt, 9.0);
+            for at in e.path.iter().map(|p| *p * c.area.scale) {
+                lines.draw(c, self.there(c, vec2(at.x - c.spot.x, c.spot.y - at.y) / c.unit));
+            }
+            if self.hand.is_none() {
+                lines.draw(c, None);
+            }
+            c.dt = dt;
+            e.there = lines.rows()[e.before.len().min(lines.rows().len())..].iter().flatten().map(|d| c.skin.stands(d).truncate() * c.unit).collect();
+            if let Some(f) = &mut self.face {
+                f.lines = lines;
+                if self.hand.is_none() {
+                    f.read(c.skin.rig);
+                }
+            }
         }
-        if self.hand.is_none() {
-            f.lines.draw(c, None);
-            f.read(c.skin.rig);
-        }
-        c.dt = dt;
         // (Its flesh takes a little longer than its size.)
-        *still += if (self.big - 1.0).abs() < 1e-3 { dt } else { 0.0 };
-        if *still > 0.30 {
-            self.early = None;
-        }
+        e.still += if (self.big - 1.0).abs() < 1e-3 { c.dt } else { 0.0 };
+        self.early = Some(e).filter(|e| if self.hand.is_some() { e.still <= 0.80 } else { e.grows && e.still <= 0.30 });
     }
     /// Somebody has taken the crayon, wherever that was: before its belly, in its wing, or behind its back. Their line begins at once, and it
     /// comes there in a moment.
     fn takes(&mut self, c: &Ctx, at: Vec2) {
-        let was = self.crayon(c.skin.rig, &c.skin.cam);
+        let mut was = self.crayon(c.skin.rig, &c.skin.cam);
+        let (cam, g, m) = (&c.skin.cam, self.size(), if at.x < 0.0 { -1.0 } else { 1.0 });
+        let place = |p: Vec3| cam.place(vec2(cam.x + p.x * g * cam.unit, cam.y - p.y * g * cam.unit), p.z * g);
+        // It has put that away already: out it comes from behind its back, on the side that is nearer.
+        let hidden = self.more.draws && was.size < 0.5 * g;
+        if hidden {
+            was = crayon::At { tip: place(vec3(0.40 * m, 0.34, -0.35)), up: Vec3::Y, size: g, ..was };
+        }
+        let over = (hidden || self.more.draws && was.tip.z < 0.3 * g).then(|| place(vec3(1.22 * m, 0.55, 0.35)));
         let s = &mut self.stick;
-        (s.from, s.at, s.way, s.on) = (Some((was, 1.0)), at, Vec2::ZERO, None);
+        (s.from, s.at, s.way, s.on) = (Some((was, over, 1.0)), at, Vec2::ZERO, None);
+        // (What they add is drawn already before it gets there: so it takes two pictures for that, or three. From the ground, where everybody sees it, it
+        // comes as they come for it.)
+        s.takes = if self.more.draws && !s.fell { LEAPS } else { SLIDES };
         (s.free, s.size, s.held, s.away) = (1.0, 1.0, 0.0, -1.0);
     }
     /// So the crayon goes in this step. `down`: here the line begins; `up`: here it ends.
@@ -772,6 +1053,7 @@ impl Belly {
         if down {
             self.takes(c, moves[0]);
         }
+        let again = self.more.draws;
         let moves_yet = self.now != Beat::Draw || self.trick_t >= 0.0 || (self.big - 1.0).abs() > 1e-3;
         let (begun, fresh) = self.shown();
         let Some(f) = self.face.as_mut() else { return };
@@ -780,7 +1062,13 @@ impl Belly {
             if begun > 0 {
                 self.lost = Some((Face::of(self.ghost.rows()[..begun].to_vec(), self.wax), fresh));
             }
-            if self.now != Beat::Draw {
+            // (Whoever adds something to a face that speaks takes nobody's turn away.)
+            self.more.any |= again;
+            if again && self.naps && self.now == Beat::Answers {
+                // (As soon as the crayon touches it, it has not slept.)
+                self.t = self.t.max(HEARS + 0.1);
+            }
+            if self.now != Beat::Draw && !again {
                 if self.now == Beat::Alone {
                     self.lost = Some((f.gives_way(std::mem::take(&mut self.others).len()), 1.0));
                     self.wait = Wait::new(true);
@@ -789,7 +1077,7 @@ impl Belly {
                 (self.now, self.t, self.fresh) = (Beat::Draw, 0.0, true);
             }
             self.whole = (f.lines.rows().len(), self.drawn, self.left);
-            self.early = moves_yet.then(|| (f.lines.rows().to_vec(), Vec::new(), 0.0));
+            self.early = Some(Early { before: f.lines.rows().to_vec(), path: Vec::new(), there: Vec::new(), still: 0.0, grows: moves_yet && !again });
             (self.stroke, self.demo, self.rest) = (0.0, 99.0, 0.0);
             c.sound(Sound::SquishIn, 1.5, 0.25);
         }
@@ -800,6 +1088,7 @@ impl Belly {
             moves.push(hand);
         }
         let (mut long, px) = (0.0, c.area.scale / c.unit);
+        let mut lines = std::mem::take(&mut f.lines);
         c.dt = 9.0;
         for (i, p) in moves.iter().enumerate() {
             let fast = p.distance(self.stick.at);
@@ -807,18 +1096,29 @@ impl Belly {
             let last = up && i + 1 == moves.len();
             let to = if last || down { *p } else { self.stick.at.lerp(*p, 1.0 - (-dt / n / lag).exp()) };
             for at in bends(self.stick.at, to, &mut self.stick.way, px) {
-                long += f.lines.draw(c, Some(at));
+                long += lines.draw(c, self.there(c, at));
                 if let Some(e) = &mut self.early {
-                    e.1.push((c.spot + vec2(at.x, -at.y) * c.unit) / c.area.scale);
+                    e.path.push((c.spot + vec2(at.x, -at.y) * c.unit) / c.area.scale);
                 }
             }
             self.stick.at = to;
         }
         self.hand = moves.last().copied();
         if up {
-            f.lines.draw(c, None);
-            f.read(c.skin.rig);
+            lines.draw(c, None);
             self.hand = None;
+        }
+        if let Some(e) = &mut self.early {
+            let new = lines.rows()[e.before.len().min(lines.rows().len())..].iter().flatten().skip(e.there.len());
+            e.there.extend(new.map(|d| c.skin.stands(d).truncate() * c.unit));
+        }
+        if let Some(f) = &mut self.face {
+            f.lines = lines;
+            match up {
+                true if again => f.read_on(c.skin.rig),
+                true => f.read(c.skin.rig),
+                false => {}
+            }
         }
         c.dt = dt;
         self.stroke += dt;
@@ -838,10 +1138,20 @@ impl Belly {
             let x = c.rng.range(0.55, 0.95) * c.rng.sign();
             c.fx.pop(Bit::Sweat, vec2(x, 1.5) * self.grown, c.rng);
         }
+        if up && again {
+            // From here on that line goes where its flesh goes. (Its beak does not say for ever that it has had enough.)
+            let m = &mut self.more;
+            (m.draws, m.rest, self.early) = (false, 0.0, None);
+            if m.trades < TRADES {
+                m.new = Some((self.now, self.said));
+            }
+            // (Its belly has asked for that, and here it is: nobody has to wait any longer.)
+            m.since += if m.turn == 2 { ASKS } else { 0.0 };
+        }
         if up {
             self.rest = 0.0;
             // (There is no room left on its belly, or it has stood still for long enough.)
-            self.closed |= self.since > LONG || self.face.as_ref().is_some_and(|f| f.lines.full());
+            self.closed |= !again && (self.since > LONG || self.face.as_ref().is_some_and(|f| f.lines.full()));
             if self.drawn < LEAST {
                 self.dot = Some(self.stick.at.x);
             }
@@ -860,7 +1170,7 @@ impl Belly {
 
     /// What comes in between. True: it is over.
     fn tricks(&mut self, c: &mut Ctx, dt: f32) -> bool {
-        let was = self.trick_t;
+        let (was, wakes) = (self.trick_t, self.wakes());
         self.trick_t += dt;
         let at = |x: f32, t: f32| was < x && t >= x;
         let over = match self.trick {
@@ -892,6 +1202,10 @@ impl Belly {
             }
             // It drops off, standing. As soon as the crayon touches it, it has not slept.
             DOZE => {
+                if wakes && at(SLIPS + FALLS, self.trick_t) {
+                    c.sound(Sound::Kernel, 0.7, 0.5);
+                    c.soft.kick(Node::Belly, vec3(0.0, 0.5, 0.0));
+                }
                 if at(1.0, self.trick_t) {
                     c.sound(Sound::Hum, 0.7, 0.4);
                     c.fx.pop(Bit::Zed, vec2(0.5, 1.7) * self.grown, c.rng);
@@ -901,6 +1215,13 @@ impl Belly {
                 }
                 if self.hand.is_some() && was < DOZES {
                     self.trick_t = DOZES + 0.001;
+                }
+                // Nobody draws any more, and there is a mouth on it: that has looked around by now, and has the first word.
+                if wakes && at(DOZES, self.trick_t) {
+                    self.finished(c);
+                    (self.trick, self.trick_t, self.naps) = (usize::MAX, -1.0, true);
+                    self.goes(Beat::Answers);
+                    return false;
                 }
                 if at(DOZES, self.trick_t) {
                     c.sound(Sound::Surprise, 1.2, 0.5);
@@ -941,6 +1262,12 @@ impl Belly {
         over
     }
 
+    /// It has dropped off (`DOZE`), and what they have drawn by now is a face that can speak. (With nothing left of the crayon that comes
+    /// first. And whoever goes on drawing has woken it up already: they have the crayon.)
+    fn wakes(&self) -> bool {
+        let some = |f: &Face| !f.dumb && (f.has_mouth() || f.lines.lines() >= STROKES || self.drawn >= PIXELS);
+        self.trick == DOZE && (0.0..DOZES).contains(&self.trick_t) && self.hand.is_none() && !self.closed && self.drawn < WAX && self.face.as_ref().is_some_and(some)
+    }
     /// Nobody has come. It draws the mouth itself. Its wing does not get to the middle of its belly: so its belly has to come to the crayon,
     /// and moves to and fro under that. Such a mouth gets crooked, and there is an eye on its hip.
     fn scribbles(&mut self, c: &mut Ctx) {
@@ -1012,6 +1339,12 @@ impl Belly {
     /// The crayon as it is seen: in its wing, or free, or held out by that.
     fn crayon(&self, rig: &Rig, cam: &Cam) -> crayon::At {
         let (s, g) = (&self.stick, self.size());
+        if s.size == 0.0 && s.peeks > 0.0 {
+            // (It is behind its hip, and the tip looks out.)
+            let (m, k) = (s.out, back_out(s.peeks));
+            let at = vec2(cam.x, cam.y) + vec2(lerp(0.62, 1.06, k) * m, -lerp(0.26, 0.47, k)) * g * cam.unit;
+            return crayon::At { tip: cam.place(at, -0.35 * g), up: vec3(-0.90 * m, -0.44, 0.0), size: g, left: 1.0 - self.worn() };
+        }
         let (own, up) = (s.touches(s.before(cam, g), |d| rig.stands(d, cam).0), s.up());
         // (Behind its back it goes on to the middle of that. One of its wings can be seen there: it always has a side turned to people.)
         let hides = smooth(BEHIND - 0.02, AWAY - 0.01, s.away) * g;
@@ -1030,9 +1363,18 @@ impl Belly {
         let own = own.lerp(hand - from.normalize_or(Vec3::Y) * from.length().min(long * s.size * g), held);
         let up = up.lerp((hand - own).normalize_or(up), held);
         let at = crayon::At { tip: wing.lerp(own, s.free), up, size: s.size * g, left: 1.0 - worn };
-        let Some((was, k)) = &s.from else { return at };
+        let Some((was, over, k)) = &s.from else { return at };
         let k = smooth(0.0, 1.0, *k);
-        crayon::At { tip: at.tip.lerp(was.tip, k), up: at.up.lerp(was.up, k), size: lerp(at.size, was.size, k), ..at }
+        let over = over.unwrap_or((at.tip + was.tip) * 0.5);
+        let tip = at.tip.lerp(over, k).lerp(over.lerp(was.tip, k), k);
+        crayon::At { tip, up: at.up.lerp(was.up, k), size: lerp(at.size, was.size, k), ..at }
+    }
+    /// Their pointer is over its belly, and nothing is pressed. (Fingers are not to be seen before they touch it.)
+    fn nears(&self, c: &Ctx) -> bool {
+        let g = self.size();
+        let over = |p: &Vec2| ((*p - vec2(0.0, 0.42 * g)) / vec2(0.85 * g, 0.42 * g)).length() < 1.0;
+        let p = c.hand.pointer.filter(|_| c.means != Means::Touch && self.hand.is_none() && c.hand.hold.is_none());
+        p.map(|p| vec2(p.x - c.spot.x, c.spot.y - p.y) / c.unit).is_some_and(|p| over(&p))
     }
     /// How much of it has been used up: 0 it is new, 1 only a stump is left. And so far from its tip its wing holds it then.
     fn worn(&self) -> f32 {
@@ -1044,6 +1386,15 @@ impl Belly {
     /// Which of the two eyes on its belly the crayon dots first: it begins on the side that it comes from.
     fn eyes(&self) -> [usize; 2] {
         [1 - self.stick.wing, self.stick.wing]
+    }
+    /// So long ago the crayon has slipped out of the air, while the duck sleeps and something on its belly is about to wake up. Below 0: it has not.
+    fn falls(&self) -> f32 {
+        match self.now {
+            Beat::Draw if self.wakes() => self.trick_t - SLIPS,
+            // (Until its beak has heard who speaks there it lies where it is.)
+            Beat::Answers if self.naps && self.t < HEARS && self.hand.is_none() && self.stick.fell => 9.0,
+            _ => -1.0,
+        }
     }
     /// The crayon's own time: 0 to 1 along the mouth that it begins; and how much of that is still to be seen.
     fn begins(&self) -> (f32, f32) {
@@ -1063,9 +1414,13 @@ impl Belly {
         let (along, _) = self.begins();
         let wing = c.skin.cam.stage(c.skin.cam.at(self.wing(c.skin.rig, self.stick.up() * -self.grasp())));
         let [near, far] = self.eyes().map(|k| self.face.as_ref().and_then(|f| f.eye(k)).map_or(home, |d| Belly::seen(c, &d)));
+        let shows = if self.more.turn > 0 { self.more.turn == 2 && self.more.hides } else { self.takes_more() && !self.dumb() && self.nears(c) };
+        let falls = self.falls();
         let s = &mut self.stick;
         let mut turn = TURN;
         s.deep = 0.0;
+        s.fell &= falls >= 0.0;
+        s.shade = smooth(0.4 * FALLS, FALLS, falls).max(s.shade - c.dt / SLIDES);
         match self.now {
             Beat::Fetches => {
                 s.size = back_out(part(0.34, 0.52, t));
@@ -1078,7 +1433,19 @@ impl Belly {
                 turn = lerp(lerp(UPRIGHT, LOW, smooth(0.04, 0.36, t)), TURN, smooth(EYE + 0.34, BEGINS + 0.30, t));
                 s.at = if t < EYE { arc(wing, near, part(0.06, EYE, t), -0.20 * g) } else { arc(near, far, part(EYE + 0.06, EYE + 0.32, t), 0.05) };
             }
-            Beat::Draw if self.hand.is_some() => {}
+            _ if self.hand.is_some() || self.more.rest < LINGERS && s.away < 0.0 => {}
+            _ if falls >= 0.0 => {
+                if !std::mem::replace(&mut s.fell, true) {
+                    s.left = s.at;
+                }
+                let (k, m) = (part(0.0, FALLS, falls), if s.left.x < 0.0 { -1.0 } else { 1.0 });
+                let lies = c.skin.cam.stage(c.skin.cam.at(vec3(0.44 * m, THICK, BEFORE) * g));
+                let hop = 0.07 * g * bump(part(FALLS, FALLS + HOPS, falls));
+                s.at = vec2(lerp(s.left.x, lies.x, k), lerp(s.left.y, lies.y, k * k) + hop);
+                s.deep = lerp(0.0, 1.04 - BEFORE + 0.10 / g, k);
+                turn = lerp(TURN, (FRAC_PI_2 - 0.10 * bump(part(FALLS, FALLS + HOPS, falls))) * m, k);
+                s.on = None;
+            }
             // Its wing has the crayon, and adds two feet to that.
             Beat::Draw if self.trick == FEET && self.trick_t >= 0.0 => {
                 let t = self.trick_t;
@@ -1203,8 +1570,21 @@ impl Belly {
                 s.on = None;
             }
         }
+        // Its belly says where that is: half of it is to be seen there, whatever its beak has told them. So it is, too, while a pointer is over
+        // its belly and could draw there. While nobody is near nothing of it is seen.
+        if s.size > 0.0 {
+            s.peeks = 0.0;
+        } else {
+            if s.peeks == 0.0 {
+                s.out = self.side;
+            }
+            // (First it has to be there: its wing has it until then.)
+            let to = if shows && s.away > AWAY + 0.15 { 1.0 } else { 0.0 };
+            s.peeks += (to - s.peeks).clamp(-c.dt / PEEKS, c.dt / PEEKS);
+        }
         s.turn = turn;
-        s.from = s.from.map(|(at, k)| (at, k - c.dt / SLIDES)).filter(|f| f.1 > 0.0);
+        let by = (c.dt / s.takes).min(0.5);
+        s.from = s.from.map(|(at, over, k)| (at, over, k - by)).filter(|f| f.2 > 1e-3);
         s.tip = s.touches(s.before(&c.skin.cam, g), |d| c.skin.stands(d));
         s.off = s.on.map_or(Vec3::ZERO, |(d, k)| c.skin.rig.stands(&d, &c.skin.cam).1 * k);
         let v = (s.at.x - was.x) / dt.max(1e-3);
@@ -1223,6 +1603,8 @@ const GRASP: f32 = 0.28;
 const TAKES: f32 = 0.12;
 const BEHIND: f32 = 0.30;
 const AWAY: f32 = 0.44;
+/// So long it takes to look out from there (seconds).
+const PEEKS: f32 = 0.22;
 
 /// Somebody takes it before it has come near, or while its crayon is elsewhere: so long it takes until all is in its place (seconds). And
 /// what it had begun there itself is gone after so long.
@@ -1283,6 +1665,18 @@ const SUCKS: f32 = 2.1;
 const BUMPS: f32 = SUCKS + 0.10;
 const LOOKS: f32 = SUCKS + 1.55;
 const DOZES: f32 = 2.3;
+/// When its belly wakes up while it sleeps (`DOZE`, seconds): it looks to the left, to the right, blinks, and speaks when that is over. So
+/// long after that has begun its beak has heard it. And what that claims then: line by line in "mouth".
+const LOOKS_UP: f32 = 1.10;
+/// That is what the crayon does: nobody holds it any more, so it slips down there, falls for so long, and hops once. It lies on the ground beside a
+/// foot then, so far before the middle of the duck (for each unit of its size).
+const SLIPS: f32 = 0.46;
+const FALLS: f32 = 0.30;
+const HOPS: f32 = 0.20;
+const BEFORE: f32 = 0.95;
+const THICK: f32 = 0.056;
+const HEARS: f32 = 1.15;
+const AWAKE: usize = 6;
 /// When it begins each of the two feet, and how long it takes to draw one.
 const STEPS: [f32; 2] = [0.36, 0.60];
 const STROKE: f32 = 0.13;
@@ -1478,14 +1872,94 @@ impl Belly {
             }
             Ends | Goes => {}
         }
-        // Meanwhile one wing puts the crayon away.
+        p
+    }
+    /// Whatever else goes on, one wing puts the crayon away.
+    fn puts_away(&self, p: &mut Pose) {
         let away = self.stick.away;
         if away >= 0.0 {
             let (k, back) = (hold(away, AWAY + 0.18, 0.05, 0.16), smooth(TAKES, BEHIND - 0.06, away));
             let w = &mut p.wing[self.stick.wing];
             *w = Wing { raise: lerp(w.raise, lerp(1.25, 0.55, back), k), swing: lerp(w.swing, lerp(-0.10, -1.30, back), k), twist: w.twist };
         }
-        p
+    }
+    /// All that goes on stands still, and it with it: they add something to the face on its belly. It must not laugh, and cannot help looking
+    /// where the crayon goes. After that it has had enough; and then it hears that its belly has not.
+    fn poses_more(&self, p: &mut Pose) {
+        let m = &self.more;
+        if m.waits < 1e-3 {
+            return;
+        }
+        let (t, s, mut q) = (m.t, self.side, *p);
+        q.life = 0.0;
+        match m.turn {
+            _ if m.hand() => {
+                let to = self.stick.at / self.size();
+                let hard = smooth(0.0, 2.5, self.stroke);
+                let (shiver, full) = (smooth(0.0, 0.10, self.shiver), self.shivers % 2 == 1);
+                let shakes = 0.25 + shiver * (0.30 + 0.45 * hard);
+                let look = vec2((to.x / 0.42).clamp(-1.0, 1.0), lerp(-1.0, -0.45, part(0.15, 0.80, to.y)));
+                mien::CURIOUS.looking(look.x, look.y).on(&mut q, 1.0);
+                mien::TICKLED.on(&mut q, if full { 0.0 } else { shiver });
+                // (Its beak is shut, and its cheeks are full of what must not get out.)
+                (q.beak, q.cheek) = (0.0, [0.75 + 0.35 * hard.max(if full { shiver } else { 0.0 }); 2]);
+                (q.face.blush, q.face.purse) = (1.4, 0.9);
+                q.face.tears = 0.8 * smooth(1.5, 3.5, self.stroke);
+                q.head = vec3(-0.12 + 0.10 * hard, 0.14 * look.x, 0.05 * osc(t, 9.0) * shakes);
+                for (i, w) in q.wing.iter_mut().enumerate() {
+                    w.raise += 0.25 * hard + 0.16 * osc(t + 0.4 * i as f32, 9.0) * shakes;
+                }
+                q.tail.x += 0.6 * osc(t, 6.0) * shakes;
+            }
+            // (There is no crayon. It looks at the sky, has both wings behind its back, and whistles.)
+            1 if m.hides => {
+                let whistles = smooth(0.75, 0.95, m.since);
+                mien::SMUG.looking(-0.55 * s, 0.85).on(&mut q, 1.0);
+                (q.beak, q.face.smile, q.face.purse) = (0.0, lerp(0.4, 0.0, whistles), 0.95 * whistles);
+                q.head = vec3(0.16, -0.16 * s, 0.05 * osc(t, 1.3) * whistles);
+                wings(&mut q, 0.50, -1.25);
+            }
+            1 => {
+                mien::HUFFY.looking(0.0, 0.10).on(&mut q, 1.0);
+                q.beak = 0.0;
+                q.head = vec3(0.10, 0.0, 0.05 * s);
+                wings(&mut q, 0.60, -0.45);
+            }
+            // (Found out. It looks where that sticks out, and then at people.)
+            2 if m.hides => {
+                let back = smooth(1.00, 1.15, m.since);
+                mien::STARTLED.looking(0.95 * s, -0.45).on(&mut q, 1.0);
+                mien::SPEECHLESS.looking(0.0, 0.0).on(&mut q, back);
+                (q.beak, q.cheek) = (0.0, [0.45; 2]);
+                q.head = vec3(-0.06, 0.26 * s * (1.0 - back), 0.0);
+                wings(&mut q, 0.50, lerp(-1.25, -0.60, smooth(0.0, 0.25, m.since)));
+            }
+            // (A voice that it does not know. Down there is nobody whom it knows of: it looks to both sides.)
+            2 if !self.knows && matches!(self.now, Beat::Judges | Beat::Answers) => {
+                let to = hold(m.since - 0.45, 0.50, 0.08, 0.08) - hold(m.since - 1.10, 0.60, 0.08, 0.08);
+                mien::STARTLED.looking(-0.95 * s * to, 0.0).on(&mut q, 1.0);
+                q.beak = 0.08;
+                q.head = vec3(0.04, -0.30 * s * to, 0.0);
+                wings(&mut q, 0.75, 0.10);
+            }
+            2 => {
+                mien::STARTLED.looking(0.0, -1.0).on(&mut q, 1.0);
+                mien::SPEECHLESS.on(&mut q, smooth(0.85, 1.00, m.since));
+                (q.beak, q.cheek) = (0.0, [0.45; 2]);
+                q.head = vec3(-0.20, 0.0, 0.0);
+                wings(&mut q, 0.50, -0.20);
+            }
+            _ => {}
+        }
+        // That was too much.
+        let ha = hold(self.laughs, 0.95, 0.04, 0.25);
+        if ha > 0.0 && !m.draws {
+            mien::LAUGH.on(&mut q, ha);
+            q.head.x = lerp(q.head.x, 0.20, ha);
+            q.squash += 0.045 * osc(self.laughs, 4.2) * ha;
+            q.wing.iter_mut().for_each(|w| w.raise += 0.35 * osc(self.laughs, 4.2) * ha);
+        }
+        *p = p.mix(&q, m.waits);
     }
     /// It has something to say and no mouth: so far its belly is blown up with that.
     fn swells(&self) -> f32 {
@@ -1545,6 +2019,13 @@ impl Belly {
             q.wing.iter_mut().for_each(|w| w.raise += 0.35 * osc(self.laughs, 4.2) * ha);
         }
     }
+    /// It sleeps standing, so deeply (0 to 1), and nods; `t`: since it has dropped off.
+    fn sleeps_on(&self, q: &mut Pose, z: f32, t: f32) {
+        let nods = (t - 0.8).max(0.0);
+        mien::ASLEEP.on(q, smooth(0.5, 0.8, z));
+        q.head = q.head * (1.0 - z) + vec3(-0.30 - 0.05 * osc(nods, 0.7), 0.0, 0.16 * self.side) * z;
+        q.squash += (0.035 * osc(nods, 0.7) - 0.03) * z;
+    }
     fn poses_trick(&mut self, q: &mut Pose) {
         let (t, s) = (self.trick_t, self.side);
         match self.trick {
@@ -1568,10 +2049,7 @@ impl Belly {
             DOZE => {
                 let z = smooth(0.10, 0.75, t) * smooth(DOZES + 0.03, DOZES, t);
                 mien::SLEEPY.on(q, smooth(0.0, 0.35, t));
-                mien::ASLEEP.on(q, smooth(0.5, 0.8, z));
-                let nods = (t - 0.8).max(0.0);
-                q.head = vec3(-0.30 * z - 0.05 * osc(nods, 0.7) * z, 0.0, 0.16 * s * z);
-                q.squash += (0.035 * osc(nods, 0.7) - 0.03) * z;
+                self.sleeps_on(q, z, t);
                 wings(q, lerp(1.15, 0.15, z), lerp(-0.35, 0.0, z));
                 let up = hold(t - DOZES, 0.75, 0.03, 0.25);
                 mien::STARTLED.on(q, up);
@@ -1599,6 +2077,14 @@ impl Belly {
         mien::STARTLED.looking(0.0, 0.05).on(q, 1.0);
         q.beak = 0.0;
         match self.now {
+            // It has slept through that, nearly.
+            Beat::Answers if self.naps => {
+                let z = smooth(HEARS + 0.03, HEARS, t);
+                q.squash -= 0.055 * z;
+                wings(q, lerp(0.95, 0.15, z), lerp(0.10, 0.0, z));
+                self.sleeps_on(q, z, DOZES + t);
+                q.squash += 0.06 * hold(t - HEARS, 0.75, 0.03, 0.25);
+            }
             Beat::Answers => {
                 // It takes a moment until that has got to its head. (When nobody was there it had drawn that itself.)
                 let not = smooth(0.42, 0.30, t);
@@ -1728,10 +2214,10 @@ impl Belly {
         if self.marked || self.left && !done {
             return;
         }
-        let old = c.memory.mark.is_some_and(|m| m.0 == deed);
+        let old = c.memory.skin.is_some();
         if self.hand.is_some() {
             if old && self.kept.is_none() {
-                (c.memory.mark, *c.keeps) = (None, None);
+                (c.memory.skin, *c.keeps) = (None, None);
                 self.anew = true;
             }
             return;
@@ -1742,10 +2228,10 @@ impl Belly {
         }
         let mut f = f.clone();
         f.eyes = [1.0; 2];
-        f.read(c.skin.rig);
+        if self.more.any { f.read_on(c.skin.rig) } else { f.read(c.skin.rig) }
         let f = Rc::new(f);
         *c.keeps = Some(f.clone());
-        c.memory.mark = Some((deed, c.now.unix + secs));
+        c.memory.skin = Some((deed, c.now.unix + secs));
         if self.kept.replace(f).is_none() {
             c.asks.push(Ask::Save);
         }
@@ -1799,10 +2285,28 @@ impl Act for Belly {
             self.begins_all(c);
         }
         let dt = self.both.dt(c);
-        self.was = if std::mem::take(&mut self.fresh) { -1.0 } else { self.t };
-        self.t += dt;
-        self.voices.iter_mut().for_each(|v| v.0 += c.dt);
-        self.quiet += c.dt;
+        // (While they add something to it, and while there is a word about that, the clock of all this stands still. What is being said just
+        // then goes on after that.)
+        if self.waits_now() {
+            self.was = self.t;
+        } else {
+            self.was = if std::mem::take(&mut self.fresh) { -1.0 } else { self.t };
+            self.t += dt;
+            self.quiet += c.dt;
+        }
+        if self.more.hand() {
+            self.more.kept += c.dt;
+        } else {
+            self.voices.iter_mut().for_each(|v| v.0 += c.dt);
+        }
+        let hands = self.more.hand();
+        self.more.rest += if self.more.draws { 0.0 } else { c.dt };
+        if hands && !self.more.hand() && self.now == Beat::Claims && self.said {
+            // (That was a poke, and more than that: out it comes.)
+            (self.poked, self.quiet) = (true, self.quiet.max(APART));
+        }
+        self.more.t += c.dt;
+        self.more.far = SLIDE[usize::from(c.means == Means::Touch)] * c.area.scale / c.unit;
         for t in [&mut self.rest, &mut self.laughs] {
             *t += dt;
         }
@@ -1818,8 +2322,24 @@ impl Act for Belly {
         let pressed = c.hand.hold.as_ref().is_some_and(|h| matches!(h.region, Region::Head | Region::Tuft | Region::Beak | Region::CheekL | Region::CheekR));
         glide(&mut self.bows, if pressed || self.both.huff.stops() { 1.0 } else { 0.0 }, 0.03, c.dt);
         self.strokes(c);
-        self.next(c);
-        let part = (self.now, self.trick_t >= 0.0);
+        match c.hand.hold.as_ref().filter(|h| h.region == Region::Belly) {
+            Some(h) if !self.takes_more() => self.more.from = Some(vec2(h.to.x - c.spot.x, c.spot.y - h.to.y) / c.unit),
+            Some(_) => {}
+            None => self.more.from = None,
+        }
+        if self.hand.is_some() || self.more.hand() {
+            c.bubble.makes_way();
+            self.more.unread = c.bubble.hidden();
+        }
+        if self.waits_now() {
+            if self.more.turn == 0 {
+                c.bubble.stands(c.dt);
+            }
+            self.trades(c, dt);
+        } else {
+            self.next(c);
+        }
+        let part = (self.now, self.trick_t >= 0.0, if self.more.hand() { 9 } else { self.more.turn });
         self.begun = if part == self.part && self.t > 0.0 { self.begun + c.dt } else { 0.0 };
         self.part = part;
         self.keeps(c);
@@ -1827,8 +2347,11 @@ impl Act for Belly {
         self.dots(c, dt);
         self.grows(dt);
         self.off = 0.0;
+        let (waits, hand) = (self.waits_now(), self.more.hand());
+        glide(&mut self.more.waits, f32::from(waits), 0.030, c.dt);
+        glide(&mut self.more.still, f32::from(hand), 0.025, c.dt);
 
-        let word = self.open(1);
+        let word = self.open(1) * (1.0 - self.more.still);
         self.looks(word, c.dt);
         let mut p = self.poses();
         let over = match self.now {
@@ -1842,13 +2365,18 @@ impl Act for Belly {
             Beat::Goes => self.goes_home(c, &mut p),
             _ => false,
         };
+        // (Its mouth on its belly waits, too, and does not blink: but for what that says just now.)
+        self.look.open = lerp(self.look.open, word, self.more.waits);
+        self.look.shut *= 1.0 - self.more.waits;
+        self.poses_more(&mut p);
+        self.puts_away(&mut p);
         // From one thing to the next it goes softly. Its face does that by itself, as each of them has it, and is quicker; only where the next
         // one begins it takes three or four pictures to get there from what the last one has left.
         let k = |soft: f32| 1.0 - (-c.dt / soft.max(0.001)).exp();
         let face = if self.begun < 0.12 { self.held.face.mix(&p.face, k(0.03)) } else { p.face };
         self.held = Pose { face, life: p.life, curious: p.curious, ..self.held.mix(&p, k(self.soft)) };
         *c.pose = self.held;
-        c.pose.beak = c.pose.beak.max(0.42 * self.open(0));
+        c.pose.beak = c.pose.beak.max(0.42 * self.open(0) * (1.0 - self.more.still));
         c.pose.at.x += self.off;
         c.pose.size *= self.size();
         // Its belly speaks with all of itself. (After a meal it is round enough as it is.)
@@ -1859,6 +2387,9 @@ impl Act for Belly {
     }
     fn bare(&self) -> bool {
         self.both.bare()
+    }
+    fn slides(&self, on: Region, from: Vec2, to: Vec2) -> bool {
+        on == Region::Belly && self.more.from.unwrap_or(from).distance(to) > self.more.far && self.takes_more()
     }
     fn wants(&self, at: Vec2, on: Option<Region>) -> bool {
         if self.both.wants(at) {
@@ -1919,7 +2450,7 @@ impl Act for Belly {
         CROWN * if p.size == 1.0 && self.big > 0.02 { self.grown } else { p.size } + p.at.y
     }
     fn pace(&self) -> f32 {
-        if self.now == Beat::Draw && self.hand.is_none() { 24.0 } else { crate::pace::USUAL }
+        if self.now == Beat::Draw && self.hand.is_none() && self.falls() < 0.0 { 24.0 } else { crate::pace::USUAL }
     }
     fn pack(&mut self, dt: f32) -> bool {
         let (first, cross) = (self.packs == 0.0, self.both.packs(dt));
@@ -1960,6 +2491,14 @@ impl Act for Belly {
     }
     fn front(&self, c: &mut Canvas, cam: &Cam) {
         self.both.front(c, cam);
+    }
+    /// Under the crayon when that is on the ground, or near it.
+    fn ground(&self, c: &mut Canvas, body: &Canvas, cam: &Cam) {
+        if self.stick.shade > 0.0 {
+            let (g, m, there) = (self.size(), if self.stick.left.x < 0.0 { -1.0 } else { 1.0 }, 1.0 - smooth(0.0, 0.28, self.packs));
+            let mid = cam.at(vec3((0.44 + 0.5 * crayon::LONG) * m, 0.0, BEFORE) * g);
+            crate::fx::shade(c, body, mid, vec2(0.30, 0.075) * g * cam.unit, 0.24 * self.stick.shade * there);
+        }
     }
 }
 
@@ -2068,6 +2607,7 @@ impl Belly {
         glide(&mut self.chase, chase, 0.050, dt);
         let [mid, half] = self.face.as_ref().map_or([Vec2::ZERO; 2], Face::speaker);
         let far = self.gets(half.x) * self.slips - mid.x * self.slips.abs();
+        self.look.pressed = self.pinched.1 < 0.5;
         self.look.slips = vec2(far.clamp(-0.45, 0.45), (0.22 - mid.y).clamp(-0.10, 0.02) * self.slips.abs());
     }
     /// What the face on its belly does.
@@ -2085,10 +2625,13 @@ impl Belly {
         };
         let mumbles = if self.now == Beat::Covers { 0.22 * osc(t, 5.0) * ring } else { 0.0 };
         glide(&mut self.look.ring, ring, 0.02, dt);
+        let up = if self.wakes() { self.trick_t - LOOKS_UP } else { -1.0 };
+        glide(&mut self.look.glance, hold(up - 0.42, 0.36, 0.06, 0.06) - hold(up, 0.38, 0.06, 0.06), 0.02, dt);
         // (Nothing on it can speak: it can only stare.)
         glide(&mut self.look.stares, if self.now == Beat::Chokes { hold(t - 0.05, OPENS, 0.20, 0.15) } else { 0.0 }, 0.02, dt);
         self.look.open = word.max(self.eager()).max(full) + mumbles;
         self.look.shut = match self.now {
+            Beat::Draw => blink(up - 0.86),
             Beat::Judges => blink(t).max(blink(t - 0.32)),
             Beat::Claims => blink(t - 0.55),
             Beat::Truth => blink(t - 1.4),
@@ -2107,11 +2650,13 @@ mod tests {
     use std::f32::consts::TAU;
 
     /// What the last picture shows: the crayon, the tips of both wings, the last line that is drawn on its belly, the last of the two feet, and the
-    /// third eye (on the stage); and as it is seen, so far each of its wings is from the crayon, where that line is, and where that is when it
-    /// has slipped away from there (pixels of the picture).
+    /// third eye (on the stage); and as it is seen, where the tip of the crayon is, so far each of its wings is from that, where that line is,
+    /// and where that is when it has slipped away from there (pixels of the picture).
     #[derive(Clone)]
     struct Shot {
         crayon: crayon::At,
+        tip: Vec2,
+        red: f32,
         wings: [Vec3; 2],
         ink: Vec<Vec3>,
         foot: Vec<Vec3>,
@@ -2119,6 +2664,8 @@ mod tests {
         off: [f32; 2],
         line: Vec<Vec2>,
         mouth: Vec<Vec2>,
+        /// And so far the crayon is from each of the two eyes that are drawn there (on the stage, as it is seen).
+        eyes: [f32; 2],
     }
     /// The act itself, and a test may look into it.
     struct Open(Rc<RefCell<Belly>>, Rc<RefCell<Option<Shot>>>);
@@ -2138,6 +2685,9 @@ mod tests {
         fn wants(&self, at: Vec2, on: Option<Region>) -> bool {
             self.0.borrow().wants(at, on)
         }
+        fn slides(&self, on: Region, from: Vec2, to: Vec2) -> bool {
+            self.0.borrow().slides(on, from, to)
+        }
         fn reach(&self) -> [Reach; 2] {
             self.0.borrow().reach()
         }
@@ -2150,14 +2700,16 @@ mod tests {
             let (crayon, line) = (b.crayon(rig, cam), ink.iter().map(|p| seen(*p)).collect());
             let low = seen(crayon.tip);
             let up = seen(crayon.tip + crayon.up.normalize() * crayon::LONG * crayon.size) - low;
-            let off = wings.map(|w| (seen(w) - low).distance(up * ((seen(w) - low).dot(up) / up.length_squared().max(1e-6)).clamp(0.0, 1.0)));
+            let far = |at: Vec2| (at - low).distance(up * ((at - low).dot(up) / up.length_squared().max(1e-6)).clamp(0.0, 1.0));
+            let off = wings.map(|w| far(seen(w)));
+            let eyes = [0, 1].map(|k| b.face.as_ref().and_then(|f| f.eye(k)).map_or(9.0, |d| far(seen(rig.stands(&d, cam).0))));
             let third = b.hip.map(|d| rig.stands(&d, cam).0);
             let slips = b.look.slips;
             let mouth = b.face.iter().flat_map(|f| f.lines.rows()).flatten().map(|d| {
                 let (at, out) = rig.stands(d, cam);
                 cam.at(at + Vec3::Y.cross(out).normalize_or(Vec3::X) * slips.x + Vec3::Y * slips.y)
             }).collect();
-            *self.1.borrow_mut() = Some(Shot { crayon, wings, ink, foot, third, off, line, mouth });
+            *self.1.borrow_mut() = Some(Shot { crayon, tip: low, red: b.held.flush, wings, ink, foot, third, off, line, mouth, eyes });
             b.props(rig, cam);
         }
     }
@@ -2635,7 +3187,8 @@ mod tests {
                 }
                 let by = shot.crayon.tip.truncate().distance(was.crayon.tip.truncate());
                 if now == Beat::Stump || now == Beat::Answers && t < AWAY {
-                    assert!(by < 0.30 || shot.crayon.size < was.crayon.size, "{now:?}, {t} s: the crayon is {by} further on in one picture");
+                    // (Behind its back it is on its way to where it looks out again.)
+                    assert!(by < 0.30 || shot.crayon.size < was.crayon.size || was.crayon.size == 0.0, "{now:?}, {t} s: the crayon is {by} further on in one picture");
                 }
                 if now == Beat::Stump && t > FLIPS {
                     let b = p.b.borrow();
@@ -2656,6 +3209,597 @@ mod tests {
                 assert!(look(FLIPS + 0.15, SEES).0 > 0.5 && look(SEES + 0.2, STARES).1.abs() < 0.12, "{looks:.2?}");
             }
         }
+    }
+
+    /// Whoever has drawn that mouth has ended it below one of the eyes on its belly: there their pointer rests, and the crayon with it. It slips down
+    /// while the duck drops off, lies beside its foot, and that is what wakes its belly up. Nothing is before those two eyes when they look
+    /// around. When it starts up its wing takes the crayon from there.
+    #[test]
+    fn the_crayon_slips_down_before_its_belly_looks_around() {
+        for way in [1.0, -1.0] {
+            let mut p = Played::new("hush+doze");
+            p.until(Beat::Draw);
+            p.smiles(way);
+            let g = p.b.borrow().size();
+            // (There their pointer rests. Before it wakes up it has gone: or the crayon would look out again.)
+            let (mut looks, mut was, mut lay, mut n) = (0, p.next(), 0, 0);
+            while p.now().0 == Beat::Draw || p.now().0 == Beat::Answers && p.now().1 < HEARS + 1.0 {
+                if p.now().0 == Beat::Answers {
+                    p.s.to(vec2(2.6, 1.4));
+                }
+                let shot = p.next();
+                n += 1;
+                assert!(n < 60 * 12, "{way}: it never wakes up");
+                let by = shot.crayon.tip.truncate().distance(was.crayon.tip.truncate());
+                assert!(by < 0.30 || shot.crayon.size < was.crayon.size || was.crayon.size == 0.0, "{way}: the crayon is {by} further on in one picture");
+                let b = p.b.borrow();
+                if b.look.glance.abs() > 0.1 || b.look.shut > 0.1 && b.naps {
+                    looks += 1;
+                    // (A drawn eye is 0.03 wide, and half of the crayon twice that.)
+                    assert!(shot.eyes.iter().all(|far| *far > 0.30 * g), "{way}: it looks around, and the crayon is {:?} from its eyes", shot.eyes);
+                }
+                if b.stick.fell && b.falls() > FALLS + HOPS {
+                    lay += 1;
+                    let end = shot.crayon.tip + shot.crayon.up.normalize() * crayon::LONG * shot.crayon.size;
+                    assert!(shot.crayon.tip.y.abs().max(end.y.abs()) < 0.14 * g && shot.crayon.tip.x * way > 0.3 * g, "{way}: it lies at {:?}", shot.crayon);
+                }
+                was = shot;
+            }
+            assert!(looks > 20 && lay > 90 && was.crayon.size == 0.0, "{way}: {looks} and {lay} pictures, {:?}", was.crayon);
+        }
+    }
+
+    /// Somebody goes on drawing while it drops off, or while it sleeps, or while its belly speaks already, with a mouse and with a finger. The crayon
+    /// is in their hand then, and stays there when they lift that: it has not slipped out of it. One that lies on the ground by then comes up to
+    /// them. In no picture it jumps.
+    #[test]
+    fn whoever_draws_while_it_sleeps_has_the_crayon() {
+        for (touch, i) in [false, true].into_iter().flat_map(|touch| (0..=12).map(move |i| (touch, i))) {
+            let secs = 0.2 * i as f64;
+            let mut p = Played::new("hush+doze");
+            while p.now().0 != Beat::Draw {
+                p.s.go(1.0 / 60.0);
+            }
+            p.next();
+            p.smiles(1.0);
+            if touch {
+                p.s.p.means = Means::Touch;
+            }
+            while p.b.borrow().trick_t < 0.0 {
+                p.s.go(1.0 / 60.0);
+            }
+            p.s.go(secs);
+            let mut was = p.next();
+            assert_eq!(p.b.borrow().stick.fell, i >= 3, "after {secs:.1} s");
+            // A brow over its left eye. (With a mouse the crayon stays where that is.)
+            let g = p.b.borrow().size();
+            let to = |n: i32| vec2(-0.20 + 0.012 * n as f32, 0.60 + 0.004 * n as f32) * g;
+            p.s.down(to(0));
+            for n in 1..=72 {
+                match n {
+                    1..=12 => p.s.to(to(n)),
+                    13 => p.s.up(to(12)),
+                    _ => {}
+                }
+                let shot = p.next();
+                let by = shot.crayon.tip.truncate().distance(was.crayon.tip.truncate());
+                // (Where it gets smaller it is behind its back; and where it was nowhere, it looks out from there.)
+                assert!(by < 0.30 || shot.crayon.size < was.crayon.size || was.crayon.size == 0.0, "touch {touch}, after {secs:.1} s, picture {n}: the crayon is {by} further on");
+                let b = p.b.borrow();
+                let off = shot.tip.distance(to(12));
+                assert!(n < 13 || !b.stick.fell && (touch || b.now != Beat::Draw || off < 0.10), "touch {touch}, after {secs:.1} s, picture {n}: it is {off} from their hand");
+                was = shot;
+            }
+        }
+    }
+
+    /// It drops off over the crayon, and there is a mouth on it already: then its belly is the first to wake up. That looks to the left and to the
+    /// right, blinks, and has its first word, while the duck sleeps on for a second and starts up because of that; and then it claims that it is
+    /// never tired. With no mouth on it yet it wakes up by itself, and goes on waiting for them.
+    #[test]
+    fn its_belly_wakes_up_before_it_does() {
+        let asleep = |p: &Played| p.b.borrow().held.face.eye[0].upper < -0.3;
+        let naps = |p: &mut Played| {
+            for _ in 0..240 {
+                p.s.go(1.0 / 60.0);
+                if asleep(p) {
+                    return;
+                }
+            }
+            panic!("it does not drop off")
+        };
+        let mut p = Played::new("hush+doze");
+        p.until(Beat::Draw);
+        p.smiles(1.0);
+        naps(&mut p);
+        let (mut t, mut looks, mut spoke, mut woke) = (0.0, Vec::new(), None, None);
+        while woke.is_none() {
+            p.next();
+            t += 1.0 / 60.0;
+            assert!(t < 6.0, "it sleeps on");
+            let b = p.b.borrow();
+            looks.push((b.look.glance, b.look.shut));
+            if b.now == Beat::Answers && b.said && spoke.is_none() {
+                assert!(b.look.open > 0.0 || b.t < 0.10, "its mouth does not move");
+                spoke = Some((t, looks.len()));
+            }
+            drop(b);
+            woke = (!asleep(&p)).then_some(t);
+        }
+        let ((spoke, n), woke) = (spoke.expect("its belly has said nothing while it slept"), woke.unwrap());
+        assert!((0.8..1.6).contains(&(woke - spoke)), "its belly speaks after {spoke} s, and it wakes up after {woke} s");
+        let first = |is: &dyn Fn(&(f32, f32)) -> bool| looks.iter().position(is).unwrap_or(usize::MAX);
+        let (left, right, blinks) = (first(&|l| l.0 < -0.8), first(&|l| l.0 > 0.8), first(&|l| l.1 > 0.8));
+        assert!(left < right && right < blinks && blinks < n, "left {left}, right {right}, it blinks {blinks}, and speaks {n}");
+        while p.now().0 != Beat::Claims || !p.b.borrow().said {
+            p.s.go(1.0 / 60.0);
+        }
+        let all = find("belly").and_then(|k| lines(k, "mouth")).unwrap().1;
+        assert_eq!(p.s.p.words(), Some(all[AWAKE]));
+        // Two short strokes up there are its brows.
+        let mut p = Played::new("hush+doze");
+        p.until(Beat::Draw);
+        let g = p.b.borrow().size();
+        for x in [-0.06, 0.07] {
+            p.s.down(vec2(x, 0.40) * g);
+            p.next();
+            p.s.to(vec2(x + 0.05, 0.41) * g);
+            p.next();
+            p.s.up(vec2(x + 0.05, 0.41) * g);
+            p.next();
+        }
+        naps(&mut p);
+        while asleep(&p) {
+            p.next();
+            let b = p.b.borrow();
+            assert!(b.now == Beat::Draw && b.look.glance == 0.0 && !b.closed, "{:?}", b.now);
+        }
+        assert!(p.b.borrow().dumb());
+    }
+
+    /// They have drawn a smile, and this beat has gone on for so long; what there is to be said in it has been said. (Pictures take most of the
+    /// time: there are none on the way.)
+    fn speaks_in(with: &str, beat: Beat, secs: f32) -> Played {
+        let mut p = Played::new(with);
+        for _ in 0..240 {
+            p.s.go(1.0 / 60.0);
+            if p.now().0 == Beat::Draw {
+                break;
+            }
+        }
+        p.smiles(1.0);
+        // (And is gone.)
+        p.s.to(vec2(2.6, 1.4));
+        for _ in 0..3600 {
+            p.s.go(1.0 / 60.0);
+            let done = p.b.borrow().said || beat == Beat::Ends;
+            if p.now().0 == beat && p.now().1 >= secs && done {
+                p.next();
+                return p;
+            }
+        }
+        panic!("no {beat:?}")
+    }
+    /// From one place of its belly to another one, in so many steps (all for a duck of the usual size); the hand stays there. What every
+    /// picture shows, from the one on in which it draws.
+    fn slides(p: &mut Played, from: Vec2, to: Vec2, n: i32) -> Vec<Shot> {
+        let g = p.b.borrow().size();
+        p.s.down(from * g);
+        p.next();
+        (1..=n).filter_map(|i| {
+            p.s.to(from.lerp(to, i as f32 / n as f32) * g);
+            let shot = p.next();
+            let there = p.b.borrow().more.draws;
+            there.then_some(shot)
+        }).collect()
+    }
+    /// Which of the lines is the mouth: where that is, for no other line is there.
+    fn mouth(p: &Played) -> [Vec2; 2] {
+        p.b.borrow().face.as_ref().unwrap().speaker()
+    }
+
+    /// Its belly has the word, and a hand slides over that: there is one line more, from exactly where they came down to where they are, and the
+    /// crayon is in their hand with the third picture. The mouth that speaks is the one that it was, though a better one has just been drawn.
+    /// The clock of it stands still for so long, and the same sentence hangs there; and then all goes on from there.
+    #[test]
+    fn whoever_slides_over_it_while_it_speaks_adds_a_stroke() {
+        use Beat::*;
+        for (with, beat, secs) in [("hush", Judges, 0.8), ("hush", Answers, 0.6), ("hush", Asks, 0.9), ("hush", Me, 1.3), ("hush", Claims, 0.5), ("hush", Truth, 0.4), ("hush", Tells, 0.9), ("hiccup", Ends, 1.0)] {
+            let mut p = speaks_in(with, beat, secs);
+            let g = p.b.borrow().size();
+            let (was, old, words) = (p.b.borrow().face.as_ref().unwrap().lines.lines(), mouth(&p), p.s.p.words().map(str::to_string));
+            let ((_, t), quiet) = (p.now(), p.b.borrow().quiet);
+            // (A broad bow, right below the one that is there: whoever looked for a mouth now would take that.)
+            let (from, to) = (vec2(-0.30, 0.20), vec2(0.30, 0.18));
+            let shots = slides(&mut p, from, to, 45);
+            assert!(shots.len() > 40, "{beat:?}: it draws in {} pictures of 45", shots.len());
+            let hand = |i: usize| from.lerp(to, (45 - shots.len() + 1 + i) as f32 / 45.0) * g;
+            let far: Vec<f32> = shots.iter().enumerate().map(|(i, s)| s.tip.distance(hand(i))).collect();
+            assert!(far[0] > 0.25 && far[1] > 0.05 && far[2..].iter().all(|d| *d < 0.05), "{beat:?}: so far the crayon is from its line, {far:.2?}");
+            for (i, s) in shots.iter().enumerate() {
+                // (Its skin has moved a little since the picture in which that was found.)
+                let first = s.line[0].distance(from * g);
+                assert!(first < 0.03, "{beat:?}, picture {i}: their line begins {first} beside the place where they came down");
+                let off = s.line.iter().map(|q| (q.y - from.lerp(to, (q.x / g - from.x) / (to.x - from.x)).y * g).abs()).fold(0.0, f32::max);
+                assert!(off < 0.04 && s.line.last().unwrap().distance(hand(i)) < 0.09, "{beat:?}, picture {i}: it is {off} beside their way");
+            }
+            {
+                let b = p.b.borrow();
+                // (Until the hand has gone so far it is a press like any other, and all goes on.)
+                assert!(b.now == beat && (b.t - t).abs() < 0.10 && (b.quiet - quiet).abs() < 0.10, "{beat:?}: {} and {t}, {} and {quiet}", b.t, b.quiet);
+                // (At its end that fades whatever they do, and does not come back.)
+                let red: Vec<f32> = shots.iter().map(|s| s.red).collect();
+                let steady = |w: &[f32]| if beat == Ends { (0.0..0.06).contains(&(w[0] - w[1] + 1e-4)) } else { (w[0] - red[0]).abs() < 0.03 };
+                assert!(red.windows(2).all(steady), "{beat:?}: its red comes and goes, {red:.2?}");
+                assert!(b.look.open < 0.02 && b.face.as_ref().unwrap().lines.lines() == was + 1, "{beat:?}: {} lines", b.face.as_ref().unwrap().lines.lines());
+            }
+            assert_eq!(p.s.p.words().map(str::to_string), words, "{beat:?}");
+            // They stand still for three seconds, and so does everything.
+            p.s.go(3.0);
+            assert!(p.now().0 == beat && (p.now().1 - t).abs() < 0.10 && p.s.p.words().map(str::to_string) == words, "{beat:?}: {:?}", p.now());
+            p.s.up(to * g);
+            p.next();
+            let b = p.b.borrow();
+            let f = b.face.as_ref().unwrap();
+            assert!(b.now == beat && !b.more.draws && f.lines.lines() == was + 1 && f.has_mouth(), "{beat:?}");
+            assert_eq!(f.speaker(), old, "{beat:?}: another mouth");
+        }
+    }
+
+    /// Somebody comes down on it in the very last moment before it takes a deep breath, or turns away, and draws slowly. That is a line all the
+    /// same: it does not go on before it knows. And whoever only presses there keeps it waiting for no more than a moment.
+    #[test]
+    fn whoever_begins_in_the_last_moment_still_draws() {
+        for (beat, slow) in [(Beat::Truth, true), (Beat::Truth, false), (Beat::Tells, true), (Beat::Tells, false)] {
+            let mut p = speaks_in("hush", beat, 0.4);
+            for _ in 0..1800 {
+                let last = {
+                    let b = p.b.borrow();
+                    b.now == beat && b.said && b.shuts() && if beat == Beat::Truth { b.quiet > TOLD - 0.04 } else { b.t > 2.46 }
+                };
+                if last {
+                    break;
+                }
+                p.s.go(1.0 / 60.0);
+            }
+            p.next();
+            assert!(p.now().0 == beat && p.b.borrow().shuts(), "{beat:?}: {:?}", p.now());
+            let was = p.b.borrow().face.as_ref().unwrap().lines.lines();
+            let (from, to) = (vec2(-0.30, 0.22), vec2(-0.10, 0.20));
+            if slow {
+                let n = slides(&mut p, from, to, 40).len();
+                assert!(n > 20 && p.now().0 == beat && p.b.borrow().face.as_ref().unwrap().lines.lines() == was + 1, "{beat:?}: it draws in {n} pictures of 40");
+            } else {
+                assert!(slides(&mut p, from, from, 30).is_empty() && p.now().0 != beat, "{beat:?}: it still waits, {:?}", p.now());
+            }
+        }
+    }
+
+    /// A press on it is a tickle, and so is one that trembles, or a finger that rolls: no line, no crayon, and it goes on as if they had only
+    /// poked it.
+    #[test]
+    fn a_press_while_it_speaks_draws_nothing() {
+        for (touch, by) in [(false, 0.0), (false, 4.0), (true, 9.0)] {
+            for beat in [Beat::Claims, Beat::Truth, Beat::Tells] {
+                let mut p = speaks_in("hush", beat, 0.6);
+                if touch {
+                    p.s.p.means = Means::Touch;
+                    p.next();
+                }
+                let (g, u) = (p.b.borrow().size(), p.s.p.unit());
+                let dots = p.b.borrow().face.as_ref().unwrap().dots();
+                let at = vec2(-0.22, 0.52) * g;
+                p.s.down(at);
+                assert!(p.s.p.pinched());
+                let t = p.now().1;
+                for i in 0..20 {
+                    p.s.to(at + Vec2::from_angle(i as f32) * by / u);
+                    p.s.go(1.0 / 60.0);
+                    assert!(p.b.borrow().stick.size == 0.0 && p.s.p.pinched(), "{beat:?}, {by} pixels: step {i}");
+                }
+                assert!(p.now().1 > t + 0.25 && !p.b.borrow().more.any, "{beat:?}, {by}: it waits");
+                p.s.up(at);
+                p.s.go(0.5);
+                assert!(p.b.borrow().poked && p.b.borrow().face.as_ref().unwrap().dots() == dots, "{beat:?}, {by}");
+            }
+        }
+        // (And with a sheet of paper before it, on its way down, or with its wings over it, whatever they do.)
+        for (with, beat, secs) in [("portrait", Beat::Ends, 3.0), ("prone", Beat::Ends, 0.1), ("asleep", Beat::Ends, 1.0), ("hush", Beat::Ends, 2.5), ("hush", Beat::Swells, 0.0), ("hush", Beat::Covers, 0.0)] {
+            let mut p = speaks_in(with, if beat == Beat::Ends { beat } else { Beat::Truth }, secs);
+            while p.now().0 != beat {
+                p.s.go(1.0 / 60.0);
+            }
+            p.s.go(0.4);
+            assert!(!p.b.borrow().takes_more(), "{with}, {beat:?}");
+            assert!(slides(&mut p, vec2(-0.2, 0.5), vec2(0.1, 0.5), 20).is_empty(), "{with}, {beat:?}: it draws");
+        }
+    }
+
+    /// The crayon comes from behind its back, around its side, and goes there again: it is never there from one picture to the next, never
+    /// gone like that either, and does not jump. In the end its wing has put it away.
+    #[test]
+    fn the_crayon_comes_out_once_more_and_goes_again() {
+        for side in [-1.0, 1.0] {
+            let mut p = speaks_in("hush", Beat::Truth, 0.6);
+            let mut was = p.next();
+            let g = p.b.borrow().size();
+            assert_eq!(was.crayon.size, 0.0);
+            // (Its first picture: it is still beside it, more than half behind that.)
+            let shots = slides(&mut p, vec2(0.20 * side, 0.48), vec2(0.34 * side, 0.36), 12);
+            let c = &shots[0].crayon;
+            assert!(c.tip.x * side > 0.5 * g && c.size > 0.9 * g, "{side}: at first it is at {c:?}");
+            p.s.up(vec2(0.34 * side, 0.36) * g);
+            was.clone_from(shots.last().unwrap());
+            let mut n = 0;
+            while was.crayon.size > 0.0 {
+                let shot = p.next();
+                let c = &shot.crayon;
+                let by = c.tip.truncate().distance(was.crayon.tip.truncate());
+                assert!(by < 0.24 || c.size < was.crayon.size, "{side}: it is {by} further on in one picture");
+                assert!(c.size > 0.98 * g || c.size == 0.0 || c.tip.z < -0.4 * g && c.tip.x.abs() < 0.45 * g, "{side}: it shrinks in the open: {c:?}");
+                (was, n) = (shot, n + 1);
+            }
+            assert!((35..60).contains(&n) && p.b.borrow().stick.wing == usize::from(side < 0.0), "{side}: it is gone after {n} pictures");
+            // Quickly once more, while its wing has it: from there it goes to them, and is not behind its back first.
+            p.s.go(0.3);
+            let more = |p: &mut Played, y: f32| {
+                slides(p, vec2(0.20 * side, y), vec2(0.34 * side, y), 8);
+                p.s.up(vec2(0.34 * side, y) * g);
+            };
+            more(&mut p, 0.55);
+            for _ in 0..24 {
+                was = p.next();
+            }
+            assert!(was.crayon.size > 0.9 * g && p.b.borrow().stick.away > 0.0);
+            let from = was.crayon.tip.truncate();
+            let first = slides(&mut p, vec2(0.20 * side, 0.30), vec2(0.34 * side, 0.30), 8)[0].crayon.tip.truncate();
+            assert!(first.distance(from) < 0.6 * g, "{side}: from {from} to {first}");
+        }
+    }
+
+    /// Whoever cannot stop, lifting it or not: the crayon is taken out of that, and its beak says that there is none left. And whatever its belly
+    /// asks for after that, and as often as it does, the next stroke is one, at once or only some seconds later.
+    #[test]
+    fn what_its_belly_asks_for_can_be_drawn() {
+        let one = |w: &str, of: &[&str]| of.iter().any(|o| lines(find("belly").unwrap(), o).unwrap().1.contains(&w));
+        for (beat, lifts, after) in [(Beat::Judges, true, 1.6), (Beat::Me, true, 0.2), (Beat::Claims, false, 3.2), (Beat::Truth, true, 3.4), (Beat::Tells, false, 0.2), (Beat::Tells, true, 3.4)] {
+            let mut p = speaks_in("hush", beat, 0.4);
+            let g = p.b.borrow().size();
+            let at = |n: i32| vec2(0.009 * (n % 24 - 12).abs() as f32, 0.50) * g;
+            p.s.down(at(0));
+            let (mut asked, mut gone, mut was, mut said) = (0, 0, String::new(), Vec::new());
+            // (Then they stop, wait for what comes, and draw one stroke whenever they are asked to.)
+            let stops = 60 * 17;
+            for n in 1..60 * 80 {
+                match n % 45 {
+                    _ if n > stops => {}
+                    _ if n == stops => p.s.up(at(n)),
+                    30 if lifts => p.s.up(at(n)),
+                    31.. if lifts => {}
+                    0 if lifts => _ = p.s.down(at(n)),
+                    _ => p.s.to(at(n)),
+                }
+                p.s.go(1.0 / 60.0);
+                let words = p.s.p.words().unwrap_or_default().to_string();
+                if words == was {
+                    continue;
+                }
+                said.push((n, words.clone()));
+                gone += u32::from(one(&words, &["gone"]));
+                if n > stops && one(&words, &["more", "there"]) {
+                    p.s.go(after);
+                    let old = p.b.borrow().face.as_ref().unwrap().lines.lines();
+                    let y = 0.18 + 0.05 * asked as f32;
+                    let shots = slides(&mut p, vec2(-0.25, y), vec2(0.25, y), 60);
+                    p.s.up(vec2(0.25, y) * g);
+                    p.next();
+                    let lines = p.b.borrow().face.as_ref().unwrap().lines.lines();
+                    assert!(shots.len() > 50 && lines == old + 1, "{beat:?}, {lifts}, {after} s after {words}: {} pictures of 60, {lines} lines after {old}", shots.len());
+                    asked += 1;
+                }
+                was = words;
+            }
+            assert!((1..=TRADES).contains(&asked) && gone > 0, "{beat:?}, {lifts}, {after}: asked {asked} times, gone {gone} times, {said:?}");
+        }
+    }
+
+    /// They press it while its wings are over it, go on moving, and do not let go: when its belly lies open the line begins where their hand is by
+    /// then. It does not go straight there from where they came down.
+    #[test]
+    fn a_line_goes_where_the_hand_goes_when_its_wings_let_go() {
+        let opens = {
+            let mut p = speaks_in("hush", Beat::Truth, 0.4);
+            p.until(Beat::Covers);
+            let mut n = 0;
+            while !p.b.borrow().takes_more() {
+                p.s.go(1.0 / 60.0);
+                n += 1;
+            }
+            n
+        };
+        for early in [6, 14, 24] {
+            let mut p = speaks_in("hush", Beat::Truth, 0.4);
+            p.until(Beat::Covers);
+            p.s.go((opens - early) as f64 / 60.0);
+            let g = p.b.borrow().size();
+            let was = p.b.borrow().face.as_ref().unwrap().lines.lines();
+            // (Around like that in three quarters of a second.)
+            let at = |n: i32| (vec2(0.0, 0.38) + 0.13 * Vec2::from_angle(TAU * n as f32 / 45.0)) * g;
+            p.s.down(at(0));
+            let mut drawn = 0;
+            for n in 1..90 {
+                p.s.to(at(n));
+                let shot = p.next();
+                drawn += i32::from(p.b.borrow().more.draws);
+                // (Later its skin has moved, and the line with that.)
+                if (1..8).contains(&drawn) {
+                    let off: Vec<f32> = shot.line.iter().map(|q| (q.distance(vec2(0.0, 0.38) * g) / g - 0.13).abs()).collect();
+                    assert!(off.iter().all(|d| *d < 0.03), "{early} pictures early, picture {drawn}: so far their line is beside their way, {off:.3?}");
+                }
+            }
+            assert!(drawn > 30 && p.b.borrow().face.as_ref().unwrap().lines.lines() == was + 1, "{early} pictures early: it draws in {drawn} of 90");
+        }
+    }
+
+    /// Before its belly has said a word there is one stroke more: its beak has had enough of that, and then a voice that nobody knows has not. Who
+    /// that was is the next thing it wants to know.
+    #[test]
+    fn a_stroke_that_comes_early_wakes_its_belly_up() {
+        let all = |o: &str| lines(find("belly").unwrap(), o).unwrap().1;
+        let mut p = speaks_in("hush", Beat::Judges, 0.8);
+        let g = p.b.borrow().size();
+        slides(&mut p, vec2(-0.25, 0.20), vec2(0.05, 0.20), 20);
+        p.s.up(vec2(0.05, 0.20) * g);
+        let mut said = Vec::<(f32, String)>::new();
+        for n in 0..60 * 9 {
+            p.s.go(1.0 / 60.0);
+            if let Some(w) = p.s.p.words().filter(|w| said.last().is_none_or(|s| s.1 != *w)) {
+                said.push((n as f32 / 60.0, w.to_string()));
+            }
+        }
+        let at = |o: &str| said.iter().find(|s| all(o).contains(&s.1.as_str())).map(|s| s.0);
+        let (enough, more, who) = (at("enough").expect("enough"), at("more").expect("more"), at("who").expect("who"));
+        assert!(enough < 2.2 && (1.9..2.4).contains(&(more - enough)) && (1.9..2.6).contains(&(who - more)), "{said:?}");
+        assert!(at("first").is_none(), "{said:?}");
+    }
+
+    /// The crayon looks out from behind its hip while their pointer is over its belly, or while its belly says where that is. Otherwise there is
+    /// nothing of it to be seen; and it is never there, nor gone, from one picture to the next.
+    #[test]
+    fn the_crayon_looks_out_where_it_could_draw() {
+        let mut p = speaks_in("hush", Beat::Me, 0.2);
+        let g = p.b.borrow().size();
+        let (mut out, mut was) = (Vec::new(), p.next());
+        for n in 0..180 {
+            let at = if (40..100).contains(&n) { vec2(0.1, 0.4) } else { vec2(2.6, 1.4) };
+            p.s.to(at * g);
+            let shot = p.next();
+            // (The tip is what looks out, and its side is beyond its belly there.)
+            let (now, before) = (&shot.crayon, &was.crayon);
+            assert!(now.size == 0.0 || now.tip.z < 0.0 && now.tip.x.abs() > 0.6 * g, "{now:?}");
+            assert!(now.size == 0.0 || before.size == 0.0 || now.tip.distance(before.tip) < 0.17 * g, "{now:?} after {before:?}");
+            assert!(now.size == before.size || now.tip.x.abs().max(before.tip.x.abs()) < 0.86 * g, "{now:?} after {before:?}");
+            out.push(if now.size > 0.0 { now.tip.x.abs() / g } else { 0.0 });
+            was = shot;
+        }
+        assert!(out[..39].iter().chain(&out[120..]).all(|x| *x == 0.0) && out[60..100].iter().all(|x| *x > 1.0), "{out:.2?}");
+    }
+
+    /// Their hand goes on for ever. For fifteen seconds it all waits for that; then the line is done as if they had lifted the crayon. Three times its
+    /// belly gives them a little more, whatever they do after that is a tickle, and it comes to its end.
+    #[test]
+    fn whoever_never_stops_adding_comes_to_an_end() {
+        for lifts in [false, true] {
+            let mut p = speaks_in("hush", Beat::Answers, 0.3);
+            let (g, mut n, mut waited, mut enough) = (p.b.borrow().size(), 0, 0, Vec::<(u32, String)>::new());
+            // (To and fro on a short piece of it, slowly: neither the crayon nor the room on its belly comes to an end by that.)
+            let at = |n: i32| vec2(0.12 * (n as f32 / 40.0).sin(), 0.50) * g;
+            p.s.down(at(0));
+            while p.s.p.doing() == "belly" && n < 60 * 90 {
+                n += 1;
+                match n % 50 {
+                    47 if lifts => p.s.up(at(n)),
+                    48 | 49 if lifts => {}
+                    0 if lifts => _ = p.s.down(at(n)),
+                    _ => p.s.to(at(n)),
+                }
+                p.s.go(1.0 / 60.0);
+                waited += u32::from(p.b.borrow().more.hand());
+                if let Some(w) = p.s.p.words().filter(|w| ["enough", "gone"].iter().any(|o| lines(find("belly").unwrap(), o).unwrap().1.contains(w))) {
+                    if enough.last().is_none_or(|e| e.1 != w) {
+                        enough.push((waited, w.to_string()));
+                    }
+                }
+            }
+            let secs = waited as f32 / 60.0;
+            let most = WAITS + GIVES * TRADES as f32;
+            assert!(p.s.p.doing() != "belly" && (WAITS + GIVES..most + 3.0).contains(&secs), "{lifts}: it has waited for {secs} s, {:?}", p.now());
+            assert!(!enough.is_empty() && enough.len() <= TRADES as usize && (lifts || (WAITS - 0.1..WAITS + 1.0).contains(&(enough[0].0 as f32 / 60.0))), "{lifts}: {enough:?}");
+            // (Whoever goes on pressing knocks its wings off: that makes it shorter.)
+            assert!((60 * 38..60 * 85).contains(&n), "{lifts}: that takes {} s", n / 60);
+        }
+    }
+
+    /// It gets another stroke in every beat. Three times its beak has had enough of that, and its belly has not; from then on there are only strokes.
+    /// What it says besides comes as ever, line by line.
+    #[test]
+    fn it_has_had_enough_three_times() {
+        let all = |o: &str| lines(find("belly").unwrap(), o).unwrap().1;
+        let mut p = speaks_in("hiccup", Beat::Judges, 0.5);
+        let g = p.b.borrow().size();
+        let (mut said, mut strokes, mut last, mut hand) = (Vec::<String>::new(), 0, None, 0);
+        while p.s.p.doing() == "belly" {
+            let (now, t) = p.now();
+            let free = hand == 0 && !p.b.borrow().waits_now() && p.b.borrow().takes_more() && t > 0.5 && last != Some((now, p.b.borrow().rounds));
+            if free {
+                (last, hand, strokes) = (Some((now, p.b.borrow().rounds)), 13, strokes + 1);
+            }
+            let at = vec2(-0.36 + 0.012 * (13 - hand) as f32, 0.19 + 0.035 * strokes as f32) * g;
+            match hand {
+                0 => {}
+                13 => _ = p.s.down(at),
+                1 => p.s.up(at),
+                _ => p.s.to(at),
+            }
+            hand = (hand - 1).max(0);
+            p.s.go(1.0 / 60.0);
+            if let Some(w) = p.s.p.words() {
+                if said.last().is_none_or(|s| s != w) {
+                    said.push(w.to_string());
+                }
+            }
+        }
+        let count = |o: &str| said.iter().filter(|w| all(o).contains(&w.as_str())).count();
+        assert!(strokes >= 8 && p.b.borrow().face.as_ref().unwrap().lines.lines() == 1 + strokes, "{strokes} strokes, {} lines", p.b.borrow().face.as_ref().unwrap().lines.lines());
+        assert_eq!(count("enough"), 3, "{said:?}");
+        for (i, w) in said.iter().enumerate().filter(|(_, w)| all("enough").contains(&w.as_str())) {
+            assert!(all("more").contains(&said[i + 1].as_str()), "after {w}: {said:?}");
+        }
+        for (i, k) in said.iter().enumerate().filter_map(|(i, w)| Some((i, all("mouth").iter().position(|m| m == w)?))) {
+            assert_eq!(said[i + 1], all("truth")[k], "{said:?}");
+        }
+    }
+
+    /// In the middle of such a stroke their hand is gone: nothing of it stays, and nobody has had enough of it. What there was before that stays.
+    #[test]
+    fn an_added_stroke_that_nobody_has_ended_does_not_count() {
+        for how in ["lost", "the cross"] {
+            let mut p = speaks_in("hush", Beat::Truth, 0.5);
+            let (old, dots) = (mouth(&p), p.b.borrow().face.as_ref().unwrap().dots());
+            slides(&mut p, vec2(-0.20, 0.52), vec2(0.05, 0.52), 20);
+            assert!(p.b.borrow().more.draws && p.b.borrow().face.as_ref().unwrap().dots() > dots);
+            if how == "lost" {
+                p.s.p.pointer(crate::pet::Pointer::Lost);
+            } else {
+                let at = p.b.borrow().cross().unwrap();
+                p.s.down(at);
+            }
+            p.next();
+            let b = p.b.borrow();
+            let f = b.face.as_ref().unwrap();
+            assert!(!b.more.draws && b.hand.is_none() && b.more.new.is_none() && f.dots() == dots && f.speaker() == old, "{how}");
+            assert!(b.lost.as_ref().is_some_and(|(f, k)| f.lines.lines() == 1 && *k > 0.5), "{how}: it does not pale");
+        }
+    }
+
+    /// Up from its belly into its face: the line ends where its belly does, and goes on where they come back to that.
+    #[test]
+    fn what_they_add_stays_on_its_belly() {
+        let mut p = speaks_in("hush", Beat::Me, 1.4);
+        let was = p.b.borrow().face.as_ref().unwrap().lines.lines();
+        let g = p.b.borrow().size();
+        slides(&mut p, vec2(0.30, 0.45), vec2(0.42, 1.25), 30);
+        for i in 0..=30 {
+            p.s.to(vec2(0.42, 1.25).lerp(vec2(0.10, 0.45), i as f32 / 30.0) * g);
+            p.next();
+        }
+        p.s.up(vec2(0.10, 0.45) * g);
+        p.next();
+        let b = p.b.borrow();
+        let rows = b.face.as_ref().unwrap().lines.rows();
+        assert_eq!(rows.len(), was + 2);
+        let high = rows.iter().flatten().map(|d| p.s.p.rig.lies(d).y).fold(f32::MIN, f32::max);
+        assert!((NECK.y - 0.08..NECK.y).contains(&high), "it goes up to {high}");
     }
 
     /// Where the screen ends beside it, and on a telephone: its belly says the second half of its big sentence there, and the mouth that says

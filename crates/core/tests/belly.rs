@@ -1,13 +1,15 @@
 //! People draw on its belly, and that speaks: the line is where their hand is, everything they draw can open its mouth, the two of them
 //! take turns, and nothing of what was drawn is ever written down.
 mod common;
-use common::{at, clock, sane, Life};
+use common::{at, clock, sane, Life, DESK};
 use gaga_core::acts::by_name;
-use gaga_core::acts::together::DEEDS;
+use gaga_core::acts::together::{ways, DEEDS};
 use gaga_core::glam::{vec2, Vec2};
+use gaga_core::memory::Past;
 use gaga_core::menu::id;
 use gaga_core::pet::{Area, Means, Pointer};
 use gaga_core::synth::{Cue, Sound};
+use gaga_core::util::Rng;
 
 const STEP: f64 = 1.0 / 60.0;
 /// By then it has come nearer, and everybody has seen where a mouth is missing.
@@ -154,6 +156,42 @@ fn the_line_is_where_the_hand_is() {
         last = l.now.unix;
     }
     assert!(l.p.together() == Some(deed()) && l.now.unix - last < 1.0);
+}
+
+/// It looks aside as if it had nothing to do with it, and turns round to them as soon as the crayon touches it: up there its belly goes along with that,
+/// by some pixels. The line has no kink from it where it begins, in whatever mood it is and whatever it did just then: its middle is where their hand was.
+#[test]
+fn a_line_has_no_kink_where_it_begins() {
+    for (mood, seed, secs) in [(25.0, 45, 7.70), (25.0, 55, 6.22), (25.0, 20, 5.11), (100.0, 44, 6.59), (100.0, 6, 6.59), (70.0, 47, 5.85)] {
+        let mut l = Life::new(at(0, 15, 0));
+        (l.p.areas, l.p.spot) = (vec![Area { w: 3840.0, h: 2080.0, scale: 2.0, ..DESK }], vec2(2400.0, 1800.0));
+        l.p.home = l.p.spot;
+        l.p.mood.set(mood);
+        l.p.rng = Rng::new(seed + 7);
+        goes(&mut l, (200 + 37 * seed) as f64 * STEP);
+        begins_here(&mut l, "hush");
+        goes(&mut l, secs);
+        // From one corner of a wide mouth to the other: k from -1 to 1.
+        let mouth = |k: f32| vec2(0.42 * k, 0.42 + 0.20 * k * k);
+        l.p.frame();
+        l.p.pointer(Pointer::Down(on(&l, mouth(-1.0))));
+        for n in 1..=72 {
+            l.p.pointer(Pointer::Move(on(&l, mouth(n as f32 / 36.0 - 1.0))));
+            step(&mut l);
+        }
+        let (feet, u) = (l.p.spot, l.p.unit());
+        let f = l.p.frame();
+        // (At its other end the crayon stands before it.)
+        for k in (1..34).map(|n| n as f32 / 20.0 - 1.0) {
+            let across = (mouth(k + 0.01) - mouth(k - 0.01)).normalize().perp() * 0.25 / u;
+            let all: Vec<f32> = (-60..=60).map(|n| n as f32).filter(|n| {
+                let p = feet + (mouth(k) + across * *n) * vec2(u, -u) - vec2(f.x as f32, f.y as f32);
+                f.body.px.get(p.y as usize * f.body.w + p.x as usize).is_some_and(|p| ink([p[0], p[1], p[2], p[3]]))
+            }).collect();
+            let off = 0.25 * all.iter().sum::<f32>() / all.len() as f32;
+            assert!(!all.is_empty() && off.abs() < 1.6, "mood {mood}, {seed}: at {k:.2} its middle is {off:.1} pixels beside their hand, on a screen of 200 %");
+        }
+    }
 }
 
 /// A smile, a fish, a ring, a letter: as soon as its belly speaks that moves, and its own beak is shut meanwhile. In a mouth one sees
@@ -642,11 +680,11 @@ fn nothing_of_a_drawing_is_written_down() {
 /// beak has done; and in quiet company not one. Rubbed, it goes.
 #[test]
 fn it_puts_in_a_word_now_and_then() {
-    let own = |l: &Life| l.said.iter().filter(|w| about(&w.1).is_some_and(|a| ["touched", "fed", "sassed"].contains(&a.0))).map(|w| w.0).collect::<Vec<f64>>();
+    let own = |l: &Life| l.said.iter().filter(|w| about(&w.1).is_some_and(|a| ["touched", "fed", "sassed", "smiled"].contains(&a.0))).map(|w| w.0).collect::<Vec<f64>>();
     let mut l = Life::new(at(0, 15, 0));
     l.p.mood.set(70.0);
     l.go(12.0);
-    l.p.memory.mark = Some((deed(), l.now.unix + 1200.0));
+    l.p.memory.skin = Some((deed(), l.now.unix + 1200.0));
     l.go(2.0);
     l.forget();
     let pinches = |l: &mut Life| {
@@ -673,7 +711,7 @@ fn it_puts_in_a_word_now_and_then() {
         assert!(before.is_none_or(|w| t - w.0 > 1.0), "it takes away {before:?}");
     }
     // Quiet company.
-    l.p.memory.mark = Some((deed(), l.now.unix + 1200.0));
+    l.p.memory.skin = Some((deed(), l.now.unix + 1200.0));
     l.p.command(id::QUIET);
     l.forget();
     for _ in 0..20 {
@@ -683,29 +721,192 @@ fn it_puts_in_a_word_now_and_then() {
     assert!(own(&l).is_empty(), "{:?}", l.said);
 }
 
+/// What stands there now and in the next seconds: when that came, what it is, and for how long it is there.
+fn stands(l: &mut Life, secs: f64) -> Vec<(f64, String, f64)> {
+    let start = l.now.unix;
+    let mut all: Vec<(f64, String, f64)> = vec![];
+    let mut was = None;
+    while l.now.unix - start < secs {
+        let now = l.p.words().map(str::to_string);
+        if now != was {
+            all.extend(now.clone().map(|w| (l.now.unix - start, w, 0.0)));
+        }
+        if let (Some(_), Some(last)) = (&now, all.last_mut()) {
+            last.2 += STEP;
+        }
+        was = now;
+        l.step(STEP);
+    }
+    all
+}
+
+/// There is a face on it, and they want something else of it. Whatever has words of its own then, the way it talks back as well as what they
+/// do together after that, says them as it does without the face. That has its turn where there are none, and can be read, too.
+#[test]
+fn it_leaves_the_word_to_what_comes_next() {
+    let puts_in = |w: &str| about(w).is_some_and(|a| ["touched", "sassed", "smiled"].contains(&a.0));
+    let stood = |what: &str, face: bool| {
+        let mut l = Life::new(at(0, 15, 0));
+        l.p.mood.set(60.0);
+        l.go(12.0);
+        // (The first times are different.)
+        l.p.memory.deeds[DEEDS.iter().position(|d| d.name == what).unwrap()] = Past { times: 2, step: 2, ..Past::default() };
+        l.p.memory.skin = face.then(|| (deed(), l.now.unix + 1200.0));
+        l.go(2.0);
+        l.forget();
+        l
+    };
+    let mut turns = 0;
+    for what in DEEDS.iter().map(|d| d.name) {
+        for way in ways(what) {
+            let [plain, face] = [false, true].map(|face| {
+                let mut l = stood(what, face);
+                let start = l.now.unix;
+                l.p.play(by_name("balk", &format!("{way},{what}")).unwrap(), 0.3);
+                let mut all = stands(&mut l, 6.0);
+                // (Which of its lines that has to say itself is another matter.)
+                let over = l.did.iter().find(|d| d.1 == what).unwrap().0 - start;
+                all.retain(|w| w.0 < over);
+                all
+            });
+            let (own, added): (Vec<_>, Vec<_>) = face.iter().partition(|w| !puts_in(&w.1));
+            assert!(own.len() == plain.len() && own.iter().zip(&plain).all(|(a, b)| (a.0 - b.0).abs() < 0.05), "{way}, {what}: {face:?}, and without it {plain:?}");
+            assert!(added.iter().all(|w| w.2 > 1.4), "{way}, {what}: nobody can read that: {face:?}");
+            turns += added.len();
+        }
+        // They have just touched it, and its belly says something about that. What they do then lets people read it, and no longer than that.
+        let with = if what == "bath" { "bath,flies" } else { what };
+        let [plain, face] = [false, true].map(|face| {
+            let mut l = stood(what, face);
+            if face {
+                let to = l.belly() - Vec2::Y * 0.4 * l.p.unit();
+                l.p.pointer(Pointer::Down(to));
+                goes(&mut l, 0.2);
+                l.p.pointer(Pointer::Up(to));
+                until(&mut l, 8.0, |l| l.said.last().is_some_and(|w| puts_in(&w.1)));
+            }
+            l.p.play(by_name("do", with).unwrap(), 0.3);
+            stands(&mut l, 6.0)
+        });
+        assert!(puts_in(&face[0].1) && face[0].2 > 1.4 && face[1].0 < plain[0].0.max(1.6) + 0.1, "{what}: {face:?}, and without it {plain:?}");
+    }
+    assert!(turns > 0, "it never has its turn");
+}
+
+/// It turns away while its belly is speaking: whoever has just begun to read that has a second for it when all of it is there. So it is when it
+/// walks away from a book without a word (then its belly has one, always), and when it goes to turn its back to a hand that has pinched it
+/// all the time. (Only its beak may have something new to say by then.)
+#[test]
+fn what_its_belly_says_can_be_read_when_it_turns_away() {
+    let mut l = Life::new(at(0, 15, 0));
+    let mut stood = 0;
+    for seed in 0..30 {
+        l.again(at(0, 15, 0), None);
+        (l.p.rng, l.p.memory.skin) = (Rng::new(seed), Some((deed(), l.now.unix + 1200.5)));
+        l.p.mood.set(60.0);
+        l.go(4.0);
+        let goes_away = seed % 3 > 0;
+        let already = if goes_away {
+            l.p.play(by_name("balk", "read.cover,read").unwrap(), 0.3);
+            0.0
+        } else {
+            let to = l.belly() - Vec2::Y * 0.4 * l.p.unit();
+            l.p.pointer(Pointer::Down(to));
+            goes(&mut l, 0.2);
+            l.p.pointer(Pointer::Up(to));
+            until(&mut l, 8.0, |l| l.p.words().is_some_and(|w| about(w).is_some()));
+            let already = 0.1 * (seed % 5) as f64;
+            goes(&mut l, already);
+            l.p.play(by_name("daily", "backs").unwrap(), 0.3);
+            already
+        };
+        let all = stands(&mut l, 5.0);
+        let k = all.iter().position(|w| about(&w.1).is_some()).unwrap_or_else(|| panic!("{seed}: not a word: {all:?}"));
+        let new = all.get(k + 1).is_some_and(|w| w.0 - (all[k].0 + all[k].2) < 0.05);
+        // (Its last letter is there after 0.8 seconds at the latest; and for two tenths it fades. Two letters are read sooner.)
+        let least = (1.6 + 0.16 * all[k].1.chars().count() as f64).min(2.0) - 0.03;
+        assert!(all[k].2 + already > least || new && !goes_away, "{seed}: {all:?}");
+        stood += u32::from(!new);
+    }
+    assert!(stood > 20, "{stood}");
+}
+
+/// What people have drawn is gone when the program is closed, and whatever that was, it smiles after that. When somebody touches it then, it owns
+/// up to that: once for this face, however often the program starts anew, and not as long as it is the one that they have drawn.
+#[test]
+fn it_owns_up_once_to_its_other_face() {
+    let mut l = begins("hush");
+    goes(&mut l, READY);
+    // (It hangs its mouth.)
+    let path = along(&l, &[[-0.21, 0.25], [-0.08, 0.35], [0.07, 0.35], [0.21, 0.25]]);
+    draws(&mut l, &path, 0.6, |_, _| {});
+    until(&mut l, 60.0, |l| l.p.together().is_none());
+    l.p.play(by_name("idle", "").unwrap(), 0.0);
+    let settles = |l: &mut Life| {
+        // (It says hello first. As happy as it is it would have a present for them then.)
+        l.p.mood.set(50.0);
+        l.p.memory.gift = None;
+        until(l, 20.0, |l| l.p.wears() == Some(deed()) && l.p.doing() == "idle");
+        l.forget();
+    };
+    let pinched = |l: &mut Life, n: u32| {
+        for _ in 0..n {
+            let to = l.belly() - Vec2::Y * 0.4 * l.p.unit();
+            l.p.pointer(Pointer::Down(to));
+            goes(l, 0.3);
+            l.p.pointer(Pointer::Up(to));
+            goes(l, 12.0);
+        }
+        assert_eq!(l.p.wears(), Some(deed()));
+        (times(l, "smiled"), times(l, "touched"))
+    };
+    settles(&mut l);
+    let (smiled, touched) = pinched(&mut l, 12);
+    assert!(smiled == 0 && touched >= 1, "{:?}", l.said);
+    l.restart(30.0);
+    settles(&mut l);
+    let (smiled, _) = pinched(&mut l, 1);
+    assert_eq!(smiled, 1, "{:?}", l.said);
+    let (smiled, touched) = pinched(&mut l, 12);
+    assert!(smiled == 1 && touched >= 1, "{:?}", l.said);
+    for _ in 0..2 {
+        l.restart(30.0);
+        settles(&mut l);
+        let (smiled, touched) = pinched(&mut l, 12);
+        assert!(smiled == 0 && touched >= 1, "{:?}", l.said);
+    }
+}
+
+/// Three seconds from the press it is gone, however wide or fast the hand goes to and fro; and for good. Whoever stops before that gets it
+/// back.
 #[test]
 fn it_can_be_rubbed_off() {
-    let mut l = Life::new(at(0, 15, 0));
-    l.p.mood.set(70.0);
-    l.go(12.0);
-    l.p.memory.mark = Some((deed(), l.now.unix + 1200.0));
-    l.go(3.0);
-    assert_eq!(l.p.wears(), Some(deed()));
-    l.p.frame();
-    let mid = on(&l, vec2(0.0, 0.42));
-    l.p.pointer(Pointer::Down(mid));
-    let mut t = 0.0;
-    while l.p.wears().is_some() {
-        t += STEP;
-        assert!(t < 8.0, "it does not go");
-        l.p.pointer(Pointer::Move(mid + vec2(14.0 * (t as f32 * 20.0).sin(), 0.0)));
-        step(&mut l);
+    // For so long at most; and after so long it was gone.
+    let rubbed = |(wide, fast): (f32, f32), most: f64| {
+        let mut l = Life::new(at(0, 15, 0));
+        l.p.mood.set(70.0);
+        l.go(12.0);
+        l.p.memory.skin = Some((deed(), l.now.unix + 1200.0));
+        l.go(3.0);
+        assert_eq!(l.p.wears(), Some(deed()));
+        l.p.frame();
+        let mid = on(&l, vec2(0.0, 0.42));
+        l.p.pointer(Pointer::Down(mid));
+        let mut t = 0.0;
+        while t < most && l.p.memory.skin.is_some() {
+            t += STEP;
+            l.p.pointer(Pointer::Move(mid + vec2(wide * (t as f32 * fast).sin(), 0.0)));
+            step(&mut l);
+        }
+        l.p.pointer(Pointer::Up(mid));
+        l.go(4.0);
+        (t, l.p.wears())
+    };
+    for hand in [(14.0, 20.0), (33.0, 9.4), (26.0, 6.5)] {
+        assert_eq!(rubbed(hand, 2.8).1, Some(deed()), "{hand:?} stops after 2.8 s");
+        let (t, left) = rubbed(hand, 8.0);
+        assert!((2.95..3.1).contains(&t) && left.is_none(), "{hand:?} rubs, and it is gone after {t} s: {left:?}");
     }
-    assert!(t > 1.5, "gone after {t} s");
-    l.p.pointer(Pointer::Up(mid));
-    // It does not come back.
-    l.go(30.0);
-    assert!(l.p.wears().is_none() && l.p.memory.mark.is_none());
 }
 
 /// Sent away without a drawing it has a crayon itself: the dot is there when the tip of that touches its belly, and not before.
@@ -859,9 +1060,78 @@ fn the_face_stays_whatever_calls_it_away() {
                 goes(&mut l, STEP);
                 assert!(l.p.wears() == Some(deed()) || i < 1 || l.p.asleep(), "{how}, {when}: it is gone {i} pictures later");
             }
-            assert!(l.p.together().is_none_or(|k| k != deed()) && l.p.memory.mark.is_some_and(|m| m.0 == deed()), "{how}, {when}");
+            assert!(l.p.together().is_none_or(|k| k != deed()) && l.p.memory.skin.is_some_and(|m| m.0 == deed()), "{how}, {when}");
         }
     }
+}
+
+/// It is in nobody's way: whatever they do together next, it is still there beside what that leaves on it, also when the program was closed
+/// in between. Only a bath washes it off.
+#[test]
+fn it_stays_beside_what_the_next_one_leaves() {
+    for d in DEEDS.iter().filter(|d| d.mark.is_some() && d.name != "belly") {
+        // (As it has always been written down.)
+        let mut l = Life::new(at(0, 15, 0));
+        let text = format!("{}mark.belly {}\n", l.p.save(), l.now.unix + 1200.0);
+        l.again(at(0, 15, 0), Some(&text));
+        l.p.mood.set(70.0);
+        l.go(12.0);
+        let face = drawn(&mut l).len();
+        assert!(face > 60, "{}: nothing is drawn on it: {face}", d.name);
+        l.p.play(by_name("do", d.name).unwrap(), 0.3);
+        let here = |l: &Life, name: &str| l.p.save().lines().any(|w| w.starts_with(&format!("mark.{name} ")));
+        until(&mut l, 60.0, |l| here(l, d.name) && l.p.together().is_none());
+        for closed in [false, true] {
+            if closed {
+                l.restart(60.0);
+            }
+            l.go(12.0);
+            assert!(here(&l, d.name), "{}, closed: {closed}: nothing is left of it", d.name);
+            let now = drawn(&mut l).len();
+            if d.name == "bath" {
+                assert!(!here(&l, "belly") && now < 5, "closed: {closed}: {now} pixels have not come off");
+            } else {
+                assert!(here(&l, "belly") && now > face / 2, "{}, closed: {closed}: {face} pixels of it, and now {now}", d.name);
+            }
+        }
+    }
+}
+
+/// It has played hide and seek with that face on its belly. Whoever leaves the pointer on it is shown a small card beside it, and what the
+/// face says hangs in the same place: then there is nothing of the card behind that. In the corner of the screen both have only one side.
+#[test]
+fn nothing_else_hangs_where_its_belly_speaks() {
+    let (mut cards, mut words) = (0, 0);
+    for seed in 0..8 {
+        let mut l = Life::new(at(0, 15, 0));
+        let end = l.now.unix + 1200.0;
+        let text = format!("{}mark.hide {end}\nmark.belly {end}\n", l.p.save());
+        l.again(at(0, 15, 0), Some(&text));
+        l.p.mood.set(70.0);
+        l.p.settings.roam = false;
+        l.p.spot.x = if seed % 2 == 0 { 900.0 } else { DESK.x + DESK.w - 1.05 * l.p.unit() };
+        l.go(9.0);
+        l.p.rng = Rng::new(seed);
+        l.p.frame();
+        let to = on(&l, vec2(0.05, 0.75));
+        for how in [Pointer::Down(to), Pointer::Up(to), Pointer::Move(to)] {
+            l.p.pointer(how);
+            l.step(STEP);
+        }
+        let mut stands = 0.0;
+        for i in 0..720 {
+            goes(&mut l, STEP);
+            let says = l.p.words().is_some_and(|w| about(w).is_some());
+            stands = if says { stands + STEP } else { 0.0 };
+            if i % 4 == 0 {
+                let card = [-1.8, 1.3].iter().map(|x| those(&mut l, vec2(*x, 0.35), vec2(x + 0.5, 0.7), |p| p[3] > 120).len()).max().unwrap();
+                assert!(stands < 0.35 || card == 0, "{seed}: {stands:.2} s after it has begun to speak {card} pixels of a card are there: {:?}", l.p.words());
+                cards += (card > 100 && !says) as u32;
+                words += (stands >= 0.35) as u32;
+            }
+        }
+    }
+    assert!(cards > 200 && words > 200, "{cards} pictures with a card, and {words} with words");
 }
 
 /// Called to bed while its belly is speaking it turns away: then nobody sees that any more, and what that was saying does not hang on beside its
@@ -998,6 +1268,257 @@ fn the_new_face_stays_and_not_the_old_one() {
     assert!(one.x < 0.10 && one.y > 0.20, "{one:?}");
 }
 
+/// Its belly has the word: they have drawn a smile, and this is what was said last, so long ago.
+fn speaks_of(with: &str, when: &str, secs: f64, phones: Option<f32>) -> Life {
+    let mut l = match phones {
+        Some(w) => phone(w),
+        None => begins(with),
+    };
+    goes(&mut l, READY);
+    let path = along(&l, SMILE);
+    draws(&mut l, &path, 0.6, |_, _| {});
+    until(&mut l, 60.0, |l| l.said.last().is_some_and(|w| about(&w.1).is_some_and(|a| a.0 == when)));
+    goes(&mut l, secs);
+    l
+}
+/// How often it has said something for this occasion.
+fn times(l: &Life, occasion: &str) -> usize {
+    l.said.iter().filter(|w| says(occasion).contains(&w.1.as_str())).count()
+}
+/// What is drawn on the left half of its belly from the eye upwards, and how high the upper edge of that eye is (for a duck of the usual size).
+/// There is bare skin above that. (Its belly hangs lower or higher, as it stands: so this looks for it.)
+fn eye(l: &mut Life) -> (Vec<Vec2>, f32) {
+    let (x, g) = (l.p.pose().at.x, l.p.pose().size);
+    let all: Vec<Vec2> = those(l, vec2(-0.42, 0.46) * g + vec2(x, 0.0), vec2(-0.04, 0.84) * g + vec2(x, 0.0), ink).iter().map(|p| (*p - vec2(x, 0.0)) / g).collect();
+    let bare = |y: f32| !all.iter().any(|p| (p.y - y).abs() < 0.006);
+    let mut y = 0.46;
+    for skin in [false, true] {
+        while y < 0.84 && bare(y) != skin {
+            y += 0.003;
+        }
+    }
+    (all, y)
+}
+/// A brow over that eye: there nothing else is.
+fn over_the_eye(l: &mut Life) -> impl Fn(f32) -> Vec2 {
+    let (x, g, y) = (l.p.pose().at.x, l.p.pose().size, eye(l).1);
+    move |k| vec2(0.22 * k - 0.32, y + 0.04) * g + vec2(x, 0.0)
+}
+/// So much of that is there: 20 or so if it is whole, whatever size the duck has.
+fn brow(l: &mut Life) -> usize {
+    let (all, y) = eye(l);
+    (2000.0 * all.iter().filter(|p| p.y > y).count() as f32 / (l.p.pose().size * l.p.unit()).powi(2)) as usize
+}
+
+/// While its belly speaks a hand slides over that: with a mouse and with a finger, on a desktop and on two telephones. What it draws is there, from
+/// where it came down to where it has let go, and stays: when that belly speaks again, when all this is over, and for the twenty minutes that
+/// everything else that is drawn on it stays. Before that nobody has said a word more than ever; now two of them have.
+#[test]
+fn a_hand_that_slides_while_it_speaks_adds_to_the_face() {
+    for (phones, when) in [(None, "truth"), (None, "mouth"), (Some(390.0), "truth"), (Some(360.0), "first")] {
+        let mut l = speaks_of("hush", when, 0.7, phones);
+        assert!(brow(&mut l) < 2 && times(&l, "enough") == 0, "{phones:?}, {when}");
+        let (words, side) = (l.p.words().map(str::to_string), l.p.pose().size);
+        let path = over_the_eye(&mut l);
+        draws(&mut l, &path, 0.4, |l, _| assert_eq!(l.p.words(), words.as_deref(), "{phones:?}, {when}"));
+        assert_eq!(l.p.pose().size, side);
+        goes(&mut l, 0.8);
+        let whole = brow(&mut l);
+        assert!(whole > 12, "{phones:?}, {when}: {whole} of 20 are there");
+        // What it has said with that is about what it was about before.
+        if when == "mouth" {
+            until(&mut l, 1.0, |l| l.said.last().is_some_and(|w| about(&w.1).is_some_and(|a| a.0 == "truth")));
+            let last: Vec<_> = l.said.iter().rev().take(2).filter_map(|w| about(&w.1)).collect();
+            assert!(last.len() == 2 && (last[0].0, last[1].0, last[0].1) == ("truth", "mouth", last[1].1), "{last:?}");
+        }
+        until(&mut l, 12.0, |l| times(l, "enough") == 1);
+        goes(&mut l, 2.3);
+        let k = l.said.iter().rposition(|w| says("enough").contains(&w.1.as_str())).unwrap();
+        assert!(says("more").contains(&l.said[k + 1].1.as_str()) && l.said[k + 1].0 - l.said[k].0 > 1.95, "{:?}", l.said);
+        until(&mut l, 60.0, |l| l.p.together().is_none());
+        assert_eq!(times(&l, "enough"), 1);
+        (l.p.mood.set(50.0), l.p.memory.gift = None);
+        for after in [2.0, 1100.0] {
+            l.go(after);
+            l.p.play(by_name("idle", "").unwrap(), 0.0);
+            goes(&mut l, 1.5);
+            // (When it stands there again its chin is over some of it.)
+            assert!(brow(&mut l) > whole / 3 && l.p.wears() == Some(deed()), "{phones:?}, {when}: after {after} s {} of {whole} are left", brow(&mut l));
+        }
+        l.go(200.0);
+        assert_eq!(l.p.wears(), None);
+    }
+}
+
+/// Before so many of these places of the stage something hangs in the air.
+fn over(l: &mut Life, all: impl Iterator<Item = Vec2>) -> usize {
+    let all: Vec<Vec2> = all.map(|p| on(l, p)).collect();
+    let f = l.p.frame();
+    let hides = |q: Vec2| q.x >= 0.0 && q.y >= 0.0 && (q.x as usize) < f.air.w && (q.y as usize) < f.air.h && f.air.px[q.y as usize * f.air.w + q.x as usize][3] > 60;
+    all.iter().filter(|p| hides((**p - vec2(f.x as f32, f.y as f32)).floor())).count()
+}
+
+/// On a telephone there is no room beside its belly: what that says hangs before one side of it. Whoever draws a whisker there sees it come, on either
+/// side, from its tenth picture on; and when the hand is gone the words are there again. On a desktop they are beside it, and stay as they are.
+#[test]
+fn what_it_says_makes_way_for_a_hand() {
+    for (phones, side) in [(Some(390.0), -1.0), (Some(390.0), 1.0), (Some(360.0), -1.0), (Some(360.0), 1.0), (None, -1.0), (None, 1.0)] {
+        let mut l = speaks_of("hush", "first", 0.0, phones);
+        for _ in 0..36 {
+            step(&mut l);
+        }
+        let (x, g) = (l.p.pose().at.x, l.p.pose().size);
+        // (So much of a grid over its belly is hidden, and of one that goes further to both sides.)
+        let hides = |l: &mut Life, wide: i32| over(l, (-wide..=wide).flat_map(|i| (4..16).map(move |k| vec2(i as f32, k as f32) * 0.05 * g + vec2(x, 0.0))));
+        let (words, before) = (l.p.words().map(str::to_string), [hides(&mut l, 12), hides(&mut l, 40)]);
+        assert!(before[1] > 20 && (before[0] > 8) == phones.is_some(), "{phones:?}, {side}: it hides {before:?}");
+        let path = move |k: f32| vec2((0.23 + 0.20 * k) * side, 0.36 + 0.03 * k) * g + vec2(x, 0.0);
+        let mut n = 0;
+        draws(&mut l, &path, 0.7, |l, k| {
+            // (Until it has slid a little it is a press.)
+            n += i32::from(!l.p.pinched());
+            let line = over(l, (0..=20).map(|i| path(k * i as f32 / 20.0)));
+            let now = [hides(l, 12), hides(l, 40)];
+            assert!(n < 10 || line == 0 && now[0] == 0, "{phones:?}, {side}, picture {n}: {line} of 21 places of their line are hidden, {now:?} after {before:?}");
+            assert!(phones.is_some() || now[1] * 10 > before[1] * 9, "{side}, picture {n}: {now:?} after {before:?}");
+        });
+        assert!(n > 20 && l.p.words().map(str::to_string) == words);
+        // (Beside it they have been read by now: there it goes on at once.)
+        if phones.is_some() {
+            goes(&mut l, 0.8);
+            let after = hides(&mut l, 40);
+            assert!(l.p.words().map(str::to_string) == words && after * 10 > before[1] * 9, "{phones:?}, {side}: {after} after {before:?}, {:?}", l.p.words());
+        }
+    }
+}
+
+/// So many pieces of ink are there, from pixel to pixel; crumbs of a few pixels do not count.
+fn pieces(l: &Life, all: &[Vec2]) -> usize {
+    let u = l.p.unit();
+    let mut left: std::collections::HashSet<(i32, i32)> = all.iter().map(|p| ((p.x * u).floor() as i32, (p.y * u).floor() as i32)).collect();
+    let mut n = 0;
+    while let Some(first) = left.iter().next().copied() {
+        left.remove(&first);
+        let (mut next, mut size) = (vec![first], 1);
+        while let Some((x, y)) = next.pop() {
+            for q in (-1..=1).flat_map(|i| (-1..=1).map(move |k| (x + i, y + k))) {
+                if left.remove(&q) {
+                    size += 1;
+                    next.push(q);
+                }
+            }
+        }
+        n += usize::from(size > 5);
+    }
+    n
+}
+/// Its mouth has slipped out to one side, and somebody presses its belly right beside that: the line goes down with the skin, open or shut, and does
+/// not come apart, until they let go and after that.
+#[test]
+fn a_mouth_beside_a_dent_stays_in_one_piece() {
+    for (far, up) in [(-0.30, 0.0), (-0.24, 0.05), (-0.19, 0.06), (-0.10, 0.12)] {
+        let mut l = speaks_of("hush", "rest", 1.0, None);
+        l.p.frame();
+        let (x, g) = (l.p.pose().at.x, l.p.pose().size);
+        let mouth = |l: &mut Life| those(l, vec2(x + 0.12 * g, 0.12 * g), vec2(x + 0.85 * g, 0.47 * g), |p| ink(p) || throat(p));
+        let was = mouth(&mut l);
+        let mid = was.iter().sum::<Vec2>() / was.len() as f32;
+        assert!(was.len() > 60 && pieces(&l, &was) == 1 && mid.x > 0.25 * g, "{far}: {} pixels, {} pieces", was.len(), pieces(&l, &was));
+        let at = on(&l, mid + vec2(far, up) * g);
+        let mut seen = 0;
+        l.p.pointer(Pointer::Down(at));
+        for n in 0..75 {
+            if n == 50 {
+                l.p.pointer(Pointer::Up(at));
+            }
+            step(&mut l);
+            let now = mouth(&mut l);
+            // (When its wings have let go it slips back below its eyes, and says the rest there.)
+            if now.iter().map(|p| p.x).fold(f32::MAX, f32::min) < x + 0.14 * g {
+                break;
+            }
+            // (Or its wing has got there.)
+            if now.len() > 25 {
+                seen += 1;
+                assert_eq!(pieces(&l, &now), 1, "{far}, picture {n}: {} pixels", now.len());
+            }
+        }
+        assert!(seen > 12, "{far}: it is there in {seen} pictures");
+    }
+}
+
+/// A press is a tickle, as it always was, and so is one that a finger rolls in: the same creak, the same laugh, and its belly is what it was before
+/// that. Whoever slides further than that draws.
+#[test]
+fn a_press_while_it_speaks_is_a_tickle() {
+    for (phones, slides) in [(None, [0.0, 3.0, 9.0]), (Some(390.0), [0.0, 8.0, 16.0])] {
+        for (i, by) in slides.into_iter().enumerate() {
+            let mut l = speaks_of("hush", "truth", 0.8, phones);
+            let was = brow(&mut l);
+            let (path, scale) = (over_the_eye(&mut l), l.p.areas[0].scale);
+            let at = on(&l, path(0.4));
+            l.p.pointer(Pointer::Down(at));
+            let cues = hears(&mut l);
+            assert!(cues.iter().any(|c| c.sound == Sound::SquishIn && c.gain == 0.5), "{cues:?}");
+            let mut laughs = 0.0f32;
+            for k in 1..=6 {
+                l.p.pointer(Pointer::Move(at + vec2(by * scale * k as f32 / 6.0, 0.0)));
+                step(&mut l);
+                laughs = laughs.max(l.p.pose().beak);
+            }
+            assert_eq!(l.p.pinched(), i < 2, "{phones:?}, {by} pixels");
+            l.p.pointer(Pointer::Up(at + vec2(by * scale, 0.0)));
+            let after = hears(&mut l);
+            let duang = after.iter().any(|c| c.sound == Sound::DuangBelly && c.gain > 0.4);
+            goes(&mut l, 1.0);
+            let more = brow(&mut l);
+            assert!(if i < 2 { duang && more == was && laughs > 0.5 } else { !duang && more > was }, "{phones:?}, {by} pixels: {was} and {more}, its beak is {laughs} open, {duang}");
+        }
+    }
+}
+
+/// They are in the middle of it, and something else comes: a meal, a game, bedtime, goodbye, the cross, another window. What they have not ended
+/// goes, all else on its belly stays, and nothing hangs in the air afterwards.
+#[test]
+fn an_added_stroke_cut_short_leaves_nothing() {
+    for how in ["the cross", "another window", "a meal", "hide and seek", "bedtime", "goodbye"] {
+        let mut l = speaks_of("hush", "truth", 0.6, None);
+        let path = over_the_eye(&mut l);
+        let to = on(&l, path(0.0));
+        l.p.pointer(Pointer::Down(to));
+        for i in 1..=20 {
+            let to = on(&l, path(i as f32 / 20.0));
+            l.p.pointer(Pointer::Move(to));
+            step(&mut l);
+        }
+        assert!(brow(&mut l) > 9, "{how}");
+        if how == "another window" {
+            let far = l.p.cross().unwrap();
+            l.p.pointer(Pointer::Move(far));
+            l.p.pointer(Pointer::Lost);
+        } else {
+            off(&mut l, how);
+        }
+        // (In no picture all of it is gone at once.)
+        let mut was = brow(&mut l);
+        for i in 0..8 {
+            step(&mut l);
+            let now = brow(&mut l);
+            assert!(i > 1 || how == "goodbye" || now + 9 > was, "{how}: {was} of 20, and then {now}");
+            was = now;
+        }
+        goes(&mut l, 0.6);
+        if how == "goodbye" || how == "bedtime" {
+            continue;
+        }
+        assert_eq!(times(&l, "enough"), 0, "{how}");
+        (l.p.mood.set(50.0), l.p.memory.gift = None);
+        l.p.play(by_name("idle", "").unwrap(), 0.0);
+        goes(&mut l, 1.5);
+        assert!(brow(&mut l) < 2 && drawn(&mut l).len() > 60, "{how}: {} of it are there", brow(&mut l));
+    }
+}
+
 /// One step, and what was heard in it.
 fn hears(l: &mut Life) -> Vec<Cue> {
     l.now = clock(l.now.unix + STEP);
@@ -1023,7 +1544,7 @@ fn after_a_meal_its_words_can_be_read() {
             }
             l.p.mood.set(30.0 + 3.4 * seed as f32);
             l.p.memory.gift = None;
-            l.p.memory.mark = Some((deed(), l.now.unix + 1200.0));
+            l.p.memory.skin = Some((deed(), l.now.unix + 1200.0));
             l.go(9.0);
             l.p.command(id::EAT + food);
             // What stands there, since when; and that was from down there.
@@ -1046,7 +1567,7 @@ fn after_a_meal_its_words_can_be_read() {
         }
         // And as people see it: as long as there is something red between its lips, its words stand there.
         l.again(at(0, 15, 0), None);
-        l.p.memory.mark = Some((deed(), l.now.unix + 1200.0));
+        l.p.memory.skin = Some((deed(), l.now.unix + 1200.0));
         l.go(9.0);
         l.p.command(id::EAT + food);
         let (mut open, mut mute) = (0, 0);
@@ -1068,7 +1589,7 @@ fn it_goes_with_one_pop() {
     let mut l = Life::new(at(0, 15, 0));
     l.p.mood.set(70.0);
     l.go(12.0);
-    l.p.memory.mark = Some((deed(), l.now.unix + 1200.0));
+    l.p.memory.skin = Some((deed(), l.now.unix + 1200.0));
     l.go(3.0);
     l.p.frame();
     let mid = on(&l, vec2(0.0, 0.42));

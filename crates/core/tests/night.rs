@@ -390,8 +390,10 @@ fn by_its_wood_the_whole_bed_comes_along() {
             l.p.pointer(Pointer::Up(from - Vec2::X * far));
             heard.extend(hears(&mut l, 1.0));
             assert!(way.distance(Vec2::new(-far, 0.0)) < 1.0, "drawn {far} pixels by {what} the bed goes {way}");
-            // (Its own sounds in between, and nothing else.)
-            assert!(heard.iter().all(|s| matches!(s, Sound::Snore | Sound::Chew | Sound::Plop)), "{what} sounds like {heard:?}");
+            // (Its own sounds in between; and when it has come along for a good bit a hum, and what it mumbles about that. Nothing else.)
+            let hums = heard.iter().filter(|s| **s == Sound::Hum).count();
+            assert_eq!(hums, (far > l.p.unit()) as usize, "drawn {far} pixels by {what} it hums {hums} times");
+            assert!(heard.iter().all(|s| matches!(s, Sound::Snore | Sound::Chew | Sound::Plop | Sound::Hum | Sound::Whisper)), "{what} sounds like {heard:?}");
             // And back again.
             let rug = on(&l, -1.30, -0.60);
             for e in [Pointer::Down(rug), Pointer::Move(rug + Vec2::X * far), Pointer::Up(rug + Vec2::X * far)] { l.p.pointer(e); }
@@ -413,6 +415,136 @@ fn by_its_wood_the_whole_bed_comes_along() {
         secs(&mut l, 3.0);
     }
     assert!(l.p.asleep());
+}
+
+/// Asleep it is in the way: they take it by its face, by its belly, wherever they like, and draw. A little of that is only a pinch. As far
+/// as by day, where it comes off the desktop, all of its bed comes along; it keeps its eyes shut and has something to say about it. Where
+/// they let go it lives from now on, and no part of the bed is off the screen.
+#[test]
+fn drawn_too_far_its_whole_bed_comes_along() {
+    for (what, x, y) in [("cheek", -0.45, 1.0), ("beak", 0.05, 1.05), ("belly", 0.2, 0.7)] {
+        let mut l = asleep(23, 30);
+        l.p.frame();
+        let (unit, bed) = (l.p.unit(), l.p.spot);
+        let from = on(&l, x, y);
+        let draw = |l: &mut Life, far: Vec2| {
+            l.p.pointer(Pointer::Move(from));
+            assert!(l.p.pointer(Pointer::Down(from)) && l.p.pinched(), "nobody can pinch its {what}");
+            for i in 1..=28 {
+                l.p.pointer(Pointer::Move(from + far * (i as f32 / 28.0)));
+                l.step(FRAME);
+                assert!(l.p.asleep() && l.p.doing() == "sleep", "{what}: it does {}", l.p.doing());
+            }
+            // (Pinched again and again it opens one eye for a moment.)
+            secs(l, 0.4);
+            assert!(l.p.pose().face.eye.iter().all(|e| e.upper < -0.5), "{what}: it has opened an eye");
+        };
+        draw(&mut l, Vec2::new(-0.6, -0.2) * unit);
+        l.p.pointer(Pointer::Up(from + Vec2::new(-0.6, -0.2) * unit));
+        assert!(l.p.spot.distance(bed) < 1.0, "{what}: a pinch has moved its bed");
+        secs(&mut l, 2.0);
+        l.p.frame();
+        l.forget();
+        draw(&mut l, Vec2::new(-4.2, -1.6) * unit);
+        let went = (l.p.spot - bed) / unit;
+        assert!((went - Vec2::new(-4.2, -1.6)).length() < 0.6, "{what}: the hand has gone 4.2 units to the left and 1.6 up, its bed {went}");
+        assert!(l.said.iter().any(|s| lines(Say::Hauled).iter().any(|t| t.0 == s.1)), "{what}: {:?}", l.said);
+        l.p.pointer(Pointer::Up(from + Vec2::new(-4.2, -1.6) * unit));
+        secs(&mut l, 2.0);
+        assert!(l.p.spot.distance(bed + went * unit) < 2.0 && l.p.home.distance(l.p.spot) < 2.0, "{what}: it does not stay there");
+        // Off the screen with it.
+        let bed = l.p.spot;
+        l.p.frame();
+        let from = on(&l, x, y);
+        l.p.pointer(Pointer::Down(from));
+        for i in 1..=28 {
+            l.p.pointer(Pointer::Move(from + Vec2::new(-60.0, 40.0) * i as f32));
+            l.step(FRAME);
+        }
+        l.p.pointer(Pointer::Up(from + Vec2::new(-60.0, 40.0) * 28.0));
+        secs(&mut l, 4.0);
+        assert!(l.p.asleep() && l.p.spot.distance(bed) > unit);
+        whole(&mut l, what);
+    }
+}
+
+/// Drawn by its flesh the bed is a little behind the hand, and by another bit in every picture. On its way it lies on whole pixels all the
+/// same: its wood is not drawn anew all the time, or it would go by jerks.
+#[test]
+fn on_its_way_only_what_moves_in_it_is_drawn() {
+    for scale in [1.0, 2.0] {
+        let mut l = evening(Area { x: 0.0, y: 0.0, w: 1920.0 * scale, h: 1040.0 * scale, scale }, Vec2::new(960.0, 700.0) * scale, 23);
+        until(&mut l, 60.0, |l| l.p.asleep());
+        secs(&mut l, 3.0);
+        l.p.frame();
+        let from = on(&l, -0.45, 1.0);
+        l.p.pointer(Pointer::Down(from));
+        let (mut all, mut much) = (0, 0);
+        for i in 1..=60 {
+            l.p.pointer(Pointer::Move(from + Vec2::new(-6.0, -2.0) * scale * i as f32));
+            l.step(FRAME);
+            let spot = l.p.spot;
+            let f = l.p.frame();
+            let [left, top, right, bottom] = f.parts[0];
+            if i > 30 {
+                (all, much) = (all + f.body.w * f.body.h, much + (right - left) * (bottom - top));
+                assert_eq!(spot, spot.round(), "between two pixels");
+            }
+        }
+        assert!(l.p.asleep() && much * 10 < all * 6, "{much} of {all} pixels are drawn anew");
+    }
+}
+
+/// Drawn along by its cheek, asleep, it has mumbled something about this journey. The bed is put down; a moment later it asks whether this
+/// is its stop: once, with its eyes shut, and nobody has woken it up. Whoever only pinches it, takes hold of it again at once, or has told
+/// it not to talk by itself hears nothing of that.
+#[test]
+fn put_down_with_its_bed_it_has_one_more_thing_to_say() {
+    let of = |s: Say, w: &str| lines(s).iter().any(|t| t.0 == w);
+    for (what, far, talk, again, says) in [("carried off", 4.2, true, false, true), ("carried a little way", 1.3, true, false, true), ("pinched", 0.6, true, false, false), ("told not to talk", 4.2, false, false, false), ("taken again", 4.2, true, true, false)] {
+        for (at, place) in [("cheek", (-0.45, 1.0)), ("belly", (0.2, 0.7))] {
+            let mut l = asleep(23, 20);
+            l.p.settings.talk = talk;
+            l.p.frame();
+            let (from, to) = (on(&l, place.0, place.1), Vec2::new(-far, -0.2 * far) * l.p.unit());
+            l.p.pointer(Pointer::Move(from));
+            assert!(l.p.pointer(Pointer::Down(from)) && l.p.pinched());
+            for i in 1..=28 {
+                l.p.pointer(Pointer::Move(from + to * (i as f32 / 28.0)));
+                l.step(FRAME);
+            }
+            secs(&mut l, 0.5);
+            l.p.pointer(Pointer::Up(from + to));
+            let put = l.now.unix;
+            assert_eq!(l.said.iter().any(|s| of(Say::Hauled, &s.1)), far > 1.0, "{what} by its {at}: {:?}", l.said);
+            if again {
+                secs(&mut l, 0.4);
+                l.p.pointer(Pointer::Down(from + to));
+            }
+            for _ in 0..(20.0 / FRAME) as usize {
+                l.step(FRAME);
+                assert!(l.p.asleep() && l.p.doing() == "sleep", "{what} by its {at}: it does {}", l.p.doing());
+                let after = l.now.unix - put;
+                assert!(!says || !(0.4..4.0).contains(&after) || l.p.pose().face.eye.iter().all(|e| e.upper < -0.5), "{what} by its {at}: {after:.1} s later it has opened an eye");
+            }
+            let asks: Vec<f64> = l.said.iter().filter(|s| of(Say::Arrived, &s.1)).map(|s| s.0 - put).collect();
+            assert_eq!(asks.len(), says as usize, "{what} by its {at}: {:?}", l.said);
+            assert!(asks.iter().all(|t| (0.9..2.6).contains(t)), "{what} by its {at}: it has asked {asks:?} s after that");
+        }
+    }
+    // A film in full screen: not a word.
+    let mut l = asleep(23, 20);
+    l.p.world.hush = true;
+    l.p.frame();
+    let from = on(&l, -0.45, 1.0);
+    l.p.pointer(Pointer::Down(from));
+    for i in 1..=28 {
+        l.p.pointer(Pointer::Move(from - Vec2::X * 16.0 * i as f32));
+        l.step(FRAME);
+    }
+    l.p.pointer(Pointer::Up(from - Vec2::X * 16.0 * 28.0));
+    secs(&mut l, 6.0);
+    assert!(l.said.is_empty(), "{:?}", l.said);
 }
 
 /// Without its quilt, or with half of it, it sprawls, and its near wing hangs over the side of the bed. By that side and the rug
@@ -490,6 +622,122 @@ fn where_its_bed_was_carried_it_stays() {
     until(&mut l, 60.0, |l| l.p.doing() != "sleep");
     secs(&mut l, 1.0);
     assert!(l.p.spot.distance(bed) < 1.5 * l.p.unit(), "it gets up at {}, and its bed was at {bed}", l.p.spot);
+}
+
+/// People take its bed by the wood or by its cheek and pull it so far (pixels), and let go of it there.
+fn pulls(l: &mut Life, by: Vec2, way: Vec2) {
+    l.p.frame();
+    let from = on(l, by.x, by.y);
+    l.p.pointer(Pointer::Move(from));
+    assert!(l.p.pointer(Pointer::Down(from)), "nothing is there");
+    for i in 1..=28 {
+        l.p.pointer(Pointer::Move(from + way * (i as f32 / 28.0)));
+        l.step(FRAME);
+    }
+    secs(l, 0.3);
+    l.p.pointer(Pointer::Up(from + way));
+    secs(l, 3.0);
+    assert!(l.p.asleep());
+}
+const WOOD: Vec2 = Vec2::new(-1.30, -0.60);
+const CHEEK: Vec2 = Vec2::new(-0.45, 1.0);
+
+/// Where they have pulled its bed it lies the next night, too, to the pixel: whatever they have pulled it by, near the edges of the screen,
+/// on a phone, and when the program has been closed meanwhile. Only at the very left edge it needs room enough to get in.
+#[test]
+fn where_they_have_pulled_its_bed_it_lies_the_next_night() {
+    let phone = Area { x: 0.0, y: 0.0, w: 390.0, h: 760.0, scale: 1.0 };
+    let mut bad = vec![];
+    for (what, area, spot, by, way, closed) in [
+        ("by the wood", DESK, (1500.0, 1000.0), WOOD, (-700.0, -260.0), false), ("by its cheek", DESK, (1500.0, 1000.0), CHEEK, (-700.0, -260.0), false),
+        ("closed meanwhile", DESK, (1500.0, 1000.0), WOOD, (-700.0, -260.0), true), ("a little way", DESK, (900.0, 900.0), WOOD, (60.0, -20.0), false),
+        ("to the right edge", DESK, (900.0, 900.0), WOOD, (900.0, -100.0), false), ("up to the top", DESK, (900.0, 900.0), WOOD, (100.0, -800.0), false),
+        ("near the left edge", DESK, (900.0, 900.0), WOOD, (-520.0, 0.0), false), ("to the left edge", DESK, (900.0, 900.0), WOOD, (-900.0, 0.0), false),
+        ("on a phone", phone, (195.0, 700.0), WOOD, (0.0, -300.0), false),
+    ] {
+        let mut l = asleep(23, 30);
+        l.p.areas = vec![area];
+        (l.p.spot, l.p.home) = (Vec2::from(spot), Vec2::from(spot));
+        secs(&mut l, 4.0);
+        pulls(&mut l, by, Vec2::from(way));
+        let mut bed = l.p.spot;
+        for day in 2..5 {
+            // A day passes; nobody carries it anywhere.
+            l.now = at(day, 7, 29);
+            l.p.world = there(0.5);
+            until(&mut l, 180.0, |l| l.p.doing() == "idle");
+            if closed {
+                l.restart(8.0 * 3600.0);
+            }
+            l.now = at(day, 22, 29);
+            l.p.world = there(100.0);
+            until(&mut l, 240.0, |l| l.p.asleep());
+            secs(&mut l, 2.0);
+            let far = (l.p.spot - bed) / l.p.unit();
+            let free = (bed.x - area.x) / l.p.unit() > 3.1;
+            if if free { far.length() * l.p.unit() > 1.5 } else { !(-0.02..0.9).contains(&far.x) || far.y.abs() > 0.02 } {
+                bad.push(format!("{what}: in the evening of day {day} it is {far} units off, {bed} was its place"));
+            }
+            // (There it stays from the second time on.)
+            bed = l.p.spot;
+        }
+    }
+    assert!(bad.is_empty(), "{bad:#?}");
+}
+
+/// Its bed they have never pulled, it comes down beside it as ever, with the duck on the left of it. And what it does with the time machine
+/// counts, too: back in the present it knows where they want its bed.
+#[test]
+fn its_bed_comes_down_beside_it_as_long_as_nobody_has_pulled_it() {
+    for pulled in [false, true] {
+        let mut l = Life::new(at(0, 15, 0));
+        l.p.areas = vec![DESK];
+        (l.p.spot, l.p.home) = (Vec2::new(900.0, 900.0), Vec2::new(900.0, 900.0));
+        l.go(2.0);
+        l.p.command(id::EVENING);
+        until(&mut l, 60.0, |l| l.p.asleep());
+        secs(&mut l, 2.0);
+        if pulled {
+            pulls(&mut l, WOOD, Vec2::new(-300.0, -100.0));
+        }
+        l.p.command(id::NOW);
+        l.go(20.0);
+        let home = l.p.home;
+        l.now = at(0, 22, 29);
+        l.p.world = there(100.0);
+        until(&mut l, 240.0, |l| l.p.asleep());
+        secs(&mut l, 2.0);
+        let far = (l.p.spot - home) / l.p.unit();
+        let right = if pulled { 0.0 } else { 3.55 };
+        assert!((far.x - right).abs() < 0.05, "pulled: {pulled}; it lives at {home}, and its bed is {far} units from there");
+    }
+}
+
+/// Up in the morning it finds itself somewhere else: that is what it speaks of, and not of a good morning. When all is where it has fallen
+/// asleep it has nothing to wonder about. By the wood they pull it as well as by its cheek: it mumbles something, and asks when it is there.
+#[test]
+fn up_somewhere_else_it_wonders_about_that() {
+    let of = |s: Say, w: &str| lines(s).iter().any(|t| t.0 == w);
+    for (what, by, ways, told, wonders) in [
+        ("by the wood", WOOD, &[-420.0][..], true, true), ("by its cheek", CHEEK, &[-420.0], true, true), ("there and back", WOOD, &[-420.0, 420.0], true, false),
+        ("a little way", WOOD, &[-60.0], false, false), ("not at all", WOOD, &[], false, false),
+    ] {
+        let mut l = asleep(23, 30);
+        l.p.memory.greeted = 0;
+        l.forget();
+        for way in ways {
+            pulls(&mut l, by, Vec2::new(*way, 0.0));
+        }
+        for says in [Say::Hauled, Say::Arrived] {
+            assert_eq!(l.said.iter().any(|s| of(says, &s.1)), told, "{what}: {:?}", l.said);
+        }
+        l.now = at(2, 7, 29);
+        l.p.world = there(0.5);
+        l.forget();
+        until(&mut l, 180.0, |l| l.p.doing() == "idle");
+        assert_eq!(l.said.iter().any(|s| of(Say::Elsewhere, &s.1)), wonders, "{what}: {:?}", l.said);
+        assert_eq!(l.said.iter().any(|s| of(Say::GoodMorning, &s.1)), !wonders, "{what}: {:?}", l.said);
+    }
 }
 
 /// Fingers hold its bed, its wing or its cheek, and just then it kicks the quilt off, the morning comes, it is hidden, or called
@@ -866,6 +1114,40 @@ fn woken_its_sleep_goes_slowly() {
         }
     }
     assert!(bubbles > 0, "it never had a bubble");
+}
+
+/// The line about it (in the tray, in the menu, below the page) keeps up with it: whoever wakes it, whoever turns its clock to the morning, or is
+/// there when its hour comes, reads a moment later that it gets up, and not how deeply it sleeps. Sent to bed it is on its way there.
+/// Asleep, it is asleep.
+#[test]
+fn the_line_about_it_wakes_up_with_it() {
+    let sleeps = |l: &Life| l.p.how().contains("· 睡");
+    for (what, id) in [("called", id::UP), ("its clock says morning", id::MORNING), ("back from the time machine", id::NOW), ("its hour comes", 0)] {
+        let mut l = if id == id::NOW { desk() } else { asleep(7, 29) };
+        if id == id::NOW {
+            // (It is noon, and they have made that a night.)
+            l = Life::new(at(0, 12, 0));
+            l.go(3.0);
+            l.p.command(id::EVENING);
+            secs(&mut l, 0.2);
+            assert!(!l.p.asleep() && !sleeps(&l) && l.p.how().contains('床') | l.p.how().contains("要睡"), "sent to bed: {}", l.p.how());
+            until(&mut l, 40.0, |l| l.p.asleep());
+            secs(&mut l, 1.0);
+        }
+        assert!(sleeps(&l), "{what}, before that: {}", l.p.how());
+        l.p.world = there(0.5);
+        if id > 0 {
+            l.p.command(id);
+        } else {
+            l.now = at(1, 7, 30);
+        }
+        secs(&mut l, 0.2);
+        for _ in 0..60 {
+            assert!(!sleeps(&l), "{what}: {}, and it does {}", l.p.how(), l.p.doing());
+            secs(&mut l, 0.1);
+        }
+        assert!(!l.p.asleep(), "{what}: it does not get up");
+    }
 }
 
 /// Called away on its way to bed: the quilt has lain there turned down, and so it is put away. It does not draw itself up first. (In the

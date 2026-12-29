@@ -7,6 +7,7 @@ use gaga_core::glam::{Vec2, Vec3};
 use gaga_core::menu::id;
 use gaga_core::pet::{Area, Ask, Means, Pointer};
 use gaga_core::synth::{Cue, Sound};
+use gaga_core::util::Rng;
 
 const STEP: f64 = 1.0 / 60.0;
 
@@ -223,6 +224,46 @@ fn the_rest_of_a_flick_of_the_wheel_is_for_the_book() {
     assert!(shut > 0, "it was shut meanwhile");
     r.go(0.6);
     assert!(!r.wheel(0.3, 0.3, -1.0), "it has rested");
+}
+
+/// It has just said something about a page when they turn that: it is still there for a second when all of it is there, or something else is
+/// said about the next one by then.
+#[test]
+fn what_it_says_about_a_page_can_be_read() {
+    let mut l = Life::new(at(0, 15, 0));
+    let (mut all, mut short) = (0, vec![]);
+    for seed in 0..40 {
+        l.again(at(0, 15, 0), None);
+        l.p.mood.set(60.0);
+        l.go(3.0);
+        l.p.rng = Rng::new(seed);
+        l.p.memory.deeds[find("read").unwrap()].times = 3;
+        l.forget();
+        let mut r = Reader { l, heard: vec![] }.with("read");
+        r.until(3.0, "the book is open", |r| r.open());
+        // Each time so long after something has begun to be said the page goes over.
+        let (mut was, mut since) = (None::<String>, 0.0);
+        for _ in 0..(20.0 / STEP) as usize {
+            let now = r.l.p.words().map(str::to_string);
+            if now != was {
+                // (Whoever has another sentence before them does not miss the last one.)
+                if let Some(w) = was.take().filter(|_| now.is_none()) {
+                    all += 1;
+                    if since < 1.8 + 0.2 - 0.03 {
+                        short.push((seed, w, since));
+                    }
+                }
+                (was, since) = (now, 0.0);
+            }
+            since += STEP;
+            if was.is_some() && (since - 0.1 * (seed % 8) as f64 - 0.3).abs() < 0.5 * STEP {
+                r.wheel(ON.0, ON.1, -1.0);
+            }
+            r.step();
+        }
+        l = r.l;
+    }
+    assert!(all > 60 && short.is_empty(), "{} of {all}: {short:?}", short.len());
 }
 
 /// A click does not have to wait for the last page: every fifth of a second one goes over, and those that come in between are not lost

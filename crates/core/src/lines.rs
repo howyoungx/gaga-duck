@@ -4,6 +4,7 @@
 //! crooked reason for everything; funny because it means it, not because it shouts. The lower it feels, the less it
 //! says. It speaks to "you", of itself and of what is in front of it; it never blames, begs, hurries or lectures, and
 //! it saves its quacks. No two lines of one occasion play the same trick. What can be counted is tested at the end.
+use crate::acts::sign::NEW_YEAR;
 use crate::brain::Wish;
 use crate::bubble::Bubble;
 use crate::mood::Band;
@@ -38,6 +39,9 @@ occasions! {
     HintPinch, HintLift, HintMenu,
     /// Once, on the third day: may it come by itself whenever the computer starts (the answer is a yes)? It may.
     AskAutostart, AutostartYes,
+    /// Once at every turn of the year, when people write to each other: it has a board for that (the answer: it takes it out). Around
+    /// new year's day, and around the lunar one: people do not say the same at both.
+    AskYear, AskSpring,
     /// Its greeting on a day to count (see `days`; "%" is where the number goes, see `tell_days`).
     Days,
     /// Its greeting on a festival (see `festival`): new year's day; the day spring starts, though it is still cold; from
@@ -114,15 +118,20 @@ occasions! {
     /// Its diary, before it goes to bed: how often it was pinched today ("%" is where the number goes); not once. See
     /// `tell_diary`.
     Diary, DiaryNone,
+    /// Its hour has come, but it holds up its board for the new year, and stays up until that is here.
+    Watch,
     /// The bed: getting sleepy; good night; talking in its sleep; pinched while asleep; tucked in; the lamp switched
     /// off; the pointer may come under the quilt; woken by people; up in the morning.
     Sleepy, GoodNight, SleepTalk, NotNow, TuckedIn, LampOff, ComeIn, WakeUp, GoodMorning,
     /// Put to bed by day; the lamp switched on again; up in the morning after people were still there at two or three.
     Nap, LampOn, MorningAfter,
+    /// Asleep, and carried off with its bed; when it has said something about that, a moment after that has been put down; and what it has to
+    /// say in the morning, up where it has not fallen asleep.
+    Hauled, Arrived, Elsewhere,
     /// The wooden sign: it holds one up that says people are away; one to be sent to somebody (the answer takes the
-    /// picture); people are back after some minutes (the answer puts it away); after a good while (`tell_held` puts the
-    /// time where "%" is, in those that have one).
-    SignUp, SignPose, SignBack, Held,
+    /// picture); the one for the new year, and for the lunar one; people are back after some minutes (the answer puts it away);
+    /// after a good while (`tell_held` puts the time where "%" is, in those that have one).
+    SignUp, SignPose, SignYear, SignSpring, SignBack, Held,
     /// Its picture lies on the clipboard; in the downloads instead; nowhere.
     Copied, Saved, NotCopied,
 }
@@ -232,6 +241,20 @@ pub fn lines(s: Say) -> &'static [Line] {
             ("说好了，下次我先到。", ""),
             ("记住了。脚已经站好了。", ""),
             ("以后你的电脑，自带鸭子。", ""),
+        ],
+        // Whatever they answer, it takes its board out. (The button has the name that the menu gives to that.)
+        Say::AskYear => &[
+            ("新年好不用打字，我举着，你发。", "举个牌"),
+            ("我有三个字，今天正好用。", "举个牌"),
+            ("要跟谁说新年好？我的脸借你。", "举个牌"),
+            ("群里要是缺张图，有我。", "举个牌"),
+            ("我有块牌子，一年只用两回。", "举个牌"),
+        ],
+        Say::AskSpring => &[
+            ("拜年不用跑腿，我举着，你发。", "举个牌"),
+            ("要给谁拜年？脸我洗过了。", "举个牌"),
+            ("七大姑八大姨，一张就够。", "举个牌"),
+            ("牌子歇了一个月，又想上班。", "举个牌"),
         ],
         // These must be true of the seventh day and of the tenth year.
         Say::Days => &[
@@ -1299,6 +1322,13 @@ pub fn lines(s: Say) -> &'static [Line] {
             ("头有点重，里面是今天。", ""),
             ("我去铺床，你慢慢来。", ""),
         ],
+        Say::Watch => &[
+            ("今晚不睡，等新的一年。", ""),
+            ("年要来了，总得有鸭子在。", ""),
+            ("床在喊我，今晚假装没听见。", ""),
+            ("旧的一年还没走，我送送。", ""),
+            ("困？没有。眼皮在练举重。", ""),
+        ],
         Say::GoodNight => &[
             ("我先睡，你负责关灯。", "晚安"),
             ("晚安，梦里给你留了位子。", ""),
@@ -1384,6 +1414,27 @@ pub fn lines(s: Say) -> &'static [Line] {
             ("要找什么？我闭着眼帮你。", ""),
             ("亮了。……你是来看我的吧。", "被你发现了"),
         ],
+        Say::Hauled => &[
+            ("搬可以，别开灯。", ""),
+            ("床走了。我没走。", ""),
+            ("……这趟是夜车……", ""),
+            ("嗯……到站再说。", ""),
+            ("搬吧，我不下床。", ""),
+        ],
+        Say::Arrived => &[
+            ("……到站了？", ""),
+            ("……这站不下。", ""),
+            ("……停了？我还在开。", ""),
+            ("……票在枕头底下。", ""),
+            ("……到哪儿都是被窝。", ""),
+        ],
+        Say::Elsewhere => &[
+            ("我昨晚不是睡这儿的。", ""),
+            ("梦里坐了趟车，原来是真的。", ""),
+            ("床自己走的，我没帮忙。", "我信"),
+            ("睡一觉，屏幕挪了。", ""),
+            ("新地方。我闭着眼挑的。", ""),
+        ],
         Say::MorningAfter => &[
             ("昨晚辛苦了。今天我走慢点。", ""),
             ("昨晚你跟月亮比，是你赢了。", ""),
@@ -1407,6 +1458,21 @@ pub fn lines(s: Say) -> &'static [Line] {
             ("拍下来，粘到聊天里。", "拍一张"),
             ("牌子我举，话算你的。", "拍一张"),
             ("这面比较圆，拍这面。", "拍这面"),
+        ],
+        Say::SignYear => &[
+            ("连笑都替你笑好了，你发就行。", "拍一张"),
+            ("彩纸是我撒的，我不扫。", "拍一张"),
+            ("发给谁都行，就说是我说的。", "拍一张"),
+            ("嘴上不说，牌子上说了。", "拍一张"),
+            ("举一次，管到下回。", "拍一张"),
+        ],
+        // (Whoever sweeps in those days sweeps the luck out of the house.)
+        Say::SignSpring => &[
+            ("年我替你拜，红包归我。", "拍一张"),
+            ("过年不能扫地，正好。", "拍一张"),
+            ("年年就这三个字，管用。", "拍一张"),
+            ("我这样拜年，不费膝盖。", "拍一张"),
+            ("红的不够？我脸上有两块。", "拍一张"),
         ],
         Say::SignBack => &[
             ("你回来了，牌子还没。", "收起来"),
@@ -1567,6 +1633,19 @@ pub fn festival(now: Now) -> Option<Say> {
     }
 }
 
+/// People wish each other a happy new year: from Christmas on to the first days of January, and from the week before the lunar new
+/// year until the lanterns are lit. Which of the two it is (`Say::NewYear`, `Say::Spring`), and the date of its first day.
+pub fn new_year(now: Now) -> Option<(Say, u32)> {
+    match (now.month, now.day) {
+        (12, day @ 25..=31) => return Some((Say::NewYear, now.date() + 32 - day as u32)),
+        (1, day @ 1..=5) => return Some((Say::NewYear, now.date() + 1 - day as u32)),
+        _ => {}
+    }
+    let year = 1970 + (now.unix / 31_556_952.0) as usize;
+    let first = MOONS.get(year.checked_sub(2026)?)?[0];
+    (-7..=14).map(|i| now.later(-86_400.0 * i as f64)).find(|d| (d.month, d.day) == first).map(|d| (Say::Spring, d.date()))
+}
+
 /// What it is doing, or has just done: the menu speaks of that first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Lately {
@@ -1656,7 +1735,8 @@ fn then(s: Say) -> Option<Wish> {
         Say::Play => Wish::Rope,
         Say::Sad | Say::Gloom => Wish::Sit,
         Say::Leaving => Wish::Stay,
-        Say::SignPose => Wish::Copy,
+        Say::SignPose | Say::SignYear | Say::SignSpring => Wish::Copy,
+        Say::AskYear | Say::AskSpring => Wish::Sign(NEW_YEAR as u8),
         Say::SignBack => Wish::SignDown,
         Say::AskAutostart => Wish::Autostart,
         _ => return None,

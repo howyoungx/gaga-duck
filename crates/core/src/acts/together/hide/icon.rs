@@ -286,12 +286,14 @@ impl Mark for Tip {
             Some(p) => (self.still, self.was) = (self.still.min(if self.still > RESTS { 9.0 } else { 0.0 }), p),
             None => self.still = 0.0,
         }
-        if self.still > RESTS && !self.hint.on && !self.hint.there() {
+        // (Its belly may speak, too, and that hangs in the same place.)
+        let up = self.still > RESTS && !n.says;
+        if up && !self.hint.on && !self.hint.there() {
             self.hint.next(n.bags, n.rng, n.step);
             self.side = if n.free[0] > 1.78 { 1.0 } else { -1.0 };
         }
         self.at = n.pose.at;
-        self.hint.step(self.still > RESTS, n.dt);
+        self.hint.step(up, n.dt);
         true
     }
     fn draw(&self, rig: &mut Rig, cam: &Cam, on: f32) {

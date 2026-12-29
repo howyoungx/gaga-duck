@@ -16,15 +16,16 @@ the card for it rests and says where to look, below its words, and pressed once 
 whoever sends it to something else. While they catch snacks all over the page, the cards below that are pressed as ever. Up at the duck a
 telephone has a way back to the card, and no button that would cut short what people have chosen since. Turned round in the middle of
 something, it shows that beside the words. And nobody finds a button there that cannot be pressed, or a word about the download that cannot
-be read.
+be read. Whoever goes through the page with the keyboard sees the ring round whatever they are at: whole, and in a colour that stands out.
+Every letter comes out of the page's own fonts. And how a new duck takes the place of the old one is written wherever people look for it.
 
    python3 tools/page.py [low] [hint] [steps] [hides] [home] [away] [cards] [day] [games] [deeds] [small] [first] [keys] [words]
                          [report] [pick] [tabs] [menu] [site=FOLDER] [shots=FOLDER]
                          all, on site/, unless told otherwise; `cards` with all=1: every card there is; `signs`: the last part of
-                         `deeds` by itself
+                         `deeds` by itself; `rings`: the last part of `keys` by itself
 
 Needs gaga.wasm in the folder of the page and Playwright for Python (Chromium; `report` also asks WebKit, if that is there)."""
-import functools, http.server, math, sys, threading, time
+import base64, functools, http.server, math, re, sys, threading, time
 from pathlib import Path
 
 from playwright.sync_api import Error, sync_playwright
@@ -622,6 +623,60 @@ def day(b, url):
             hour, asleep, did = page.evaluate('[gaga.state.hour, gaga.state.asleep, did]')
             check(f'{name}, {state}, and then the first card: it ' + ('gets up' if bed else 'stretches'), seen != bed and hour < 12 and not asleep, f'{did}')
             page.context.close()
+    # What the page says about it when they turn its clock is what they see it do then: it goes to bed, it gets up. Not what it did before.
+    strip = "(document.querySelector('.toast.up')?.innerText ?? '').replace(/\\n/g, '')"
+    for name, kind in (('desk', DESK), ('phone', PHONE)):
+        page = ready(b, url, 1, kind)[0]
+        for no, told, does in ((102, '天黑了。', ('要睡了', '正上床')), (103, '天亮了。', ('刚醒', '在起床', '起来了'))):
+            page.click(f'.chips [data-do="{no}"]')
+            try:
+                page.wait_for_function(f'{strip}.includes({told!r})', timeout=4000)
+            except Error:
+                pass
+            says = page.evaluate(strip)
+            check(f'{name}, its clock is turned on ({no}): the page says what it does now', told in says and any(w in says for w in does), says)
+            if no == 102:
+                page.wait_for_function('gaga.state.asleep', timeout=60000)
+                page.wait_for_timeout(1500)
+        page.context.close()
+    # Whoever does not come on the last night of the year sees all of it in the time machine: the page comes off, then its board goes up. In
+    # the present it has neither.
+    board = 'JSON.stringify(gaga.menu()).includes("把牌子收起来")'
+    for name, kind in (('desk', DESK), ('phone', PHONE)):
+        page = ready(b, url, 1, kind)[0]
+        page.click('.chips .eve')
+        page.wait_for_timeout(1200)
+        at = page.evaluate("(r => [r.left, r.right, innerWidth].map(Math.round))(document.querySelector('.chips .when-ahead').getBoundingClientRect())")
+        check(f'{name}, its clock is turned on: the button that turns it back is there, and all of it', at[0] >= 0 and at[1] <= at[2], f'{at}')
+        tears, holds = shown(page, 'midnight', 30), False
+        for want in (board, f'!{board} && gaga.act === "idle"'):
+            try:
+                page.wait_for_function(want, timeout=30000)
+                holds = True
+            except Error:
+                holds = False
+                break
+            if want == board:
+                page.wait_for_timeout(2200)
+                shot(page, f'eve-{name}')
+                page.click('.chips [data-do="104"]')
+                page.wait_for_timeout(450)
+                says = page.evaluate(strip)
+                check(f'{name}, back in the present: nobody is told that it holds its board', '回到现在。' in says and '牌' not in says, says)
+        check(f'{name}, the last seconds of a year: the page comes off, its board goes up by itself, and in the present that is gone', tears and holds, f'{page.evaluate("did")}')
+        page.context.close()
+    # Whatever they turn it with, and however narrow the screen is: also when it is off to the pond then, or asleep.
+    for w in (390, 375, 360, 320):
+        page = ready(b, url, 1, {**PHONE, 'viewport': dict(width=w, height=780)})[0]
+        for no in (100, 101, 102, 103, 106):
+            page.evaluate(f'gaga.command({no})')
+            page.wait_for_timeout(1500)
+            at = page.evaluate("(r => [r.left, r.right].map(Math.round))(document.querySelector('.chips .when-ahead').getBoundingClientRect())")
+            check(f'{w} wide, its clock is turned on ({no}): the button that turns it back is there', at[0] >= 0 and 0 < at[1] <= w, f'{at}')
+            page.evaluate('document.querySelector(".chips").scrollLeft = 0')
+            page.evaluate('gaga.command(104)')
+            page.wait_for_timeout(900)
+        page.context.close()
     page = ready(b, url, 1, PHONE)[0]
     page.evaluate('gaga.command(101)')
     page.wait_for_function('gaga.state.away >= 0', timeout=120000)
@@ -707,7 +762,8 @@ def stays(b, url, name, kind):
             page.evaluate('gaga.command(102)')
         for page in pages[1:]:
             page.wait_for_function('gaga.state.asleep', timeout=60000)
-        pages[2].evaluate('gaga.command(104)')
+        # (Somebody is there and presses that: with nobody at the computer it sleeps on, up to four hours into the morning.)
+        pages[2].click('.chips [data-do="104"]')
         press(pages[1], 'noon')
         pages[1].wait_for_timeout(3000)
         for page, way in zip(pages, ways):
@@ -725,6 +781,13 @@ def shot(page, name):
     if SHOTS:
         Path(SHOTS).mkdir(parents=True, exist_ok=True)
         page.screenshot(path=f'{SHOTS}/{name}.png')
+
+
+def kept_as(name, data):
+    """A picture that the page has kept itself."""
+    if SHOTS:
+        Path(SHOTS).mkdir(parents=True, exist_ok=True)
+        Path(f'{SHOTS}/{name}.png').write_bytes(base64.b64decode(data.split(',')[1]))
 
 
 # Which of these boxes something of its picture lies in. Those who play have no card behind them any more: beside a line of words
@@ -799,9 +862,9 @@ WATCH = '''() => {
   }
   const was = look(), all = was.filter((v, i) => i % 4 === 3 && v > 100).length
   clearInterval(window.watch?.timer)
-  window.watch = { moved: null, cut: { left: 0, top: 0, right: 0 }, tips: { left: 0, top: 0, right: 0 } }
+  window.watch = { moved: null, cut: { left: 0, top: 0, right: 0 }, tips: { left: 0, top: 0, right: 0 }, presses: [], seen: {} }
   let pressed = null, last = 0
-  addEventListener('click', () => { pressed ??= last = performance.now() }, { capture: true })
+  addEventListener('click', () => { watch.presses.push(performance.now()); pressed ??= last = performance.now() }, { capture: true })
   watch.timer = setInterval(() => {
     if (pressed === null) return
     const is = look(), now = performance.now(), past = now - last
@@ -809,6 +872,8 @@ WATCH = '''() => {
     let n = 0
     for (let i = 0; i < is.length; i += 4) n += [0, 1, 2, 3].some(k => Math.abs(is[i + k] - was[i + k]) > 60)
     if (n > 0.1 * all) watch.moved ??= Math.round(now - pressed)
+    // (On a busy computer the other pages take so long that this one comes to its end by itself, and there it lifts a wing.)
+    if (now - pressed > 10000) return
     const at = c.getBoundingClientRect(), k = c.width / at.width
     if (stage.getBoundingClientRect().top < -1) return
     const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data, solid = (x, y) => d[(y * c.width + x) * 4 + 3] > 150
@@ -817,7 +882,12 @@ WATCH = '''() => {
     for (let y = 0; y < c.height; y++) { over.left += solid(l, y); over.right += solid(r, y) }
     for (let x = 0; x < c.width; x++) over.top += solid(x, t)
     // (The tip of a wing that is thrown up, or an end of the barbell, may swing past the edge.)
-    for (const e in over) if (over[e] > 4 * k) watch[over[e] > 0.4 * gaga.state.unit * k ? 'cut' : 'tips'][e] += Math.round(past)
+    // (While a busy computer does nothing at all the picture stands still, and that is not the fault of the duck.) The first one is kept.
+    for (const e in over) if (over[e] > 4 * k) {
+      const much = over[e] > 0.4 * gaga.state.unit * k ? 'cut' : 'tips'
+      watch[much][e] += Math.round(Math.min(past, 160))
+      watch.seen[much] ??= c.toDataURL()
+    }
   }, 80)
 }'''
 # The middle of the small round cross, if it is to be seen and nothing else touches it: found by its shape, as people do.
@@ -848,8 +918,10 @@ def deeds(b, url):
     for name, kind, again in (('desk', DESK, 0), ('phone', PHONE, 0), ('desk, clicked twice', DESK, 1), ('phone, tapped twice', PHONE, 220)):
         pages = dict(zip(DEEDS, ready(b, url, len(DEEDS), kind)))
         tap = lambda page, at: (page.touchscreen.tap if kind is PHONE else page.mouse.click)(*at)
-        for turn in range(1 if again else 4):
-            now = {card: (page, DEEDS[card][turn]) for card, page in pages.items() if turn < len(DEEDS[card])}
+        for turn in range(3 if again else 4):
+            now = {card: (page, DEEDS[card][0 if again else turn]) for card, page in pages.items() if again or turn < len(DEEDS[card])}
+            if not now:
+                break
             for card, (page, _) in now.items():
                 page.locator(f'[data-clip="{card}"] > button').evaluate('b => b.scrollIntoView({ block: "center", behavior: "instant" })')
             page.wait_for_timeout(1000)
@@ -867,6 +939,11 @@ def deeds(b, url):
                     page.wait_for_timeout(again)
                     tap(page, at)
             page.wait_for_timeout(2100)
+            # (A busy computer may be so slow with the second press that it does not belong to the first one any more: that card has another
+            # turn, and with the last one it has to do.)
+            pair = 'watch.presses.length > 1 && watch.presses[1] - watch.presses[0] < 560'
+            late = [card for card, (page, _) in now.items() if not page.evaluate(pair)] if again and turn < 2 else []
+            now = {card: of for card, of in now.items() if card not in late}
             bad, crosses = {card: [] for card in now}, {}
             for card, (page, does) in now.items():
                 shot(page, f'deeds-{name.replace(", ", "-").replace(" ", "-")}-{card}-{turn}')
@@ -893,18 +970,22 @@ def deeds(b, url):
                         bad[card].append('its cross does not end it')
                     if kind is DESK:
                         page.mouse.move(400, 300)
-                moved, cut, tips, did = page.evaluate('[watch.moved, watch.cut, watch.tips, did]')
+                moved, cut, tips, did, seen = page.evaluate('[watch.moved, watch.cut, watch.tips, did, watch.seen]')
                 if moved is None or moved > 2000:
                     bad[card].append('for two seconds there is nothing to be seen of it')
-                if max(cut.values()) > 300 or max(tips.values()) > 1500:
+                # (On a telephone the corn that has rolled off its table lies there with the tip of its husk at the edge.)
+                if max(cut.values()) > 300 or max(tips.values()) > (6000 if kind is PHONE and does == 'work' else 1500):
                     bad[card].append('it is cut off')
+                    for much, image in seen.items():
+                        kept_as(f'deeds-{name.replace(", ", "-").replace(" ", "-")}-{card}-{turn}-{much}', image)
                 if other := {*DEEDS[card]} - {does} & {*did}:
                     bad[card].append(f'another scene has come as well: {other}')
                 bad[card] += page.complaints[:3]
                 check(f'{name}, {card}, {does}: soon to be seen, all in the window, and with a way out', not bad[card], f'after {moved} ms; cut off for {cut} ms, the tip of something for {tips} ms; cross {crosses.get(card)}; {did} {bad[card] or ""}')
-        if again:
-            for page in pages.values():
-                page.context.close()
+            if again:
+                for page in pages.values():
+                    page.context.close()
+                pages = dict(zip(late, ready(b, url, len(late), kind)))
     # (It takes its time; and one step to the side, a quarter of a unit, is not worth the way: `home` in acts/walk.rs.)
     for name, card, page, (x, y, unit) in homes:
         try:
@@ -1058,7 +1139,9 @@ def turns(b, url):
     for card, what, does, act in (('stuck', 'the rope', '.chips [data-do="8"]', 'rope'), ('balk', 'the gym', '.chips [data-do="160"]', 'gym'), ('stuck', 'the snacks out of its menu', None, 'catch')):
         page = ready(b, url, 1, PHONE)[0]
         press(page, card)
-        page.wait_for_function('!document.querySelector(".again").hidden', timeout=20000)
+        # (On a busy computer the way up takes a while. What is tapped before that has come to rest, Playwright scrolls to by itself: no finger
+        # does that, and the way back is gone then.)
+        page.wait_for_function('!document.querySelector(".again").hidden && scrollY < 1', timeout=20000)
         page.wait_for_timeout(900)
         was = page.evaluate(WAYS)
         if does:
@@ -1644,6 +1727,87 @@ def keys(b, url):
             took[deed] = round(time.time() - since, 1)
         check(f'keys: Esc ends each of the things that they do together, {after / 1000:g} s after it has begun', max(took.values()) < (1.7 if after < 1000 else 1) and not page.complaints, f'over after {took} s {page.complaints[:3]}')
     page.context.close()
+    rings(b, url)
+
+
+def rings(b, url):
+    # Whatever they are at has a ring round it, and no row or card cuts off any of that. On the buttons of the bar it can be told from their
+    # faces in every sky, also from those that are there only now and then: the way back to a card, and one pressed before the duck was out.
+    for name, kind in (('1280 wide', DESK), ('1366 wide', dict(viewport=dict(width=1366, height=768))), ('a telephone', PHONE), ('a telephone held sideways', dict(PHONE, viewport=dict(width=844, height=390)))):
+        page = ready(b, url, 1, kind)[0]
+        page.keyboard.press('Tab')
+        page.evaluate("""() => {
+          const way = document.querySelector('.way'), stays = () => { if (way.hidden) way.hidden = false }
+          stays()
+          new MutationObserver(stays).observe(way, { attributes: true })
+          document.querySelector('.chips [data-do="160"]').classList.add('heard')
+        }""")
+        cut, _, n = page.evaluate(RINGS, '')
+        check(f'keys, {name}: the ring round whatever they are at is whole', n > 50 and not cut, f'{n} places {cut or ""}')
+        for sky in ('day', 'dusk', 'night'):
+            page.evaluate('sky => { document.documentElement.dataset.sky = sky }', sky)
+            page.wait_for_timeout(1600)     # The bar takes its time over a new colour.
+            _, pale, n = page.evaluate(RINGS, '.chips')
+            check(f'keys, {name}, {sky}: and on the bar it stands out from every button', n > 9 and not pale, f'{n} buttons {pale or ""}')
+            page.locator('.chips [data-do="161"]').evaluate('e => e.focus()')
+            shot(page, f'keys-ring-{name.replace(" ", "-")}-{sky}')
+        page.context.close()
+
+    # And the Tab key by itself brings all of each button of the bar into sight, there and back; nobody has scrolled the row for it.
+    for name, kind in (('a narrow window', dict(viewport=dict(width=390, height=844))), ('a window of 600', dict(viewport=dict(width=600, height=800))), ('a telephone held sideways', dict(PHONE, viewport=dict(width=844, height=390)))):
+        page = ready(b, url, 1, kind)[0]
+        for key in ('Tab', 'Shift+Tab'):
+            been = {}
+            for _ in range(80):
+                page.keyboard.press(key)
+                page.wait_for_timeout(80)
+                at = page.evaluate(BEYOND)
+                if not at and been:
+                    break
+                been.update([at] if at else [])
+            check(f'keys, {name}: {key} shows all of each button of the bar', len(been) > 9 and max(been.values()) <= 0, f'{been}')
+        page.context.close()
+
+
+# The button of the bar that the keyboard is at, and how many pixels of its ring lie beyond the row (0 or less: none). Nothing: it is somewhere else.
+BEYOND = """() => {
+  const e = document.activeElement, row = e.closest('.chips')
+  if (!row) return null
+  const s = getComputedStyle(e), far = Math.max(0, parseFloat(s.outlineOffset) + parseFloat(s.outlineWidth)), r = e.getBoundingClientRect(), q = row.getBoundingClientRect()
+  return [e.textContent.trim(), Math.round(Math.max(q.left - r.left, r.right - q.right, r.left < 0 ? -r.left : -99, r.right - innerWidth) + far)]
+}"""
+
+
+# Goes to everything inside of this that the keyboard can go to. Of which rings something is cut off, by whom and how many pixels; which
+# can hardly be told from what they lie on (less than 3 to 1, as the rules for pages that everybody can use count it); and how many there are.
+RINGS = """async inside => {
+  const pen = document.createElement('canvas').getContext('2d', { willReadFrequently: true })
+  const rgba = c => (pen.clearRect(0, 0, 1, 1), pen.fillStyle = c, pen.fillRect(0, 0, 1, 1), [...pen.getImageData(0, 0, 1, 1).data])
+  const light = c => rgba(c).slice(0, 3).map(v => (v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4).reduce((n, v, i) => n + v * [0.2126, 0.7152, 0.0722][i], 0.05)
+  const all = [...document.querySelectorAll('a[href], button, summary, [tabindex="0"]')].filter(e => e.closest(inside || 'html') && e.checkVisibility({ visibilityProperty: true })), cut = [], pale = []
+  for (const e of all) {
+    e.focus({ preventScroll: true })
+    e.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' })
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))
+    const s = getComputedStyle(e), far = parseFloat(s.outlineOffset) + parseFloat(s.outlineWidth), r = e.getBoundingClientRect(), name = (e.textContent || e.closest('[data-clip]')?.dataset.clip || e.className).trim().slice(0, 9)
+    if (document.activeElement !== e || s.outlineStyle === 'none') { cut.push([name, 'none']); continue }
+    const lost = (who, l, t, right, b) => {
+      const n = Math.max(l - r.left, t - r.top, r.right - right, r.bottom - b) + far
+      if (n > 0.5) cut.push([name, who, Math.round(n)])
+    }
+    lost('window', 0, -1e9, innerWidth, 1e9)
+    for (let p = e.parentElement; p !== document.body; p = p.parentElement) {
+      if (getComputedStyle(p).overflow === 'visible') continue
+      const q = p.getBoundingClientRect(), [x, y] = [q.left + p.clientLeft, q.top + p.clientTop]
+      lost(p.className || p.tagName, x, y, x + p.clientWidth, y + p.clientHeight)
+    }
+    let on = far > 0 ? e.parentElement : e
+    while (on && !rgba(getComputedStyle(on).backgroundColor)[3]) on = on.parentElement
+    const [a, z] = [light(s.outlineColor), light(on ? getComputedStyle(on).backgroundColor : '#fff')].sort((p, q) => p - q)
+    if (z / a < 3) pale.push([name, +(z / a).toFixed(2)])
+  }
+  return [cut, pale, all.length]
+}"""
 
 
 def words(b, url):
@@ -1714,10 +1878,37 @@ def words(b, url):
         shot(page, f'words-{w}x{h}-deeds')
         check(f'{w} by {h}: no words lie over the duck in a clip', not into, f'{into or ""}')
         page.context.close()
+    # Every letter there is, on a page with all of its answers open, comes out of its own two fonts: one from another font would stand out.
+    page = b.new_context(**DESK).new_page()
+    page.goto(url)
+    page.wait_for_selector('.stage[data-duck="here"]')
+    page.evaluate('document.querySelectorAll("details").forEach(e => e.open = true)')
+    page.evaluate('document.fonts.ready')
+    page.wait_for_timeout(500)
+    asks = page.context.new_cdp_session(page)
+    for what in ('DOM', 'CSS'):
+        asks.send(f'{what}.enable')
+    root = asks.send('DOM.getDocument')['root']['nodeId']
+    them, lent = asks.send('DOM.querySelectorAll', dict(nodeId=root, selector='body *'))['nodeIds'], []
+    for n in them:
+        try:
+            fonts = asks.send('CSS.getPlatformFontsForNode', dict(nodeId=n))['fonts']
+        except Error as e:
+            # (What has gone from the page meanwhile has no letters any more.)
+            if 'Could not find node' not in str(e):
+                raise
+            continue
+        if any(not f['isCustomFont'] for f in fonts):
+            lent.append(re.sub('<[^>]*>', '', asks.send('DOM.getOuterHTML', dict(nodeId=n))['outerHTML']).strip()[:60])
+    check('the page: every letter is drawn by its own fonts', len(them) > 300 and not lent, f'{lent or ""}')
+    page.context.close()
     page = (SITE / 'index.html').read_text(encoding='utf-8')
     check('the page: neither "no numbers" nor "always the best", nor another favourite every day', not any(s in page for s in ('没有血条', '样样它都说', '天天改')))
     book = (Path(__file__).resolve().parent.parent / 'docs/使用说明.txt').read_text(encoding='utf-8')
     check('the manual: whoever cannot start it is told where the page is', 'nm-technology.com/gaga' in book)
+    front = (Path(__file__).resolve().parent.parent / 'README.md').read_text(encoding='utf-8')
+    told = {name: all(w in text for w in ('双击新的', '自己让位', '旧文件删掉')) for name, text in (('page', page), ('manual', book), ('README', front))}
+    check('the page, the manual and the README: how a new one takes the place of the old one', all(told.values()), f'{told}')
 
 
 # What is to be read in an element, row by row.
@@ -2029,7 +2220,9 @@ def menu(b, url):
                     new = s['all'][-1]
                     if new[0] < 0 or new[1] < 0 or new[2] > w or new[3] > h:
                         bad.append(f'{text} is cut off: {new}')
-                    if s['face'] and lies(new, s['face']) > 0.02 * size(s['face']):
+                    # (Its box is larger than its face: in the upper corner, where there is no other room, the longest list may lie over the
+                    # chin, far from its eyes and its beak.)
+                    if s['face'] and lies(new, s['face']) > (0.08 if where == 'the corner above' else 0.02) * size(s['face']):
                         bad.append(f'{text} covers {100 * lies(new, s["face"]) // size(s["face"])}% of its face')
                     over = max(lies(new, a) / size(a) for a in s['all'][:-1])
                     if over > 0.3:
@@ -2089,7 +2282,7 @@ threading.Thread(target=server.serve_forever, daemon=True).start()
 with sync_playwright() as p:
     b = browser(p.chromium)
     for part in PARTS:
-        {'low': low, 'hint': hint, 'steps': steps, 'hides': hides, 'home': home, 'away': away, 'cards': cards, 'day': day, 'games': games, 'deeds': deeds, 'signs': signs, 'small': small, 'first': first, 'keys': keys, 'words': words, 'report': report, 'pick': pick,
+        {'low': low, 'hint': hint, 'steps': steps, 'hides': hides, 'home': home, 'away': away, 'cards': cards, 'day': day, 'games': games, 'deeds': deeds, 'signs': signs, 'small': small, 'first': first, 'keys': keys, 'rings': rings, 'words': words, 'report': report, 'pick': pick,
          'tabs': tabs, 'menu': menu}[part](b, f'http://127.0.0.1:{server.server_port}/index.html')
     b.close()
 server.shutdown()

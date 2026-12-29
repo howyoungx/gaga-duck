@@ -1,5 +1,6 @@
 //! What belongs to the bath and is not the bath: what it does with the tub instead of getting into it, how it feels and what it wears for a
 //! while afterwards, what it says the next day, and where it goes in that tub when it thinks that nobody looks.
+use super::super::balk::{quick, ONCE};
 use super::super::mark::{Mark, Near};
 use super::super::tale;
 use super::*;
@@ -18,17 +19,45 @@ pub enum Way {
     Washed,
 }
 
-/// So long nobody is at home.
+/// So long nobody is at home. (The first time in its life it is longer: see `Balks::more`.)
 const LID: f32 = 2.68;
 
 thread_local! {
     /// Where the tub was when it last let people wait with that, and when: the bath goes on with the same one.
-    static LEFT: Cell<Option<(f64, Way, Vat, Option<Lid>)>> = const { Cell::new(None) };
+    static LEFT: Cell<Option<(f64, Way, Vat, Option<Lid>, bool)>> = const { Cell::new(None) };
 }
-/// It has just let them wait with the tub: how, where that is now, and how it sits on its head if it does. From here on somebody else draws
-/// it.
-pub fn left(c: &Ctx) -> Option<(Way, Vat, Option<Lid>)> {
-    LEFT.take().filter(|l| (0.0..1.5).contains(&(c.now.unix - l.0))).map(|l| (l.1, l.2, l.3))
+/// It has just let them wait with the tub: how, where that is now, how it sits on its head if it does, and whether they have knocked at it.
+/// From here on somebody else draws it.
+pub fn left(c: &Ctx) -> Option<(Way, Vat, Option<Lid>, bool)> {
+    LEFT.take().filter(|l| (0.0..1.5).contains(&(c.now.unix - l.0))).map(|l| (l.1, l.2, l.3, l.4))
+}
+/// The tub of that is what is seen at this place of the stage: its wood, wherever that is just now. (On its head it ends at the brim: whoever
+/// takes hold below that has the duck.)
+#[optimize(size)]
+pub fn on(v: &Vat, at: Vec2) -> bool {
+    if v.size < 0.6 {
+        return false;
+    }
+    // From the eye through that place, in the tub's own axes: there its foot is at 0, and its brim at `TUB.high`.
+    let (cam, own) = (Cam::new(0.0, 0.0, 1.0, TILT), v.place().inverse());
+    let eye = own.transform_point3(cam.ahead() * -FAR);
+    let way = own.transform_point3(cam.place(vec2(at.x, -at.y), 0.0)) - eye;
+    let across = |s: f32| (eye + way * s).with_y(0.0);
+    // (There is a line around all of it, and that belongs to it.)
+    const LINE: f32 = 0.02;
+    // On its head, when it opens to us: whatever is seen through that round is a face, and so is what is before the far half of the brim.
+    let brim = (TUB.high - eye.y) / way.y;
+    if v.tip > 1.0 && eye.y > TUB.high && (across(brim).z > 0.0 || across(brim).length() < TUB.mouth - THICK - LINE) {
+        return false;
+    }
+    // Its wall is straight from the foot to the brim.
+    let slope = (TUB.mouth - TUB.foot) / TUB.high;
+    let (wide, wider) = (TUB.foot + LINE + slope * eye.y, slope * way.y);
+    let (from, to) = (eye.with_y(0.0), way.with_y(0.0));
+    let (a, b) = (to.length_squared() - wider * wider, from.dot(to) - wide * wider);
+    let root = (b * b - a * (from.length_squared() - wide * wide)).sqrt();
+    let wall = [root, -root].iter().any(|r| (-LINE..TUB.high + LINE).contains(&(eye.y + way.y * (r - b) / a)));
+    wall || across(brim).length() < TUB.mouth + LINE || across(-eye.y / way.y).length() < TUB.foot + LINE
 }
 
 /// The tub on its head: how far it is open in front, on the edge that it has behind, and how far it has been lifted off (0 to 1).
@@ -57,45 +86,106 @@ impl Lid {
     pub fn flat(&self) -> f32 {
         1.0 - 0.21 * (1.0 - 0.8 * self.off)
     }
+    /// As long as that is shut it keeps its chin up (radians): its beak is wider than the tub, and right above the brim. With every nod it would
+    /// come out through the staves.
+    pub fn chin(&self) -> f32 {
+        0.22 * (1.0 - smooth(0.0, 0.9, self.gap)) * (1.0 - smooth(0.0, 0.3, self.off))
+    }
 }
-/// Somebody has knocked at the tub while it has that on its head. It ducks in there; then that opens a little, and it looks out who that is;
-/// and then it takes it off. False: it is off by now, or it never was on, and the bath begins.
+/// Its toes turn in, as if that made them less of a duck's.
+fn toes(p: &mut Pose, k: f32) {
+    for (f, s) in p.foot.iter_mut().zip([1.0, -1.0]) {
+        f.yaw -= 0.45 * k;
+        f.at.x -= 0.03 * s * k;
+    }
+}
+/// They have pressed while it has the tub on its head. It ducks in there; then that opens a little, and it looks out who that is; and then it
+/// takes it off. But if they have knocked at the tub itself nobody is at home: bang, it is shut again. Then they knock once more, or it
+/// looks whether they are still there; and it has only just come back. False: it is off by now, or it never was on, and the bath begins.
 #[optimize(size)]
 pub fn answers(b: &mut Bath, c: &mut Ctx) -> bool {
     let (Some(was), Some(from)) = (b.tale.lid, b.tale.from) else { return false };
-    // (Whoever comes when it is taking it off already has not knocked.)
     const LOOKS: f32 = 0.36;
+    const SHUTS: f32 = 0.62;
+    const SAYS: f32 = 0.74;
+    const AGAIN: f32 = 1.60;
+    // There they are.
+    const FINDS: f32 = AGAIN + 0.50;
+    // (Those who know that by heart see it as much faster as they see it talk back.)
+    let more = (quick(c.memory.sulks.waits) - 1.0) * b.dt;
+    (b.u, b.dt) = (b.u + more, b.dt + more);
     let t = b.u;
-    let waits = if was.off < 0.05 { LOOKS } else { 0.0 };
-    let long = waits + 0.26 * (1.0 - was.off);
-    if t >= long {
+    // (It is on its way out. Whoever pokes it now does not stop it for the look that this is worth: in there nobody would see that.)
+    b.both.huff.drops();
+    // (Whoever comes when it is taking it off already has not knocked.)
+    let here = was.off < 0.05;
+    let knocked = here && b.tale.knocked;
+    if knocked && b.tale.out.is_none() {
+        // (A click that was a double one is one knock. Whoever pokes its belly now has found it as well, and need not wait for the face that it
+        // pulls in there.)
+        b.tale.again |= t > LOOKS && (c.poke.is_some() || c.touches.iter().any(|t| matches!(t, Touch::Down(_))));
+        b.tale.out = (if b.tale.again { t > SHUTS + 0.08 } else { t > FINDS + 0.30 && c.bubble.unread() == 0.0 }).then_some(t);
+    }
+    // When it comes out, and when it is out.
+    let out = if knocked { b.tale.out } else { Some(if here { LOOKS } else { 0.0 }) };
+    let long = out.map(|o| o + if b.tale.again { 0.10 } else { 0.0 } + 0.26 * (1.0 - was.off));
+    if let Some(long) = long.filter(|l| t >= *l) {
         (b.tale.lid, b.tale.under, b.tale.from, b.u) = (None, None, Some(Lid { gap: 0.0, off: 1.0 }.vat()), t - long);
         b.old = Some((b.pose, 0.14));
         return false;
     }
-    let off = lerp(was.off, 1.0, smooth(waits, long, t));
-    let opens = if waits > 0.0 { back_out(part(0.08, 0.20, t)) } else { 0.0 };
-    let lid = Lid { gap: was.gap.max(opens) * (1.0 - smooth(0.0, 0.7, off)), off };
+    let off = long.map_or(was.off, |l| lerp(was.off, 1.0, smooth(l - 0.26 * (1.0 - was.off), l, t)));
+    let shut = if knocked { smooth(SHUTS - 0.05, SHUTS, t) } else { 0.0 };
+    let opens = if here { was.gap.max(back_out(part(0.08, 0.20, t))) * (1.0 - shut) } else { was.gap };
+    // (If they knock while it does, that stays open: it comes out.)
+    let peeps = if knocked && out.is_none_or(|o| o > AGAIN) { back_out(part(AGAIN, AGAIN + 0.16, t)) } else { 0.0 };
+    let lid = Lid { gap: opens.max(peeps) * (1.0 - smooth(0.0, 0.7, off)), off };
     // It goes on from where it is just now: it may tremble, or be on its way down onto its head.
     let mut vat = lid.vat();
     // (Open it shakes less: its brim lies close to both cheeks then.)
-    let (left, jolt) = (1.0 - smooth(0.0, 0.10, t), if waits > 0.0 { hold(t, 0.14, 0.015, 0.10) * (1.0 - 0.7 * was.gap) } else { 0.0 });
-    vat.at += (from.at - was.vat().at) * left - Vec3::Y * 0.05 * jolt;
-    vat.lean = from.lean * left + 0.07 * osc(t, 9.0) * jolt;
-    (b.vat, b.tale.under) = (vat, Some(lid.under()));
+    let knock = |at: f32| hold(t - at, 0.14, 0.015, 0.10);
+    let jolt = if here { knock(0.0) * (1.0 - 0.7 * was.gap) + if b.tale.again { out.map_or(0.0, knock) } else { 0.0 } } else { 0.0 };
+    let bang = if knocked { hold(t - SHUTS, 0.16, 0.02, 0.12) } else { 0.0 };
+    let left = 1.0 - smooth(0.0, 0.10, t);
+    vat.at += (from.at - was.vat().at) * left - Vec3::Y * (0.05 * jolt + 0.03 * bang);
+    vat.lean = from.lean * left + 0.07 * osc(t, 9.0) * jolt + 0.05 * osc(t - SHUTS, 7.0) * bang;
+    // Nobody is in there, and nobody holds his breath.
+    let hides = shut * (1.0 - peeps) * (1.0 - smooth(0.0, 0.3, off));
+    vat.at.y += 0.010 * osc(t, 1.3) * hides;
+    (b.vat, b.tale.under, b.tale.off) = (vat, Some(lid.under()), off);
     let you = c.hand.pointer.map_or(0.0, |p| ((p.x - c.spot.x) / c.unit).clamp(-1.0, 1.0));
     let p = &mut *c.pose;
-    p.squash *= lid.flat() - 0.07 * jolt;
-    face(p, &mien::SURPRISED.shut(), 0.9 * you, 0.1, 1.0 - smooth(0.1, 0.4, off));
+    // (Whoever is in there does not look after a pointer.)
+    p.curious *= smooth(0.1, 0.5, off);
+    p.head.x += lid.chin();
+    p.squash *= lid.flat() - 0.07 * jolt - 0.04 * bang;
+    toes(p, hides * smooth(SAYS + 0.25, SAYS + 0.45, t));
+    // The second time it looks where they are not, first. (Whoever knocks meanwhile is found at once.)
+    let finds = out.filter(|_| b.tale.again).map_or(FINDS, |o| FINDS.min(o + 0.10));
+    let (there, sneaks) = (if you < 0.0 { 1.0 } else { -1.0 }, peeps * (1.0 - smooth(finds - 0.10, finds, t)));
+    p.head.y += 0.30 * there * sneaks;
+    face(p, &mien::SURPRISED.shut(), lerp(0.9 * you, 0.9 * there, sneaks), 0.1, 1.0 - smooth(0.1, 0.4, off));
     mien::RESIGNED.on(p, smooth(0.1, 0.5, off));
     wings(p, 0.35 + 1.0 * smooth(0.0, 0.5, off), 0.2);
-    for (at, sound, pitch, gain) in [(1e-4, Sound::Bonk, 1.0, 0.7), (0.08, Sound::Squeak, 0.7, 0.35)] {
-        if waits > 0.0 && b.now(at) {
+    let again = out.filter(|_| b.tale.again);
+    for (at, sound, pitch, gain) in [
+        (here.then_some(1e-4), Sound::Bonk, 1.0, 0.7),
+        (here.then_some(0.08), Sound::Squeak, 0.7, 0.35),
+        (knocked.then_some(SHUTS), Sound::Bonk, 0.95, 0.7),
+        ((knocked && !b.tale.again).then_some(AGAIN), Sound::Squeak, 0.7, 0.35),
+        (again.map(|o| o + 1e-4), Sound::Bonk, 1.05, 0.7),
+        (out.map(|o| o + if b.tale.again { 0.10 } else { 1e-4 }), Sound::Ga, 0.9, 0.4),
+    ] {
+        if at.is_some_and(|at| b.now(at)) {
             c.sound(sound, pitch, gain);
         }
     }
-    if b.now(waits + 1e-4) {
-        c.sound(Sound::Ga, 0.9, 0.4);
+    // (If it has not come to say that nobody is there before they knocked, it does now.)
+    if knocked && out.is_none() && b.now(SAYS) {
+        Balks::says(c, if b.tale.told { "nobody" } else { "lid" });
+    }
+    if knocked && out.is_some_and(|o| b.now(o + 0.16)) {
+        Balks::says(c, "home");
     }
     true
 }
@@ -117,24 +207,30 @@ pub struct Balks {
     /// With the tub on its head: how that sits there, and how far up in there the duck is drawn.
     lid: Option<Lid>,
     under: Option<f32>,
+    /// So much longer it stays in there this time.
+    more: f32,
     /// A grain of corn that it has had in its tuft all day: where, how large.
     corn: Option<(Vec3, f32)>,
     gone: Option<f32>,
 }
 pub fn balk(way: Way) -> Box<dyn Act> {
     LEFT.set(None);
-    Box::new(Balks { way, tub: Tub::new(TUB), vat: Vat { size: 0.0, ..Vat::HERE }, full: 0.0, cut: f32::MIN, lid: None, under: None, corn: None, gone: None })
+    Box::new(Balks { way, tub: Tub::new(TUB), vat: Vat { size: 0.0, ..Vat::HERE }, full: 0.0, cut: f32::MIN, lid: None, under: None, more: 0.0, corn: None, gone: None })
 }
 
 /// The duck has this tub over its head. Nothing is drawn of it that is further up in there than `under` (measured from the foot of the
-/// tub), and nothing that would come out through the staves: its beak and its head are wider than the tub.
+/// tub), and nothing that would come out through the staves: its beak and its head are wider than the tub. (Once that is gone it hides
+/// nothing, and there is no in there either.)
 pub fn roofed(rig: &mut Rig, vat: &Vat, under: f32, cam: &Cam) {
+    if vat.size <= 0.0 {
+        return;
+    }
     let own = vat.place().inverse();
-    rig.only(cam, &|p| {
+    rig.only(cam, Box::new(move |p| {
         let q = own.transform_point3(p);
         let wide = lerp(TUB.foot, TUB.mouth, (q.y / TUB.high).clamp(0.0, 1.0)) - THICK;
         q.y - if q.x.hypot(q.z) > wide - 0.03 { TUB.high - 0.03 } else { under }
-    });
+    }));
 }
 
 impl Balks {
@@ -150,14 +246,32 @@ impl Balks {
         const ON: f32 = 0.42;
         const PEEPS: f32 = 1.10;
         const SHUTS: f32 = 2.02;
-        const OFF: f32 = 2.24;
+        if c.at(ON + 0.18) {
+            // They have to know that there is something to knock at. So it tells them, once in its life, and leaves them the time to do it.
+            if c.memory.knows & Memory::KNOCKED == 0 {
+                c.memory.knows |= Memory::KNOCKED;
+                self.more = ONCE * quick(c.memory.sulks.waits);
+                c.say(DEED.says.iter().find(|s| s.0 == "bath.lid").map_or("", |s| s.1[0]));
+                c.bubble.stands(0.3);
+            } else {
+                Self::says(c, "lid");
+            }
+        }
+        // It has been seen, and that is shut again. Until it takes that off it is not a duck, with its toes turned in; and it looks out once more: are
+        // they still there?
+        let ends = 2.24 + self.more;
+        let hides = if self.more > 0.0 { hold(t - SHUTS - 0.30, ends - SHUTS - 0.35, 0.20, 0.12) } else { 0.0 };
+        let again = if self.more > 0.0 { hold(t - ends + 0.92, 0.56, 0.14, 0.06) } else { 0.0 };
         let flies = part(0.05, ON, t);
-        let gap = back_out(part(PEEPS, PEEPS + 0.18, t)) * (1.0 - smooth(SHUTS - 0.05, SHUTS, t));
-        let off = smooth(OFF, LID - 0.03, t);
+        let gap = (back_out(part(PEEPS, PEEPS + 0.18, t)) * (1.0 - smooth(SHUTS - 0.05, SHUTS, t))).max(0.95 * again);
+        let off = smooth(ends, LID + self.more - 0.03, t);
+        let you = c.hand.pointer.map_or(0.0, |p| ((p.x - c.spot.x) / c.unit).clamp(-1.0, 1.0));
         let p = &mut *c.pose;
         // Out from behind it, over, and down over its head: a belly and two feet are all that is left of it.
         let lid = Lid { gap, off };
-        p.squash *= 1.0 - (1.0 - lid.flat()) * smooth(ON - 0.06, ON + 0.02, t) - 0.06 * hold(t - ON, 0.22, 0.03, 0.15) - 0.04 * hold(t - SHUTS, 0.18, 0.03, 0.12);
+        let there = smooth(ON - 0.06, ON + 0.02, t);
+        p.squash *= 1.0 - (1.0 - lid.flat()) * there - 0.06 * hold(t - ON, 0.22, 0.03, 0.15) - 0.04 * hold(t - SHUTS, 0.18, 0.03, 0.12);
+        p.head.x += lid.chin() * there;
         let from = vec3(0.0, 0.60, -1.15);
         let k = flies * flies * (3.0 - 2.0 * flies);
         self.vat = lid.vat();
@@ -173,21 +287,19 @@ impl Balks {
         face(p, &mien::SMUG, 0.0, 0.3, smooth(0.0, 0.10, t) * (1.0 - smooth(ON, ON + 0.05, t)));
         // Two eyes: to the left, to the right. There they are!
         let look = k!(t; 1.24 -0.9, 1.44 -0.9, 1.56 0.9, 1.74 0.9, 1.82 0.0);
-        face(p, &mien::SQUINT, look, 0.1, smooth(ON, ON + 0.1, t));
+        face(p, &mien::SQUINT, lerp(look, 0.9 * you, again), 0.1, smooth(ON, ON + 0.1, t));
         p.face.cross = 0.0;
-        face(p, &mien::SURPRISED.shut(), 0.0, 0.1, smooth(1.80, 1.85, t) * (1.0 - smooth(OFF, OFF + 0.1, t)));
-        mien::RESIGNED.on(p, smooth(OFF + 0.05, OFF + 0.15, t));
-        wings(p, 0.35 * flies + 1.0 * smooth(OFF - 0.05, OFF + 0.2, t), 0.2);
-        for (at, s, pitch, gain) in [(0.05, Sound::Whoosh, 1.2, 0.4), (ON, Sound::Bonk, 0.8, 0.7), (PEEPS, Sound::Squeak, 0.7, 0.35), (SHUTS, Sound::Bonk, 0.95, 0.7), (OFF, Sound::Ga, 0.9, 0.4)] {
-            if c.at(at) {
+        face(p, &mien::SURPRISED.shut(), 0.0, 0.1, smooth(1.80, 1.85, t) * (1.0 - smooth(0.0, 0.2, again)) * (1.0 - smooth(ends, ends + 0.1, t)));
+        mien::RESIGNED.on(p, smooth(ends + 0.05, ends + 0.15, t));
+        wings(p, 0.35 * flies + 1.0 * smooth(ends - 0.05, ends + 0.2, t), 0.2);
+        toes(p, hides);
+        for (at, s, pitch, gain) in [(0.05, Sound::Whoosh, 1.2, 0.4), (ON, Sound::Bonk, 0.8, 0.7), (PEEPS, Sound::Squeak, 0.7, 0.35), (SHUTS, Sound::Bonk, 0.95, 0.7), (ends - 0.92, Sound::Squeak, 0.8, if self.more > 0.0 { 0.25 } else { 0.0 }), (ends, Sound::Ga, 0.9, 0.4)] {
+            if gain > 0.0 && c.at(at) {
                 c.sound(s, pitch, gain);
             }
         }
         if c.at(ON) {
             c.soft.bounce(-1.5);
-        }
-        if c.at(ON + 0.18) {
-            Self::says(c, "lid");
         }
     }
     #[optimize(size)]
@@ -283,7 +395,7 @@ impl Balks {
                 c.sound(Sound::Step, 1.0, 0.3);
             }
         }
-        if c.at(CORN + 0.50) {
+        if c.at(CORN + 0.40) {
             Self::says(c, "washed");
         }
     }
@@ -298,7 +410,7 @@ impl Act for Balks {
         let over = match self.way {
             Way::Lid => {
                 self.lid(c);
-                LID
+                LID + self.more
             }
             Way::Hangs => {
                 self.hangs(c);
@@ -310,7 +422,8 @@ impl Act for Balks {
             }
         };
         if self.way != Way::Washed && self.vat.size > 0.3 {
-            LEFT.set(Some((c.now.unix, self.way, self.vat, self.lid)));
+            let knocked = self.pads() && c.touches.iter().any(|t| matches!(t, Touch::Down(_)));
+            LEFT.set(Some((c.now.unix, self.way, self.vat, self.lid, knocked)));
         }
         if c.t > over { Flow::Done } else { Flow::Stay }
     }
@@ -331,13 +444,15 @@ impl Act for Balks {
         *t < 0.2
     }
     fn wants(&self, at: Vec2, _on: Option<Region>) -> bool {
-        // (With the tub on its head there is a belly right below the brim: whoever takes hold there has the duck.)
-        let v = self.vat;
-        let up = if v.tip > 1.0 { 0.0 } else { 0.28 };
-        v.size > 0.6 && ((at - vec2(v.at.x, v.at.y - 0.1 * v.at.z + up)) / vec2(0.98, 0.34)).length() < 1.0
+        // (It looks out for less than a second, there where the wood has just been: whoever taps on its eyes then wants to knock.)
+        on(&self.vat, at) || self.lid.is_some_and(|l| l.gap > 0.0 && l.off == 0.0) && on(&Lid::default().vat(), at)
     }
     fn hides(&self, at: Vec2, of: Option<Region>) -> bool {
         self.wants(at, of)
+    }
+    fn pads(&self) -> bool {
+        // (Whoever knocks there plays along; see `answers`.)
+        self.lid.is_some_and(|l| l.off < 0.05)
     }
     fn room(&self) -> Room {
         Room { left: 1.75, right: 1.75, up: 3.05, down: 0.50 }
@@ -359,7 +474,7 @@ impl Act for Balks {
             return;
         }
         if self.cut > f32::MIN {
-            above(rig, self.cut, Some(self.vat.at), cam);
+            above(rig, self.cut, &self.vat, true, cam);
         }
         // (It has that on, and takes it along until it is off.)
         let cam = &if self.under.is_some() { cam.worn() } else { *cam };
@@ -614,7 +729,9 @@ impl Act for Rows {
     fn pack(&mut self, dt: f32) -> bool {
         self.gone += dt;
         self.vat.size = self.vat.size.min(1.0 - smooth(0.0, 0.18, self.gone));
-        self.cut = self.cut.max(0.0) * (1.0 - smooth(0.0, 0.12, self.gone));
+        if self.cut > f32::MIN {
+            self.cut = self.cut.max(0.0) * (1.0 - smooth(0.0, 0.12, self.gone));
+        }
         self.vat.size > 0.0 && self.gone < 0.25
     }
     fn hides(&self, at: Vec2, _of: Option<Region>) -> bool {
@@ -628,7 +745,8 @@ impl Act for Rows {
     #[optimize(size)]
     fn props(&self, rig: &mut Rig, cam: &Cam) {
         if self.cut > f32::MIN {
-            rig.above(self.cut, cam);
+            // (Pulled down out of it, it takes the ground along under which it is not seen: see `rims`.)
+            rig.above(self.cut - pulled(cam).1.max(0.0), cam);
         }
         if self.vat.size > 0.02 {
             self.tub.draw(rig, &self.vat.place(), self.cut > f32::MIN, cam);

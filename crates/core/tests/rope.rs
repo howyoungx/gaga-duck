@@ -888,6 +888,94 @@ fn catches(r: &mut Robot, x: f32, y: f32) -> bool {
     x >= 0 && y >= 0 && (x as usize) < f.body.w && (y as usize) < f.body.h && f.body.px[y as usize * f.body.w + x as usize][3] > 0
 }
 
+/// Put down in the middle of the screen it leaves room below its feet, and there fingers like to be, for there they hide nothing: every
+/// tap is a jump, the very first one as well. Nobody else loses anything by that: a mouse goes through, the page has it back when nobody
+/// has tapped for a while, and where it stands at the lower edge of the screen all is as ever.
+#[test]
+fn fingers_play_below_its_feet_as_well() {
+    let start = |means: Means, y: f32| {
+        let mut r = Robot::new(131);
+        r.pet.means = means;
+        (r.pet.spot.y, r.pet.home) = (y, Vec2::new(800.0, y));
+        r.run(3.5);
+        assert_eq!(r.pet.written()[0], "点一下，跳一下");
+        r
+    };
+    let below = [(0.0, 0.6), (0.3, 1.0), (-1.6, 1.4), (1.5, 1.9), (0.0, 2.1)];
+    for (x, y) in below {
+        let mut r = start(Means::Touch, 640.0);
+        (r.at, r.sways, r.looks, r.plays) = (Vec2::new(x, y), 0.06, true, true);
+        r.click();
+        r.until("six taps", 7.0, |r| r.presses == 6);
+        r.rest();
+        r.run(0.3);
+        assert_eq!((r.lost, r.times(Sound::DuangFoot), r.times(Sound::Trip)), (0, 6, 0), "at {x}, {y}: taps that went through, jumps, trips");
+        // It trips. There is time to read what the sign says, and to tap; then it lets go.
+        r.until("a trip", 3.0, |r| r.times(Sound::Trip) == 1);
+        r.run(3.0);
+        assert!(catches(&mut r, x, y), "at {x}, {y}: it has tripped, and a tap goes through");
+        r.run(6.0);
+        assert!(!catches(&mut r, x, y), "at {x}, {y}: nobody taps, and it still keeps the page");
+    }
+    let mut mouse = start(Means::Desk, 640.0);
+    mouse.point(0.4, -0.5);
+    mouse.run(0.5);
+    mouse.click();
+    mouse.until("three", 6.0, |r| r.presses == 0 && r.pet.memory.jumps == 3);
+    assert!(below.iter().all(|p| !catches(&mut mouse, p.0, p.1)), "a click below its feet does not get through");
+    let mut low = start(Means::Touch, 860.0);
+    assert!(!catches(&mut low, 0.3, 0.15) && !catches(&mut low, -1.6, 0.15), "it stands on the taskbar, and keeps what is there");
+}
+
+/// The round is over, and the strip on the board says: press once more. Whoever has played below its feet all the time does that there, and
+/// at any moment while the strip is held up it begins again; so it does if they do not wait for the strip. When the board goes, the page
+/// has that place back. A mouse goes through all the time.
+#[test]
+fn a_finger_below_its_feet_begins_the_next_round() {
+    const AT: (f32, f32) = (0.2, 1.0);
+    let over = |means: Means, seed: u64| {
+        let mut r = Robot::new(seed);
+        r.pet.means = means;
+        r.run(3.5);
+        r.click();
+        r.until("eight", 10.0, |r| r.pet.memory.jumps == 8);
+        r.rest();
+        r.until("the end", 3.0, |r| r.times(Sound::Trip) == 1);
+        r
+    };
+    let strip = |r: &Robot| r.pet.written()[0] == "点一下再来";
+    for seed in 140..146 {
+        // So long after the strip has come they press: at once, after as long as it takes to read all that, and at the last moment.
+        for late in [-1.0, 0.1, 3.0, 4.6] {
+            let mut r = over(Means::Touch, seed);
+            if late < 0.0 {
+                r.run(1.0);
+                assert!(!strip(&r));
+            } else {
+                r.until("the strip", 6.0, strip);
+                r.run(late);
+                assert!(strip(&r), "seed {seed}: it is gone after {late} s");
+            }
+            assert!(catches(&mut r, AT.0, AT.1), "seed {seed}, {late} s after the strip has come: a tap below its feet goes through");
+            let hops = r.times(Sound::DuangFoot);
+            r.press(AT.0, AT.1);
+            r.run(0.1);
+            assert_eq!(r.times(Sound::DuangFoot) - hops, 1, "seed {seed}, {late} s after the strip has come: that tap was no jump");
+            r.run(0.5);
+            assert!(!strip(&r) && r.pet.doing() == "rope", "seed {seed}, {late} s after the strip has come: that tap has not begun a new round");
+        }
+        // Nobody wants to: the board goes, and with it whatever was kept down there.
+        let mut r = over(Means::Touch, seed);
+        r.until("the strip", 6.0, strip);
+        r.until("the board goes", 6.0, |r| !strip(r));
+        r.run(0.1);
+        assert!(!catches(&mut r, AT.0, AT.1), "seed {seed}: they go, and still keep the page");
+        let mut r = over(Means::Desk, seed);
+        r.until("the strip", 6.0, strip);
+        assert!(!catches(&mut r, AT.0, AT.1), "seed {seed}: a click below its feet does not get through");
+    }
+}
+
 /// Between them there is nothing to be seen. While they play a press there is a jump all the same, or the window behind would get
 /// it. As soon as nobody plays that window has it back: when the hand has left, when the rope has waited for a while, when the
 /// round is over, when they go. Whoever stands there can still be pressed.

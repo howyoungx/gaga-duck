@@ -502,8 +502,9 @@ impl App {
         let spare = |r: Rect| on.as_ref().map_or(r, |s| s.spare(r));
         let f = self.pet.frame();
         let drawn = began.elapsed();
-        let body = self.body.ready(t, f.body, f.parts[0], f.x, f.y, self.strength, spare);
-        let air = self.air.ready(t, f.air, f.parts[1], f.x, f.y, self.strength, spare);
+        let (at, cut) = ((f.x, f.y), on.as_ref().is_some_and(|s| s.cuts(f.x, f.body.w)));
+        let body = self.body.ready(t, f.body, f.parts[0], at, cut, self.strength, spare);
+        let air = self.air.ready(t, f.air, f.parts[1], at, cut, self.strength, spare);
         // One right after the other: the shadow is cut out around the body, and nobody is to see the one without the other.
         let sent = self.body.give(body) | self.air.give(air);
         let all = began.elapsed();

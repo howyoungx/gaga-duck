@@ -121,6 +121,8 @@ const LEFT: f32 = 0.8;
 /// And for so long after that, a click where there was something of it a moment ago still counts: people look what it does,
 /// and then they click.
 const LATE: f32 = 1.2;
+/// At least so long after they have got there.
+const STAYS: f32 = 0.6;
 
 /// The edge on that side of its screen, in pixels, if there is no other screen behind it.
 fn outer(areas: &[Area], a: &Area, spot: Vec2, unit: f32, side: f32) -> Option<f32> {
@@ -192,8 +194,8 @@ enum Phase {
     Stands,
 }
 
-/// What was to be seen of it before it hid: from where to where in every row of the picture, seen from the edge of the
-/// screen; and where the first row was, seen from its feet (pixels).
+/// What was to be seen of it before it hid or drew back: from where to where in every row of the picture, seen from the edge
+/// of the screen; and where the first row was, seen from its feet (pixels).
 #[derive(Default)]
 struct Outline {
     rows: Vec<[f32; 2]>,
@@ -201,13 +203,19 @@ struct Outline {
 }
 
 impl Outline {
-    fn keep(&mut self, c: &Canvas, edge: f32, feet: f32) {
-        self.top = -feet;
-        self.rows.clear();
-        self.rows.extend(c.px.chunks_exact(c.w.max(1)).map(|row| {
+    /// `more`: what it has kept before that is still there as well.
+    fn keep(&mut self, c: &Canvas, edge: f32, feet: f32, more: bool) {
+        let was = std::mem::replace(self, Outline { rows: Vec::new(), top: -feet });
+        self.rows.extend(c.px.chunks_exact(c.w.max(1)).enumerate().map(|(i, row)| {
             let there = |p: &Px| p[3] > 0;
-            let a = row.iter().position(there).unwrap_or(0);
-            [a as f32 - edge, row.iter().rposition(there).map_or(a, |b| b + 1) as f32 - edge]
+            let now = row.iter().position(there).map(|a| [a, row.iter().rposition(there).unwrap_or(a) + 1].map(|x| x as f32 - edge));
+            let old = if more { usize::try_from((i as f32 + self.top - was.top).round() as i32).ok().and_then(|i| was.rows.get(i)) } else { None };
+            match (now, old.filter(|r| r[1] > r[0])) {
+                (Some(a), Some(b)) => [a[0].min(b[0]), a[1].max(b[1])],
+                (Some(a), None) => a,
+                (None, Some(b)) => *b,
+                (None, None) => [0.0; 2],
+            }
         }));
     }
     fn holds(&self, at: Vec2) -> bool {
@@ -420,6 +428,8 @@ impl Edge {
                 self.stares += c.dt;
                 if self.comes > 0.3 && self.stares < LONGEST - LEFT {
                     self.t = t.min(STARE - LEFT);
+                    // (It has drawn back while they were under way: that does not count before they are there.)
+                    self.late = if self.late > 0.0 { self.late.max(STAYS) } else { 0.0 };
                 }
                 if held {
                     // Whatever they do with it, it does not hide from their fingers.
@@ -492,6 +502,8 @@ impl Edge {
             self.wait -= c.dt;
         }
         if self.wait < if self.taps { -1.2 } else { -2.5 } {
+            // (People go for the face that has just looked out at them, and it draws back under their hand.)
+            self.late = if self.taps || self.beside > 0.8 { 0.0 } else { LATE };
             // The longer nothing happens, the rarer it does.
             self.wait = c.rng.range(6.0, 13.0) * (1.0 + (self.t / 90.0).min(3.0));
             self.taps = c.rng.chance(0.4);
@@ -718,7 +730,7 @@ impl Act for Edge {
         self.loose = held && pull.length() > LIFT;
         let out = c.touches.contains(&Touch::Out) && !matches!(self.phase, Phase::Leaps(_) | Phase::Stands);
         self.late -= c.dt;
-        let found = c.poke.is_some() || matches!(self.phase, Phase::Hides(_)) && c.touches.iter().any(|t| matches!(t, Touch::Down(_)));
+        let found = c.poke.is_some() || matches!(self.phase, Phase::Hides(_) | Phase::Peeps | Phase::Stares) && c.touches.iter().any(|t| matches!(t, Touch::Down(_)));
         if found {
             self.asked = true;
             keep(c, 0.0);
@@ -755,16 +767,18 @@ impl Act for Edge {
         self.spot = Some((spot, edge));
         if self.phase == Phase::Stands && self.t > 1.75 { Flow::Done } else { Flow::Stay }
     }
-    /// It has just ducked away from under a click.
+    /// It has just ducked away from under a click, or drawn back.
     fn wants(&self, at: Vec2, on: Option<Region>) -> bool {
         on.is_none() && self.late > 0.0 && self.outline.borrow().holds(Vec2::new(at.x * self.unit - self.cut, -at.y * self.unit))
     }
     /// What is behind the edge is not seen, not even where another program has its bar.
     fn front(&self, c: &mut Canvas, cam: &Cam) {
         let edge = cam.x + self.cut;
-        if self.phase == Phase::Stares {
-            self.outline.borrow_mut().keep(c, edge, cam.y);
-        } else if self.late > 0.0 {
+        let (stares, late) = (self.phase == Phase::Stares, self.late > 0.0);
+        if stares || self.phase == Phase::Peeps && self.wait <= 0.0 && !self.taps {
+            self.outline.borrow_mut().keep(c, edge, cam.y, stares && late);
+        }
+        if late {
             self.outline.borrow().paint(c, edge, cam.y);
         }
         wipe(c, edge, self.side);

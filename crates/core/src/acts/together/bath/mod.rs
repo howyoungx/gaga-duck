@@ -10,6 +10,7 @@ use crate::acts::{Act, Ctx, Flow, Room, Touch};
 use crate::canvas::Canvas;
 use crate::fx::Bit;
 use crate::look;
+use crate::memory::Memory;
 use crate::mien::{self, Mien};
 use crate::pet::Means;
 use crate::pose::{Pose, LIMP};
@@ -18,11 +19,11 @@ use crate::props::foam::{self, Ball, Heap, How};
 use crate::props::suds::{self, Lump};
 use crate::props::toys;
 use crate::props::tub::{self, Tub, THICK, TUB, WATER};
-use crate::rig::{Cam, Dot, Hook, Region, Rig};
+use crate::rig::{Cam, Dot, Hook, Part, Region, Rig, FAR, TILT};
 use crate::soft::Node;
 use crate::synth::Sound;
 use crate::util::{self, bump, glide, hold, lerp, Wob};
-use glam::{vec2, vec3, Affine3A, Vec2, Vec3};
+use glam::{vec2, vec3, Affine3A, Quat, Vec2, Vec3};
 use std::cell::{Cell, OnceCell, RefCell};
 use std::f32::consts::{PI, TAU};
 
@@ -45,12 +46,16 @@ pub const DEED: Deed = Deed {
         ("bath.stay", &["我还没泡软。", "水刚认识我。", "盆说再坐会儿。", "还差一只脚没泡。"]),
         ("bath.splash", &["洗着呢。你听这水声。", "正搓背，别看。", "水在响，就是在洗。", "洗得很认真，听。"]),
         ("bath.spare", &["那边不用搓，是新的。", "肚皮自己会干净。", "留一点，明天洗。", "这块我舍不得洗。"]),
+        ("bath.off", &["搓澡的下班了。", "搓澡的先走了，我没。", "不是我不走，是盆抱我。", "盆没松手，不怪我。"]),
         ("bath.skirt", &["这个盆，我穿着正好。", "是盆舍不得我。", "新裙子，木头的。", "盆跟我走了。"]),
         ("bath.fluff", &["我脚呢？", "别碰，刚蓬好。", "圆得找不到边了。", "风一吹，我就飘了。"]),
         ("bath.tower", &["上面风景不错。", "我在山上，说话慢。", "这山有点软。", "山自己会矮，不急。"]),
         ("bath.double", &["刚才那位是谁？", "它走得真快。", "长得还行，像我。", "它比我白一点。"]),
         ("bath.solo", &["洗好了。屁股很干净。", "自己洗的，看不出吧。", "我没动，是它在动。", "洗完了，它累了。"]),
-        ("bath.lid", &["家里没人。", "没有鸭。这是个盆。", "盆里是空的。", "请不要敲盆。"]),
+        // (The first of these comes first of all, and only that one tells people what there is to do.)
+        ("bath.lid", &["没人。请不要敲盆。", "家里没人。", "没有鸭。这是个盆。", "盆里是空的。"]),
+        ("bath.nobody", &["说了没人。", "敲也没人。", "……是风吹的。", "盆不会开门。"]),
+        ("bath.home", &["刚回来。", "好吧，在家。", "你怎么知道的。", "……进来坐。"]),
         ("bath.hangs", &["我就看看，不下去。", "脚说太湿了。", "盆太小，水太大。", "再等等，水还没醒。"]),
         ("bath.washed", &["还差一粒。", "这粒是备用的。", "就漏了这里。", "好吧，洗第二遍。"]),
         ("bath.no", &["我是水鸟。", "就洗脚。", "我自带防水。", "昨天下过雨，算洗了。"]),
@@ -262,6 +267,8 @@ pub struct Bath {
     /// Where it is, how it is turned, how flat it is pressed, how large it is; and where the duck holds it.
     bar: (Vec3, f32, f32, f32),
     held: Vec3,
+    /// For so long it has not been seen any more.
+    missed: f32,
 
     /// Somebody's hand: where it is on the stage, how far it has gone since the last step, how long it has been still. The press: where it
     /// began, for how long, whether it has gone further than a click.
@@ -282,6 +289,8 @@ pub struct Bath {
     hands: bool,
     touch: bool,
     away: f32,
+    /// Fingers draw at it (1), or have let go so long ago that nothing of that is left (0).
+    drawn: f32,
 
     on: Option<Figure>,
     off: Option<Figure>,
@@ -326,8 +335,8 @@ impl Bath {
             both: Both::new("bath", with), at: At::Fetch, u: 0.0, dt: 0.0, t: 0.0, begun: false, over: false, old: None, side: 1.0, hops: 0.0,
             knows: false, long: true, rubbed: 0.0, turns: 0, king: false, slipped: false, crowned: false, wait: Wait::new(false), shown: 0,
             tub: Tub::new(TUB), skirt: OnceCell::new(), vat: Vat { size: 0.0, ..Vat::comes(1.0, 0.0) }, worn: false, full: 0.0, cut: f32::MIN, ripple: 9.0, lump: None, cap: 0.0, poked: false,
-            sponge: Sponge::Gone, bar: (BRIM.0, BRIM.1, 0.0, 0.0), held: Vec3::ZERO,
-            hand: None, moved: Vec2::ZERO, still: 9.0, press: None, rest: 9.0, place: Vec2::ZERO, fills: None, on_it: Cell::new(false), put: false, pinches: false, hands: false, touch: false, away: 0.0,
+            sponge: Sponge::Gone, bar: (BRIM.0, BRIM.1, 0.0, 0.0), held: Vec3::ZERO, missed: 9.0,
+            hand: None, moved: Vec2::ZERO, still: 9.0, press: None, rest: 9.0, place: Vec2::ZERO, fills: None, on_it: Cell::new(false), put: false, pinches: false, hands: false, touch: false, away: 0.0, drawn: 0.0,
             on: None, off: None, askew: Wob::default(), suds: 0.0, path: 0.0, noise: 0.0, way: Vec2::X, turn: false, push: Vec2::ZERO, mid: Vec2::ZERO, turned: Vec2::ZERO, since: 0.0, elsewhere: (0, 0.0), lost: 0.0,
             loose: Default::default(), next: 0, soaps: Vec::new(), wet: 0.0, reach: Default::default(), leans: LEANS, tale: ends::Tale::default(), heaps: RefCell::default(), pose: Pose::default(), gone: 0.0,
         }
@@ -338,7 +347,7 @@ impl Bath {
     }
     /// The same, and what it has just said belongs to what was before that.
     fn turns_to(&mut self, c: &mut Ctx, at: At, glides: f32) {
-        c.bubble.hush();
+        c.bubble.hush_read();
         self.go(at, glides);
     }
     /// True in the one step in which its own clock passes this.
@@ -356,15 +365,18 @@ impl Bath {
         self.hops = makes_room(c, [REACHES; 2]);
         // It has talked back with the tub: that is still there.
         match aside::left(c) {
-            Some((aside::Way::Hangs, vat, _)) => {
+            Some((aside::Way::Hangs, vat, ..)) => {
                 (self.vat, self.long) = (vat, true);
                 self.go(At::Jump, 0.0);
                 self.u = LANDS - 0.02;
             }
-            Some((_, vat, lid)) => {
+            Some((_, vat, lid, knocked)) => {
+                // (Whoever has found that out need not be told.)
+                c.memory.knows |= if knocked { Memory::KNOCKED } else { 0 };
                 self.vat = vat;
                 self.old = None;
                 (self.tale.from, self.tale.lid) = (Some(vat), lid);
+                (self.tale.knocked, self.tale.told) = (knocked, c.bubble.words().is_some());
             }
             None => {}
         }
@@ -426,7 +438,8 @@ impl Bath {
                 c.fx.drop(vec2(x, 0.42), 0.30, c.rng);
             }
         }
-        if self.now(lands + 0.18) && !(self.knows && !self.long) {
+        // (Whoever had to knock has just heard something from it.)
+        if self.now(lands + 0.18) && !(self.knows && !self.long) && self.tale.out.is_none() {
             self.both.say(c, "ready");
         }
         let on = lands + if self.knows && !self.long { 0.10 } else { 0.42 };
@@ -660,10 +673,17 @@ impl Bath {
 
     // ---- the hand ----
 
-    /// May people rub it now?
+    /// Does foam come now where people rub it?
     fn open(&self) -> bool {
-        // (While it goes under there is nothing to rub: the hand is free for its tuft.)
         matches!(self.at, At::Rub | At::Plays(_) | At::Slip(1..) | At::Sheds | At::Crown | At::Solo)
+    }
+    /// It goes under, or it dives: there is nothing to rub, but the sponge is still there, and whoever has that keeps it.
+    fn under(&self) -> bool {
+        matches!(self.at, At::Slip(0) | At::Dive)
+    }
+    /// All of it is under, for so long that people can pull at its tuft.
+    fn tufted(&self) -> bool {
+        self.at == At::Slip(0) && self.u > 0.35 + 0.62 && self.u < 0.35 + UP && self.tale.pulled.is_none()
     }
     /// How far a place of the stage is from it, as it is seen (duck units; below 0: on it).
     fn off_it(&self, at: Vec2) -> f32 {
@@ -696,7 +716,7 @@ impl Bath {
                     if let Some(l) = self.lump.filter(|_| self.at == At::Where) {
                         self.poked |= p.distance(l.at.truncate()) < 0.62;
                     }
-                    if self.at == At::Slip(0) && self.tale.pulled.is_none() {
+                    if self.tufted() && !(self.bar.3 > 0.3 && p.distance(seen(self.bar.0)) < GRASP) {
                         self.tale.grip = Some(p);
                         c.sound(Sound::SquishIn, 1.4, 0.4);
                     }
@@ -728,13 +748,17 @@ impl Bath {
         self.still = if comes || self.moved.length() > 0.004 { 0.0 } else { self.still + c.dt };
         let near = self.hand.map_or(9.0, |p| self.off_it(p));
         // (Where it sits, and not where it is: on its way home from a hand it is still under that.)
-        let over = |at: Vec3| self.hand.is_some_and(|p| p.distance(vec2(at.x, at.y - 0.1 * at.z)) < 0.34);
+        let over = |at: Vec3| self.hand.is_some_and(|p| p.distance(seen(at)) < GRASP);
+        let pressed = comes && over(self.bar.0);
         self.pinches = c.hand.hold.is_some() || self.pinches && near < 1.0;
+        self.drawn = (self.drawn + if c.hand.hold.is_some() { c.dt / 0.05 } else { -c.dt }).clamp(0.0, 1.0);
         match self.sponge {
-            Sponge::Brim | Sponge::Shows(_) if self.open() => {
-                // It comes to their hand by itself as soon as that moves; only when they have put it down it waits to be taken.
-                let taken = if self.put { over(self.bar.0) && self.press.is_some() } else { self.still == 0.0 && (over(BRIM.0) || !self.pinches && near < CLOSE[touch as usize]) };
-                if taken {
+            Sponge::Brim | Sponge::Shows(_) | Sponge::Duck if self.open() || self.under() => {
+                // It comes to their hand by itself as soon as that moves; only when they have put it down it waits to be taken. So it does
+                // while the duck is under water, or has it: pressed, it is theirs whatever the duck is doing. (Fingers that are closed on
+                // the duck have no room for it, wherever they draw that.)
+                let follows = self.open() && self.sponge != Sponge::Duck && !self.put && c.hand.hold.is_none();
+                if pressed || follows && self.still == 0.0 && (over(BRIM.0) || !self.pinches && near < CLOSE[touch as usize]) {
                     (self.sponge, self.put, self.away) = (Sponge::Hand, false, 0.0);
                     // (That was the click that has taken it.)
                     if let Some(q) = &mut self.press {
@@ -749,7 +773,9 @@ impl Bath {
                 self.away = if there && (!touch || self.press.is_some()) { 0.0 } else { self.away + c.dt };
                 // (While it rubs itself on the sponge that has to stay where the hand is.)
                 let rests = self.still > RESTS[(self.at != At::Rub) as usize] && self.leans >= LEANS && (touch || self.press.is_none());
-                if click && !touch || self.away > if touch { 0.9 } else { 0.35 } || rests || !self.open() {
+                // (Once all of the duck is under water the hand is free for its tuft; but whoever holds on to the sponge has that.)
+                let free = !self.open() && (!self.under() || self.press.is_none() && self.pose.at.y < -0.60);
+                if click && !touch || self.away > if touch { 0.9 } else { 0.35 } || rests || free {
                     self.put = click && !touch;
                     self.sponge = Sponge::Brim;
                     c.sound(Sound::Plop, 1.4, 0.25);
@@ -757,7 +783,7 @@ impl Bath {
             }
             _ => {}
         }
-        let rubs = self.sponge == Sponge::Hand && near < CLOSE[touch as usize];
+        let rubs = self.sponge == Sponge::Hand && self.open() && near < CLOSE[touch as usize];
         let far = if rubs { self.moved.length() } else { 0.0 };
         if far > 0.0 {
             self.rub(c, far);
@@ -835,7 +861,7 @@ impl Bath {
                     self.lost += if done { 0.0 } else { (goal - moves) * FULL / quick };
                     self.becomes(who, moves + self.elsewhere.1 / FULL);
                     self.elsewhere.1 = 0.0;
-                    c.bubble.hush();
+                    c.bubble.hush_read();
                     c.sound(Sound::Slide, 1.5, 0.35);
                 }
             }
@@ -906,10 +932,14 @@ impl Bath {
         match self.sponge {
             Sponge::Hand => {
                 if let Some(p) = self.hand {
-                    goal = self.front(if touch { p + Vec2::Y * LIFTED } else { p });
+                    // (From a hand that runs away with it, it falls behind: it would not be drawn any more where that goes.)
+                    let mid = vec2(0.0, 0.9);
+                    let out = p + Vec2::Y * if touch { LIFTED } else { 0.0 } - mid;
+                    let along = out.clamp_length_max(ALONG[0]);
+                    goal = self.front(mid + along + crate::hand::give(out - along, ALONG[1]));
                     half = 0.018;
                     turn = -0.35 * goal.x - 0.25 * self.push.x;
-                    press = if near > 0.12 { 0.0 } else if far > 0.0 || self.press.is_some() { 1.0 } else { 0.45 };
+                    press = if near > 0.12 || !self.open() { 0.0 } else if far > 0.0 || self.press.is_some() { 1.0 } else { 0.45 };
                 }
             }
             Sponge::Shows(t) => {
@@ -950,10 +980,13 @@ impl Bath {
             _ => {}
         }
         let k = 1.0 - (-self.dt.max(0.5 * c.dt) * std::f32::consts::LN_2 / half).exp();
-        self.bar.0 = self.bar.0.lerp(goal, k);
+        // (Any faster than that nobody sees where it goes; only their hand may.)
+        let most = if self.sponge == Sponge::Hand { f32::MAX } else { FAST * c.dt };
+        self.bar.0 += ((goal - self.bar.0) * k).clamp_length_max(most);
         self.bar.1 += (turn - self.bar.1) * k;
         glide(&mut self.bar.2, press, 0.03, c.dt);
         glide(&mut self.bar.3, there, 0.05, c.dt);
+        self.missed = if self.bar.3 > 0.3 { 0.0 } else { self.missed + c.dt };
         if let Sponge::Shows(t) = &mut self.sponge {
             *t += self.dt;
             if *t > SHOWS {
@@ -1166,14 +1199,14 @@ impl Bath {
     fn closes(&mut self, c: &mut Ctx) {
         if self.king && self.hands && !self.tale.crowned && self.both.past(c).step >= 4 && ends::takes(self) {
             self.tale.crowned = true;
-            self.sponge = Sponge::Gone;
+            ends::goes_home(self);
             self.go(At::Yours, 0.2);
             return;
         }
         self.both.earn(c, 8.0 + 2.0 * self.turns.min(3) as f32 * self.hands as u32 as f32);
         self.both.done(c, self.turns.max(1));
         let how = self.both.ending(c);
-        self.sponge = Sponge::Gone;
+        ends::goes_home(self);
         self.turns_to(c, At::End(how), 0.2);
     }
 
@@ -1276,7 +1309,6 @@ impl Bath {
     /// Deeper, and deeper. Only its tuft is left. People can pull at that.
     #[optimize(size)]
     fn sinks(&mut self, c: &mut Ctx, t: f32) {
-        const UP: f32 = 4.2;
         // Somebody has it by the tuft. That gives a little; and then all of it comes up, as a cork does.
         if let Some(from) = self.tale.grip {
             let by = self.hand.map_or(Vec2::ZERO, |p| crate::hand::give(p - from, 0.45));
@@ -1437,7 +1469,7 @@ impl Bath {
         if self.now(TRIES[0] + 0.05) || self.now(TRIES[1] + 0.05) {
             c.sound(Sound::Stretch, 1.2, 0.25);
         }
-        if self.now(SWIPES + 0.50) && !self.hands {
+        if self.now(SWIPES + 0.45) && !self.hands {
             self.both.say(c, "nudge");
         }
         if done {
@@ -1531,7 +1563,8 @@ impl Bath {
         if self.now(2.75) {
             c.sound(Sound::Whoosh, 1.2, 0.35);
         }
-        if self.now(3.85) {
+        // (It says so while it shows them all sides of it: that can be read by the time it goes on.)
+        if self.now(2.80) {
             self.both.say(c, "solo");
         }
         if t > if self.both.tired() { 3.9 } else { 4.6 } {
@@ -1610,6 +1643,40 @@ impl Bath {
             who::draw(f.who, rig, &how, &mut self.heaps.borrow_mut()[0], cam);
         }
     }
+    /// So much nearer to us than it looks is what sits on the brim, the foam and the sponge, while fingers draw at the duck: whatever they
+    /// draw there, it does not come before that, and nothing bites into the sponge.
+    #[optimize(size)]
+    fn nearer(&self, rig: &Rig, cam: &Cam) -> [f32; 2] {
+        let much = self.brims();
+        if much == 0.0 {
+            return [0.0; 2];
+        }
+        let (sits, half) = (self.bar.0 - self.vat.at, suds::SPONGE * 1.2 + 0.02);
+        let mut by = [0.0f32; 2];
+        // (The line around a piece lies a little before that, and the one around a wing further than the others.)
+        for (part, line) in [(Part::Skin, 0.10), (Part::BeakTop, 0.10), (Part::BeakLow, 0.10), (Part::WingL, 0.22), (Part::WingR, 0.22)] {
+            for p in rig.now(part, cam) {
+                let q = p - self.vat.at;
+                // The foam lies along the brim, on both sides of its middle. (What is only beside foam or sponge is not in the way of that; but
+                // neither of them jumps when it comes near.)
+                let beside = ((q.x.abs() - 0.62).abs() - 0.18).max((q.y + 0.1 * q.z - 0.52).abs() - 0.12).max(0.0);
+                by[0] = by[0].max(q.z - (0.90 - q.x * q.x).max(0.0).sqrt() + line - 1.5 * beside);
+                let d = q - sits;
+                let beside = (d.x.abs() - half.x).max((d.y + 0.1 * d.z).abs() - half.y).max(0.0);
+                by[1] = by[1].max(half.z - d.dot(cam.ahead()) + line - 1.5 * beside);
+            }
+        }
+        // What it wears hangs before the foam; and the sponge is there only as long as it sits there, and the duck does not have it.
+        let worn = self.on.iter().chain(&self.off).fold(0.0, |k, f| f.grown.max(k));
+        let there = if self.sponge == Sponge::Duck { 0.0 } else { smooth(0.6, 0.2, self.bar.0.distance(self.home())) };
+        let foam = by[0] * (1.0 - worn.min(1.0));
+        [foam * much, foam.max(by[1]) * there * much]
+    }
+    /// So much (0 to 1) does flesh come to the brim that never gets there by itself: fingers draw it there, and when they let go it takes a
+    /// moment until it is back.
+    fn brims(&self) -> f32 {
+        smooth(0.0, 0.6, self.drawn)
+    }
     #[optimize(size)]
     fn lies(&self, at: Vec2) -> bool {
         // The near brim is lower in the picture than the far one.
@@ -1620,10 +1687,73 @@ impl Bath {
     }
 }
 
-/// Draws nothing of the duck that is lower than `cut` in the tub that stands there. What hangs out over the brim (the tip of a wing, its
-/// tail) is seen; but not when it goes under (`at`: none).
-fn above(rig: &mut Rig, cut: f32, at: Option<Vec3>, cam: &Cam) {
-    rig.only(cam, &|p| at.map_or(f32::MIN, |at| vec2(p.x - at.x, p.z - at.z).length() - TUB.mouth).max(p.y - cut));
+/// Draws nothing of the duck that is lower than `cut` in the tub that stands there. What comes out over the brim (its tail, a cheek that
+/// people draw there) lies on that: so it is seen, and it is never before the wood. The tips of its wings hang over it (`hangs`), but not
+/// when it goes under.
+fn above(rig: &mut Rig, cut: f32, vat: &Vat, hangs: bool, cam: &Cam) {
+    rims(rig, cut, vat, hangs, 0.0, cam);
+}
+/// The same while fingers draw at it, so much (0 to 1, see `Bath::brims`). What they draw to us swells behind the near side of the tub: that
+/// hides it, and nothing hangs over it in rags. Only at both sides, where the brim goes away from us, flesh lies on it, as far as it is well
+/// out; and a wing that is out hangs over it with a round end.
+fn rims(rig: &mut Rig, cut: f32, vat: &Vat, hangs: bool, drawn: f32, cam: &Cam) {
+    let at = vat.at;
+    let far = move |p: Vec3| vec2(p.x - at.x, p.z - at.z).length();
+    // (When the tub is on its way, or gets smaller, there is no brim any more. And when it leans over the brim is higher on one side.)
+    let there = smooth(0.15, CUT - 0.02, cut);
+    let steep = vat.lean.sin();
+    let slope = move |p: Vec3| (p.x - at.x) * steep;
+    // (Somebody has pulled it out of the tub, which stays where it is and gets smaller: that hides nothing any more but what is still in it.
+    // And what is not seen until it has got up is what is under its own ground: that goes along with it, however low they pull it.)
+    let (gone, down) = pulled(cam);
+    let mouth = TUB.mouth * lerp(1.0, vat.size, smooth(0.0, 0.2, gone));
+    rig.rests(cam, &|part, p| {
+        let q = p - at - Vec3::Y * slope(p);
+        let (r, side, wall) = (far(p), q.x.abs(), lerp(TUB.foot, TUB.mouth, (q.y / TUB.high).clamp(0.0, 1.0)));
+        // It comes out of the wood where that is round, and a little higher the further out it is: we look down on it.
+        let (mut high, mut low) = (-0.04 + 0.06 * smooth(TUB.mouth - 0.05, TUB.mouth + 0.02, r), -0.08);
+        let (mut much, mut near) = (smooth(wall - THICK, wall - 0.01, r), f32::MAX);
+        let out = smooth(TUB.mouth, TUB.mouth + 0.12, r);
+        match part {
+            Part::WingL | Part::WingR => {
+                low = lerp(-0.01, -0.10, out) - 1.2 * (r - TUB.mouth - 0.06).clamp(0.0, 0.25);
+                high = low + lerp(0.05, 0.11, out);
+                much *= if hangs { drawn } else { 0.0 };
+            }
+            Part::Skin if drawn > 0.0 => {
+                // (Where it comes over the brim it only lies on that, and further to the side it hangs over: so its line has no corner there.)
+                let (away, over) = (smooth(0.62, 0.72, side), smooth(0.60, 0.88, side));
+                high = lerp(high, lerp(0.02, lerp(0.05, 0.02, out), over), drawn);
+                low = lerp(low, lerp(-0.02, lerp(-0.02, -0.08, out), over), drawn);
+                much = lerp(much, smooth(wall - 0.02, wall + 0.05, r) * smooth(0.56, 0.64, side), drawn);
+                if q.z > 0.0 {
+                    // (What is above the brim, or lies on it, is seen where it is. The line around it lies before it: so it goes well back.)
+                    let inside = ((wall - THICK - 0.02).powi(2) - side * side).max(0.0).sqrt();
+                    let behind = inside - (2.0 * (q.z - inside)).clamp(0.0, 0.25);
+                    let free = smooth(lerp(0.66, 0.55, away), lerp(0.76, 0.62, away), q.y).max(away * smooth(TUB.mouth + 0.02, TUB.mouth + 0.10, r));
+                    near = p.z + (behind - q.z).min(0.0) * (1.0 - free) * there * drawn;
+                }
+            }
+            _ => {}
+        }
+        let edge = at.lerp(p, (TUB.mouth - 0.5 * THICK) / r.max(0.1));
+        let edge = edge.with_y(at.y + TUB.high + low + slope(edge));
+        (at.y + TUB.high + high + slope(p) + 0.1 * (r - TUB.mouth).max(0.0), edge, there * much, near)
+    });
+    rig.only(cam, Box::new(move |p| {
+        let seen = if hangs { far(p) - mouth } else { f32::MIN }.max(p.y - slope(p) - cut);
+        if down > 0.0 { seen.max((at.y - p.y).min(p.y - at.y + down)) } else { seen }
+    }));
+}
+/// How far (duck units) the duck has gone from what it has left behind, and how much of that is down.
+fn pulled(cam: &Cam) -> (f32, f32) {
+    let own = cam.worn();
+    let by = vec2(own.x - cam.x, own.y - cam.y) / cam.unit;
+    (by.length(), by.y)
+}
+/// Where on the stage a place in space is seen: we look down on it a little.
+fn seen(at: Vec3) -> Vec2 {
+    vec2(at.x, at.y - 0.1 * at.z)
 }
 
 /// (So that a line may borrow the pose for a moment.)
@@ -1645,8 +1775,17 @@ const TRIES: [f32; 2] = [0.34, 1.00];
 const SWIPES: f32 = 1.62;
 /// So long after the water is in the sponge cannot wait any longer, and makes half a step.
 const WINKS: f32 = 0.90;
-/// Where the sponge sits, and how it leans there.
+/// So long after it has begun to sink it needs some air.
+const UP: f32 = 4.2;
+/// Where the sponge sits, and how it leans there. So near to it a hand has it; and for so long people still press where it has been.
 const BRIM: (Vec3, f32) = (Vec3::new(0.60, 0.62, 0.78), -0.18);
+const GRASP: f32 = 0.36;
+const LATE: f32 = 0.6;
+/// So far from the middle of the duck a hand has the sponge right under it, and so much further it gets at all: the picture does not grow any
+/// larger than that (pet.rs).
+const ALONG: [f32; 2] = [2.2, 1.4];
+/// On its own it goes no more than so far in a second.
+const FAST: f32 = 16.0;
 /// So long it takes the sponge to show how it goes, and the duck to rub itself on one that is only held; so long a bubble sticks.
 const SHOWS: f32 = 1.35;
 const LEANS: f32 = 1.45;
@@ -1668,7 +1807,7 @@ impl Act for Bath {
         true
     }
     fn lifts(&self) -> bool {
-        true
+        !ends::holds_on(self)
     }
     fn pads(&self) -> bool {
         // (While it can be rubbed the last click has only put the sponge down, and the next one, at the same place, pinches it.
@@ -1686,7 +1825,7 @@ impl Act for Bath {
         let cross = vec2(x, CROSS.y + 0.7 * (CROSS.x - x));
         let stop = self.both.step(c, cross, 2.5);
         self.both.huff.still = true;
-        self.dt = self.both.dt(c);
+        self.dt = self.both.dt(c) * ends::goes_on(self);
         self.u += self.dt;
         self.t += self.dt;
         if !std::mem::replace(&mut self.begun, true) {
@@ -1729,6 +1868,7 @@ impl Act for Bath {
                 self.old = None;
             }
         }
+        ends::tugs(self, c);
         self.pose = *c.pose;
         self.both.wear(c.pose);
         if self.cut > f32::MIN && !self.worn {
@@ -1747,8 +1887,10 @@ impl Act for Bath {
         self.vat.size = self.vat.size.min(1.0 - smooth(0.04, 0.20, self.gone));
         // (What it wears comes down while it gets smaller: it stands on the ground when it is gone.)
         glide(&mut self.vat.at.y, 0.0, 0.03, dt);
-        // It gets up first: until then what is under the ground is not seen.
-        self.cut = lerp(self.cut.max(0.0), 0.0, smooth(0.0, 0.18, self.gone));
+        // It gets up first: until then what is under the ground is not seen. (Unless it has stood on that anyway.)
+        if self.cut > f32::MIN {
+            self.cut = lerp(self.cut.max(0.0), 0.0, smooth(0.0, 0.18, self.gone));
+        }
         cross | (self.gone < 0.30)
     }
     #[optimize(size)]
@@ -1757,18 +1899,35 @@ impl Act for Bath {
         if self.both.wants(at) {
             return true;
         }
-        let bar = self.bar.0;
-        let near = |p: Vec3, r: f32| at.distance(vec2(p.x, p.y - 0.1 * p.z)) < r;
+        if self.tale.lid.is_some() {
+            return aside::on(&self.vat, at);
+        }
+        // Whatever the duck is doing: who presses on the sponge means that, and not what is behind it.
+        if self.missed < LATE && at.distance(seen(self.bar.0)) < GRASP {
+            return true;
+        }
         match self.at {
-            At::Where => self.lump.is_some_and(|l| near(l.at, 0.62)),
-            At::Slip(0) if self.u > 0.35 + 0.62 && self.tale.pulled.is_none() => at.x.abs() < 0.6 && at.y > 0.3 && at.y < 1.5,
-            _ if !self.open() => false,
+            At::Where => self.lump.is_some_and(|l| at.distance(seen(l.at)) < 0.62),
+            _ if self.tufted() && at.x.abs() < 0.6 && at.y > 0.3 && at.y < 1.5 => true,
+            _ if !self.open() && !self.under() => false,
             _ if self.sponge == Sponge::Hand => self.off_it(at) < 0.8,
-            _ => self.bar.3 > 0.3 && near(bar, 0.36) || self.touch && !self.put && self.off_it(at) < CLOSE[1] && !self.lies(at),
+            // (A finger strokes the duck itself, and goes on with that while it is under water.)
+            _ => self.touch && !self.put && self.off_it(at) < CLOSE[1] && !self.lies(at),
         }
     }
     fn hides(&self, at: Vec2, _of: Option<Region>) -> bool {
         self.lies(at)
+    }
+    fn leaves(&self, of: Region, way: Vec3) -> f32 {
+        // (Its wings lie on the brim: nobody draws them down through that.)
+        let side = match of {
+            Region::WingL => 1.0,
+            Region::WingR => -1.0,
+            Region::Belly | Region::Back | Region::Butt => return ends::room_in_skirt(self),
+            _ => return 1.0,
+        };
+        let down = -(Quat::from_rotation_z(side * self.pose.wing[(side < 0.0) as usize].raise) * way).y;
+        if self.cut > f32::MIN && !self.worn { 1.0 - 0.8 * smooth(0.0, 0.8, down) } else { 1.0 }
     }
     fn reach(&self) -> [Reach; 2] {
         self.reach
@@ -1788,6 +1947,8 @@ impl Act for Bath {
     fn crown(&self, p: &Pose) -> f32 {
         let hat = self.on.map_or(0.0, |f| if f.who == who::HAT { 0.42 * f.grown } else if f.who == who::MANE { 0.10 * f.grown } else { 0.0 });
         let own = 0.20 + 1.85 * p.squash.clamp(0.7, 1.15) + p.at.y.max(-0.75) + hat;
+        // (With the tub on its head that is the top of it.)
+        let own = if self.tale.lid.is_some() { lerp(self.vat.at.y + 0.12, own, smooth(0.2, 1.0, self.tale.off)) } else { own };
         self.lump.map_or(own, |l| own.max(l.at.y + l.half.y + 0.05))
     }
     fn pace(&self) -> f32 {
@@ -1806,8 +1967,10 @@ impl Act for Bath {
     fn props(&self, rig: &mut Rig, cam: &Cam) {
         let left = 1.0 - smooth(0.0, 0.16, self.gone);
         if self.cut > f32::MIN {
-            above(rig, self.cut, (self.pose.at.y > -0.12).then_some(self.vat.at), cam);
+            rims(rig, self.cut, &self.vat, self.pose.at.y > -0.12, self.brims(), cam);
         }
+        let [mut foam, mut sponge] = [*cam; 2];
+        [foam.near, sponge.near] = self.nearer(rig, cam).map(|by| cam.near + by);
         let place = self.vat.place();
         if let Some(under) = self.tale.under {
             // (Its head is still in it, and takes it along wherever it goes.)
@@ -1827,7 +1990,7 @@ impl Act for Bath {
                 suds::ring(rig, place.transform_point3(vec3(0.0, self.full, if self.vat.at.z > 0.5 { -0.35 } else { 0.0 })), if self.vat.at.z > 0.5 { 0.45 } else { TUB.mouth - THICK }, self.ripple / 0.9, cam);
             }
             if self.suds > 0.0 && left > 0.0 {
-                foam::suds(rig, &place, self.suds * left, cam);
+                foam::suds(rig, &place, self.suds * left, &foam);
             }
         }
         if let Some(mut l) = self.lump.filter(|_| left > 0.0) {
@@ -1851,7 +2014,7 @@ impl Act for Bath {
         }
         if self.bar.3 > 0.02 && left > 0.0 {
             let place = Affine3A::from_translation(self.bar.0) * Affine3A::from_rotation_z(self.bar.1) * Affine3A::from_scale(Vec3::splat(self.bar.3 * left));
-            suds::sponge(rig, &place, self.bar.2, cam);
+            suds::sponge(rig, &place, self.bar.2, &sponge);
         }
         ends::props(self, rig, cam);
     }

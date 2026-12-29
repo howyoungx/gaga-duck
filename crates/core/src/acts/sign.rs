@@ -4,13 +4,15 @@
 //! The sign belongs to no act. `Held` keeps it in its wings whatever the act writes into the pose: so it stays there when
 //! it is pinched, carried about and set down. As soon as an act wants the wings for something else, it is gone.
 use super::keys::{doze, grin, k, keys, osc, wig, wings};
+use super::year::PAPER;
 use super::{Act, Ctx, Flow, Room};
 use crate::bubble::Rect;
 use crate::canvas::{capsule, ink, Canvas};
 use crate::face::{Eye, Face};
 use crate::fx::Bit;
 use crate::look;
-use crate::lines::Say;
+use crate::lines::{new_year, Say};
+use crate::memory::Memory;
 use crate::mien;
 use crate::pet::Pet;
 use crate::pose::{Pose, Stand};
@@ -20,31 +22,42 @@ use crate::reach::Reach;
 use crate::rig::{Cam, Part, Region, Rig, STEP};
 use crate::shape::gradient;
 use crate::soft::{Node, Soft};
-use crate::synth::Sound;
-use crate::util::{glide, hold, smooth};
+use crate::synth::{Cue, Sound};
+use crate::util::{glide, hold, lerp, part, smooth};
 use glam::{vec2, vec3, Affine3A, EulerRot, Quat, Vec2, Vec3};
 use std::f32::consts::{PI, TAU};
 
 /// What it can hold up. A line break is one on the board, too.
-pub const TEXTS: [&str; 17] = [
-    "去吃饭了", "去开会了", "马上回来", "在忙\n先别叫", "摸鱼中", "下班了", "收到", "谢谢你", "辛苦了", "我错了", "你可以的", "生日快乐", "抱抱", "嘎", "10",
-    "9.9", "0.5",
+pub const TEXTS: [&str; 18] = [
+    "去吃饭了", "去开会了", "马上回来", "在忙\n先别叫", "摸鱼中", "下班了", "收到", "谢谢你", "辛苦了", "我错了", "你可以的", "生日快乐", "抱抱", "嘎", "新年好",
+    "10", "9.9", "0.5",
 ];
 /// The first so many say that people are not there. Those it holds up until they are back.
 pub const LEAVING: usize = 6;
 /// The first so many are for people to choose. The others are marks it gives itself.
-pub const CHOICES: usize = 14;
+pub const CHOICES: usize = 15;
+/// This one only lies there around both new years (see `lines::new_year`), and paper flies when it is put up.
+pub const NEW_YEAR: usize = 14;
 
 /// In these acts, besides its own, the sign stays in its wings.
 const KEEP: [&str; 6] = ["snap", "idle", "held", "react", "carry", "drop"];
-/// Nobody was there for so long (seconds): then it puts the sign away by itself and tells how it was.
+/// Nobody was there for so long (seconds): then it puts the sign away by itself and tells how it was. After a shorter while it only asks
+/// whether it may.
 const GONE: f32 = 600.0;
+const BRIEF: f32 = 180.0;
 /// Where the stick stands on the duck's own ground (its point a little in it), and how far the board leans back against the
 /// belly.
 const SPOT: Vec3 = vec3(0.0, -0.01, 0.73);
 const BACK: f32 = 0.10;
 /// So far from there it holds up its marks: over its head.
 const MARK: Vec3 = vec3(0.0, 1.72, -0.62);
+/// Held up out of the way of what is drawn on its belly (`Lift`), it is so much higher, and before its beak; and the wings, which are no longer than
+/// that, have it by its lower corners.
+const LIFT: Vec3 = vec3(0.0, 0.59, 0.04);
+const LOW: f32 = 0.20;
+/// So long it takes to get it up there, down in its knees first; and then to let it down (seconds).
+const RISES: f32 = 0.52;
+const FALLS: f32 = 0.24;
 /// What it may take out by mistake: how big that is held up, how high its origin is then, where the wings take hold of it
 /// (to the side, and up), and how high up it ends. A paper parasol, a pine cone, a mug of cocoa.
 const WRONG: [(f32, f32, Vec2, f32); 3] = [(2.2, 0.72, vec2(0.13, 0.40), 0.93), (1.9, 0.38, vec2(0.25, 0.40), 0.75), (1.4, 0.18, vec2(0.28, 0.38), 0.68)];
@@ -67,6 +80,22 @@ struct Duty {
     absent: f32,
     /// It has asked people who came back whether it may put it down.
     asked: bool,
+}
+
+/// The face that is drawn on its belly has something to say (together/belly/after.rs), and the board is right before that: it holds that up until the
+/// other one has done, and looks elsewhere. It has nothing to do with this.
+#[derive(Default)]
+struct Lift {
+    /// In this step it is asked for: on that side of its belly (1: the right of the picture, -1: the left) the words are.
+    asks: Option<f32>,
+    /// It goes up, or is there; else it goes down. For so long already (seconds), and so far up it was before that.
+    up: bool,
+    t: f32,
+    from: f32,
+    /// So far up it is: 1 is there. And so much it looks away, and to which side.
+    at: f32,
+    away: f32,
+    way: f32,
 }
 
 /// The sign in its wings.
@@ -93,6 +122,7 @@ pub struct Held {
     was: Stand,
     /// Something else has begun: on its way out, 0 to 1.
     out: f32,
+    lift: Lift,
     /// The front of its belly at rest, at FRONT and RISE, and which way is out there.
     belly: [(Vec3, Vec3); FRONT.len() * RISE.len()],
 }
@@ -114,6 +144,7 @@ impl Held {
             leaves: false,
             was: Stand::default(),
             out: 0.0,
+            lift: Lift::default(),
             belly: std::array::from_fn(|i| {
                 let mut at = vec3(FRONT[i % FRONT.len()], RISE[i / FRONT.len()], 1.0);
                 (0..12).for_each(|_| at.z -= look::skin(at));
@@ -144,6 +175,65 @@ impl Held {
         let d = &self.duty;
         (d.text < LEAVING && d.absent > GONE && quiet < 5.0 && self.stays()).then_some(d.until)
     }
+    /// It says that people are not there, and for a while now that has been true.
+    pub fn stands_in(&self) -> bool {
+        self.duty.text < LEAVING && self.duty.absent >= BRIEF && self.stays()
+    }
+    /// And it has a word for them about that: how that was, or whether it may go. That comes as soon as they are back, and by itself.
+    pub fn owes(&self) -> bool {
+        self.stands_in() && (self.duty.absent > GONE || !self.duty.asked)
+    }
+    /// What is drawn on its belly wants to be seen, in this step: see `Lift`.
+    pub(crate) fn clears(&mut self, side: Option<f32>) {
+        self.lift.asks = side;
+    }
+    /// All of that is to be seen.
+    pub(crate) fn clear(&self) -> bool {
+        self.lift.up && self.lift.t >= RISES
+    }
+    /// After the act has written its pose, and before its flesh follows that: up with the board, or down again. `sky`: how far it is from the
+    /// ground under its feet to the upper edge of the screen (duck units).
+    #[optimize(size)]
+    pub(crate) fn wear(&mut self, p: &mut Pose, soft: &mut Soft, cues: &mut Vec<Cue>, sky: f32, dt: f32) {
+        let l = &mut self.lift;
+        let asks = l.asks.take();
+        if asks.is_some() != l.up {
+            (l.up, l.t, l.from) = (asks.is_some(), 0.0, l.at);
+        }
+        if !l.up && l.at == 0.0 && l.away < 0.002 {
+            l.away = 0.0;
+            return;
+        }
+        let was = l.t;
+        l.t += dt;
+        let at = |t: f32| was <= t && l.t > t;
+        if l.up {
+            l.at = l.from + (1.0 - l.from) * k!(l.t; 0 0, 0.15 -0.05, 0.36 1.06, 0.52 1);
+            if at(0.0) {
+                soft.bounce(-1.4);
+            }
+            if at(0.15) {
+                soft.bounce(1.6);
+                cues.push(Cue::new(Sound::Whoosh, 1.25, 0.25));
+            }
+        } else {
+            l.at = l.from * (1.0 - part(0.0, FALLS, l.t).powi(2));
+            if at(FALLS) {
+                soft.bounce(-1.8 * l.from);
+                self.speed += vec3(0.0, 1.3, 1.4 * l.way) * l.from;
+                cues.push(Cue::new(Sound::Board, 1.1, 0.35 * l.from));
+            }
+        }
+        glide(&mut l.away, (l.up && l.t > 0.10) as u8 as f32, 0.06, dt);
+        let way = asks.map_or(l.way, |side| -side);
+        glide(&mut l.way, way, 0.06, dt);
+        // As tall as it gets, whatever its mood, it just looks over the edge. (With no sky above its head it stays behind the board.)
+        let (tall, a) = (smooth(0.5, 1.0, l.at) * smooth(2.1, 2.4, sky), l.away);
+        p.crane = p.crane.lerp(vec3(0.0, 0.15, -0.14), tall);
+        p.squash = lerp(p.squash, 1.08, tall);
+        p.head = p.head.lerp(vec3(0.12, 0.30 * l.way, 0.05 * l.way), a);
+        mien::SMUG.looking(0.85 * l.way, 0.45).on(p, a);
+    }
     /// The middle of its board, on the stage.
     pub fn middle(&self) -> Vec3 {
         self.place.transform_point3(Vec3::Y * (STICK + HIGH * 0.5))
@@ -161,7 +251,9 @@ impl Held {
         let fast = self.speed.length();
         // The last trembling is too small to be seen. Before that, each swing to and fro takes a few pictures at least.
         let far = self.off.length().max(fast / WOBBLE.min_element());
-        match (self.out > 0.0 || self.flies.is_some(), far * unit < 0.3) {
+        let l = &self.lift;
+        let lifts = if l.up { l.t < RISES } else { l.at > 0.0 || l.away > 0.0 };
+        match (self.out > 0.0 || self.flies.is_some() || lifts, far * unit < 0.3) {
             (true, _) => 60.0,
             (_, true) => 0.0,
             _ => crate::pace::of(fast * unit).max(20.0),
@@ -206,6 +298,8 @@ impl Held {
             s.hand.iter_mut().for_each(|h| h.y -= 0.24 * smooth(FLIGHT, FLIGHT - 0.12, t));
         }
         self.size = s.size;
+        s.at += LIFT * self.lift.at;
+        s.hand.iter_mut().for_each(|h| h.y -= LOW * smooth(0.0, 0.6, self.lift.at));
         // A foot that is lifted stays behind the board.
         let over = smooth(0.5, 0.9, s.size) * smooth(0.6, 0.3, s.at.y);
         for f in &mut p.foot {
@@ -374,7 +468,7 @@ fn mien(text: usize, p: &mut Pose) {
             p.face = Face { look: [0.9, 0.2], smile: 0.9, ..Face::both(Eye { lower: 0.55, ..Eye::OPEN }) };
             p.head.y = 0.18;
         }
-        "下班了" | "生日快乐" => (p.face, p.beak, p.head.z) = (glad, 0.45, if text < LEAVING { 0.06 } else { -0.10 }),
+        "下班了" | "生日快乐" | "新年好" => (p.face, p.beak, p.head.z) = (glad, 0.45, if text < LEAVING { 0.06 } else { -0.10 }),
         "谢谢你" => (p.face, p.head.x) = (Face { blush: 1.5, ..glad }, -0.14),
         "辛苦了" => (p.face, p.head.z) = (Face { smile: 0.6, blush: 1.0, ..Face::both(Eye { lower: 0.80, ..Eye::OPEN }) }, 0.12),
         "我错了" => (p.face, p.head.x) = (Face { blush: 0.9, ..mien::SAD.face }, -0.10),
@@ -612,6 +706,13 @@ impl Play {
         p.brain.no_slip = p.now.unix + 600.0;
         Play::take(text, holds, luck)
     }
+    /// It has nothing to say about the sign that it takes out.
+    pub fn mute(mut self, mute: bool) -> Self {
+        if let Some(Scene::Proud(len)) = self.script.last_mut().filter(|_| mute) {
+            *len = 0.80;
+        }
+        self
+    }
     /// `luck`: with 4 to 7 something goes wrong first.
     fn take(text: usize, holds: bool, luck: usize) -> Self {
         let (proud, short) = (Scene::Proud(1.45), Scene::Proud(0.80));
@@ -627,6 +728,11 @@ impl Play {
     pub fn stow(then: Option<Box<dyn Act>>, loud: bool) -> Self {
         let script = if then.is_some() { vec![Scene::Stow] } else { vec![Scene::Stow, Scene::Dust] };
         Play { then, ..Play::new(0, script, loud) }
+    }
+    /// Takes the one for the new year out again, by itself: its wings were needed for something else. Nothing goes wrong then. `mute`: it
+    /// has nothing to add to that.
+    pub fn again(mute: bool) -> Self {
+        Play::new(NEW_YEAR, vec![Scene::Take(None), Scene::Proud(if mute { 0.80 } else { 1.45 })], false)
     }
     /// Puts it away and tells how it was, after so many seconds.
     pub fn report(secs: f64) -> Self {
@@ -670,9 +776,14 @@ impl Play {
                 if at(0.45) {
                     sound(c, Sound::Proud, 1.0, 0.6);
                 }
-                // The last of it: now the sign stands as it should.
-                if at(0.85) && len > 0.9 && self.script.len() == 1 {
-                    c.tell(if self.text < LEAVING { Say::SignUp } else { Say::SignPose });
+                // The last of it: now the sign stands as it should. (Whoever does not want to hear from it is told when he has asked for it.)
+                if at(0.85) && len > 0.9 && self.script.len() == 1 && (self.loud || c.settings.talk) {
+                    c.tell(match self.text {
+                        0..LEAVING => Say::SignUp,
+                        NEW_YEAR if new_year(c.now).is_some_and(|y| y.0 == Say::Spring) => Say::SignSpring,
+                        NEW_YEAR => Say::SignYear,
+                        _ => Say::SignPose,
+                    });
                 }
             }
             Scene::Oops => {
@@ -756,6 +867,21 @@ impl Play {
         }
         if let Some(h) = c.sign {
             h.speed += vec3(0.0, 1.6, self.side * 2.2) * v;
+            if h.duty.text == NEW_YEAR && h.slip.is_none() {
+                c.memory.knows |= Memory::WISHED;
+                // Up beside the board, past its upper corners, a handful on each side, and a few more: none of it before the face. Some of
+                // it lies there beside the feet as long as the board is up (acts/year.rs sweeps).
+                c.fx.ground(Vec2::ZERO, true);
+                for (side, few) in [(-1.0, 0), (1.0, 0), (-1.0, 4), (1.0, 4)] {
+                    c.fx.paper(&PAPER[few..], vec2(side * (0.98 - 0.05 * few as f32), 0.80), side, c.rng);
+                    // (None of it beyond the edge of the screen.)
+                    let free = if side < 0.0 { c.spot.x - c.area.x } else { c.area.x + c.area.w - c.spot.x } / c.unit;
+                    let (near, far) = (0.86, (free - 0.15).min(1.36));
+                    if few == 0 && far > near + 0.25 {
+                        c.fx.litter(4, near, far, c.rng);
+                    }
+                }
+            }
         }
     }
 }
@@ -771,7 +897,9 @@ impl Act for Play {
         true
     }
     fn room(&self) -> Room {
-        Room { left: 1.9, right: 1.9, up: 3.1, down: 0.7 }
+        // (Paper flies farther to the side than anything else.)
+        let side = if self.text == NEW_YEAR { 2.3 } else { 1.9 };
+        Room { left: side, right: side, up: 3.1, down: 0.7 }
     }
     fn step(&mut self, c: &mut Ctx) -> Flow {
         if self.side == 0.0 {
@@ -955,11 +1083,17 @@ pub struct Hold {
     left: f32,
     /// A sign that is not there yet.
     text: Option<usize>,
+    /// What it has to say to whoever is back.
+    says: Option<Say>,
 }
 
 impl Hold {
     pub fn new() -> Self {
-        Hold { what: "", side: 1.0, t: 0.0, rest: 14.0, dozes: false, doze: 0.0, left: 20.0, text: None }
+        Hold { what: "", side: 1.0, t: 0.0, rest: 14.0, dozes: false, doze: 0.0, left: 20.0, text: None, says: None }
+    }
+    /// They are back, or their film is over: it has a start, sees who is there, and says this.
+    pub fn back(says: Option<Say>) -> Self {
+        Hold { what: "start", says, ..Hold::new() }
     }
     /// To look at: with a sign from nowhere, it begins with one of the small things.
     fn doing(what: &str, text: usize) -> Self {
@@ -998,11 +1132,14 @@ impl Act for Hold {
             return Flow::Then(Box::new(Play::new(h.duty.text, WRONG_ONE.to_vec(), true)));
         }
         let (w, d) = (c.world, &mut h.duty);
-        let ask = d.text < LEAVING && !d.asked && (180.0..=GONE).contains(&d.absent) && w.quiet < 2.0 && !w.typing && !w.hush && c.brooding.is_none();
+        let ask = d.text < LEAVING && !d.asked && (BRIEF..=GONE).contains(&d.absent) && w.quiet < 2.0 && !w.typing && !w.hush && c.brooding.is_none();
         d.asked |= ask;
         let text = d.text;
         if ask {
             c.tell(Say::SignBack);
+        }
+        if let Some(s) = self.says.filter(|_| c.at(1.3)) {
+            c.tell(s);
         }
         // Its face says what the board says, for a while.
         let fresh = if text < LEAVING { smooth(11.0, 8.0, c.t) } else { smooth(60.0, 57.0, c.t) };
@@ -1117,8 +1254,11 @@ impl Act for Snap {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::acts::together::DEEDS;
     use crate::{bubble, fx::Fx};
+    use crate::menu::id;
     use crate::pet::{Area, Pointer};
+    use crate::portrait::Copied;
     use crate::rig::TILT;
     use crate::util::Now;
 
@@ -1353,6 +1493,122 @@ mod tests {
             }
         }
         assert!(torn.is_empty(), "{torn:#?}");
+    }
+
+    /// It holds up this board, and there is a face on its belly that has not owned up yet that it was not drawn by people. Somebody taps the duck.
+    fn tapped(text: usize, size: u8, seed: u64) -> (Pet, Now) {
+        let (_, now) = duck();
+        let mut p = Pet::new(seed, now);
+        (p.memory.born, p.settings.size) = (1.7e9, size);
+        p.areas = vec![Area { x: 0.0, y: 0.0, w: 1600.0, h: 900.0, scale: 1.0 }];
+        p.begin();
+        p.memory.skin = Some((DEEDS.iter().position(|d| d.name == "belly").unwrap(), now.unix + 1200.5));
+        p.play(by_name(&format!("hold:{text}")).expect("an act"), 0.0);
+        (0..60).for_each(|_| p.tick(1.0 / 60.0, now));
+        tap(&mut p, vec2(0.0, 1.5), now);
+        (p, now)
+    }
+    fn tap(p: &mut Pet, at: Vec2, now: Now) {
+        p.frame();
+        let q = p.spot + at * vec2(1.0, -1.0) * p.unit();
+        assert!(p.pointer(Pointer::Down(q)), "nothing to take hold of");
+        (0..6).for_each(|_| p.tick(1.0 / 60.0, now));
+        p.pointer(Pointer::Up(q));
+    }
+    /// It is what is drawn on its belly that says this.
+    fn from_its_belly(words: Option<&str>) -> bool {
+        words.is_some_and(|w| DEEDS.iter().filter(|d| d.name == "belly").flat_map(|d| d.says).any(|s| s.1.contains(&w)))
+    }
+
+    /// What is drawn on its belly has something to say to whoever has tapped it, and the board is right before that. As long as those words are there people see
+    /// its eyes and its mouth; the duck looks over the edge, elsewhere; and then the board is back where it was, the same as ever.
+    #[test]
+    fn it_lets_its_belly_have_a_word() {
+        let mut rig = Rig::new();
+        for (text, size, seed) in [(NEW_YEAR, 0, 1), (3, 1, 2), (13, 2, 3), (0, 1, 4), (NEW_YEAR, 2, 5)] {
+            let (mut p, now) = tapped(text, size, seed);
+            let (mut read, mut out, mut torn) = (0, 0, 0.0f32);
+            for i in 0..60 * 9 {
+                p.tick(1.0 / 60.0, now);
+                let (cam, words) = (p.desk_cam(), p.words().map(str::to_string));
+                torn = torn.max(pierced(&p, &mut rig));
+                let s = p.sign.as_ref().expect("a sign");
+                let board = s.board(&cam).expect("a board");
+                if !from_its_belly(words.as_deref()) {
+                    out += (read > 0) as u32;
+                    assert!(p.memory.skin.unwrap().1.fract() > 0.0 || read > 0, "it has owned up to it, and nobody has seen that");
+                    assert!(out < 40 || (s.middle().truncate() - vec2(0.0, SPOT.y + STICK + HIGH * 0.5)).length() < 0.03, "{text}: at {i} the board is still up");
+                    continue;
+                }
+                read += 1;
+                let on = |x: f32, y: f32| p.where_is((0..12).fold(vec3(x, y, 1.0), |q, _| q - Vec3::Z * look::skin(q)));
+                for (x, y) in [(-0.20, 0.59), (0.20, 0.59), (-0.20, 0.40), (0.20, 0.40), (0.0, 0.32)] {
+                    assert!(on(x, y).y - 0.055 * p.unit() > board.hi.y, "{text}, size {size}: at {i} the board covers what is at {x}, {y}");
+                }
+                let eyes = [-1.0, 1.0].map(|m| p.where_is(vec3(look::EYE[0] * m, look::EYE[1], 0.62)));
+                assert!(read < 12 || eyes.iter().all(|e| e.y < board.lo.y), "{text}, size {size}: at {i} it does not see over the board");
+            }
+            assert!(read > 90, "{text}, size {size}: it has spoken for {read} pictures");
+            assert!(torn < 0.01, "{text}, size {size}: something comes through the board, by {torn}");
+        }
+    }
+
+    /// Whatever cuts in while the board goes up for that, or is up, or comes down again: nothing jumps, and it does not stay up there.
+    #[test]
+    fn the_board_does_not_stay_up() {
+        // A finger closes on it there (duck units from where it stands), goes so far up, and lets go after so many pictures.
+        fn finger(p: &mut Pet, i: usize, at: Vec2, up: f32, last: usize) {
+            let q = vec2(800.0, 600.0) + vec2(at.x, -at.y - (i as f32 * 0.12).min(up)) * p.unit();
+            if i == 0 {
+                p.frame();
+                p.pointer(Pointer::Down(q));
+            } else if i < last {
+                p.pointer(Pointer::Move(q));
+            } else if i == last {
+                p.pointer(Pointer::Up(q));
+            }
+        }
+        let cuts: [(&str, fn(&mut Pet, usize)); 10] = [
+            ("tapped", |p, i| finger(p, i, vec2(0.1, 1.5), 0.0, 6)),
+            ("held", |p, i| finger(p, i, vec2(0.0, 0.5), 0.0, 50)),
+            ("lifted", |p, i| finger(p, i, vec2(0.4, 1.5), 2.0, 60)),
+            ("put away", |p, i| if i == 0 { p.command(id::SIGN_DOWN) }),
+            ("another one", |p, i| if i == 0 { p.command(id::SIGN + 3) }),
+            ("its picture", |p, i| if i == 0 { p.copied(Copied::Clipboard) }),
+            ("fed", |p, i| if i == 0 { p.command(id::EAT) }),
+            ("a book", |p, i| if i == 0 { p.command(id::DO + 1) }),
+            ("no more talk", |p, _| p.settings.talk = false),
+            ("hidden", |p, i| match i { 0 => p.command(id::HIDE), 90 => p.command(id::SHOW), _ => {} }),
+        ];
+        let mut bad = Vec::new();
+        for ((c, (what, cut)), k) in cuts.into_iter().enumerate().flat_map(|c| (0..10).map(move |k| (c, k))) {
+            let (mut p, now) = tapped(NEW_YEAR, 1, 7);
+            (p.spot, p.home) = (vec2(800.0, 600.0), vec2(800.0, 600.0));
+            // (It goes up two seconds and a half after the tap, and has come down after seven.)
+            let (first, mut at) = (132 + 30 * k + 7 * (c % 4), vec![]);
+            let mut step = |p: &mut Pet, i: usize| {
+                p.tick(1.0 / 60.0, now.later(i as f64 / 60.0));
+                // (In the picture, in duck units.)
+                at.push(p.sign.as_ref().filter(|s| s.size > 0.9).map(|s| p.desk_cam().at(s.middle()) / p.unit()));
+            };
+            (0..first).for_each(|i| step(&mut p, i));
+            for i in 0..60 * 11 {
+                cut(&mut p, i);
+                step(&mut p, first + i);
+            }
+            let when = first as f32 / 60.0;
+            let far: Vec<Option<f32>> = at.windows(2).map(|w| w[0].zip(w[1]).map(|(a, b)| a.distance(b))).collect();
+            for (i, f) in far.windows(3).enumerate() {
+                let &[Some(a), Some(b), Some(c)] = f else { continue };
+                if b > 0.09 && b > 2.5 * a.max(c) {
+                    bad.push(format!("{what} after {when:.2} s: the board jumps by {b:.2}, {:.2} s later", (i + 1) as f32 / 60.0 - when));
+                }
+            }
+            if p.sign.as_ref().is_some_and(|s| s.lift.up || s.lift.at != 0.0 || s.lift.away != 0.0) {
+                bad.push(format!("{what} after {when:.2} s: the board stays up"));
+            }
+        }
+        assert!(bad.is_empty(), "{bad:#?}");
     }
 
     /// What is in the air flies on over its head when a finger cuts in, whichever way its face looks; and a board that is

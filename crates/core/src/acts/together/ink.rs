@@ -8,7 +8,7 @@ use crate::canvas::{capsule, ink, Canvas};
 use crate::mesh::Mesh;
 use crate::raster::hex;
 use crate::rig::{Cam, Dot, Paint, Part, Region, Rig};
-use glam::{vec2, vec3, Affine3A, Vec2, Vec3};
+use glam::{vec2, vec3, Vec2, Vec3};
 use std::f32::consts::TAU;
 
 /// So far from one another are the dots of a line (pixels at 100%).
@@ -99,6 +99,10 @@ impl Ink {
     pub fn full(&self) -> bool {
         self.dots() >= MOST
     }
+    /// How much more can be (pixels at 100%).
+    pub fn room(&self) -> f32 {
+        MOST.saturating_sub(self.dots()) as f32 * STEP
+    }
     /// They have rubbed over this place of the stage, with a finger so wide (duck units): there the lines are gone. Gives how many dots
     /// that were.
     pub fn rub(&mut self, c: &Ctx, at: Vec2, wide: f32) -> usize {
@@ -126,7 +130,8 @@ impl Ink {
     /// The same with a pen of its own for each line. None: that line is left out.
     pub fn paint(&self, rig: &mut Rig, cam: &Cam, pens: &dyn Fn(usize) -> Option<Pen>, by: &dyn Fn(usize, Vec3) -> Vec2) {
         let mut m = Mesh::default();
-        for (k, line) in self.lines.iter().enumerate() {
+        // (Under a quilt there is nothing to be seen of it.)
+        for (k, line) in self.lines.iter().enumerate().flat_map(|(k, l)| l.split(|d| !rig.shows(d)).map(move |l| (k, l))) {
             let Some(pen) = pens(k).filter(|p| p.fresh > 0.0) else { continue };
             let (half, colour) = (0.5 * pen.wide, hex(pen.colour));
             // Where every dot is, which way it faces, and its colour.
@@ -158,7 +163,7 @@ impl Ink {
             }
         }
         if !m.idx.is_empty() {
-            rig.add(&m, &Affine3A::IDENTITY, Paint::GENTLE, cam);
+            rig.stick(m, Paint::GENTLE, cam);
         }
     }
 }
@@ -535,6 +540,61 @@ mod tests {
         let mut rig = Rig::new();
         rig.bend(&crate::pose::Pose::default(), &crate::soft::Soft::default(), &cam);
         (rig, cam)
+    }
+
+    /// Of a duck that stands in the water nothing is drawn below that, and nothing of the lines on it either: each of them ends right there, and
+    /// a little above it is what it was. While the duck only breathes, only what moves is drawn again. Under a quilt there is no line at all.
+    #[test]
+    fn a_line_ends_where_the_skin_does() {
+        use crate::pose::Pose;
+        use crate::raster::Raster;
+        use crate::soft::Soft;
+        let pen = Pen { wide: 0.05, colour: 0x2038E8, fresh: 1.0 };
+        let still = |_: usize, _: Vec3| Vec2::ZERO;
+        let blue = |p: &[u8; 4]| p[2] as i32 > p[0] as i32 + 60;
+        for unit in [100.0, 200.0] {
+            let (w, h) = ((3.4 * unit) as usize, (3.2 * unit) as usize);
+            let (cam, y) = (Cam::new(1.7 * unit, 3.0 * unit, unit, crate::rig::TILT), 0.5);
+            let (mut rig, mut other) = ((Rig::new(), Raster::new(w, h)), (Rig::new(), Raster::new(w, h)));
+            rig.1.still = 0.0;
+            rig.0.bend(&Pose::default(), &Soft::default(), &cam);
+            // Up and down through the water, and along it.
+            let dot = |p: Vec2| rig.0.dot(cam.at(p.extend(0.0))).expect("its belly");
+            let ink = Ink::of(vec![(0..=60).map(|i| i as f32 / 60.0).map(|k| dot(vec2(-0.4 + 0.8 * k, 0.5 + 0.2 * (k * 5.0 * TAU).sin()))).collect(), (0..=20).map(|i| dot(vec2(-0.3 + 0.03 * i as f32, 0.505))).collect()]);
+            let mut kept = vec![[0; 4]; w * h];
+            for n in 0..41 {
+                let pose = Pose { squash: 1.0 + 0.008 * (n as f32 * 0.2).sin(), ..Pose::default() };
+                rig.0.bend(&pose, &Soft::default(), &cam);
+                rig.0.above(y, &cam);
+                ink.show(&mut rig.0, &cam, &pen, &still);
+                rig.0.renew(&mut rig.1, &mut kept, &[], &pose, true, unit);
+                assert!(n < 25 || rig.0.stride.is_some(), "{unit}, picture {n}: all of it is drawn anew");
+                if n % 20 != 0 {
+                    continue;
+                }
+                let mut whole = vec![[0; 4]; w * h];
+                other.0.bend(&pose, &Soft::default(), &cam);
+                ink.show(&mut other.0, &cam, &pen, &still);
+                other.0.draw(&mut other.1, &mut whole, &pose, true, unit);
+                let mut seen = [0; 2];
+                for (i, (now, all)) in kept.iter().zip(&whole).enumerate().filter(|(_, p)| blue(p.1) || blue(p.0)) {
+                    let at = vec2((i % w) as f32 + 0.5, (i / w) as f32 + 0.5);
+                    let high = (other.0.stands(&other.0.dot(at).expect("its skin"), &cam).0.y - y) * unit;
+                    seen[(high > 0.0) as usize] += 1;
+                    let same = (0..4).all(|c| now[c].abs_diff(all[c]) < 12);
+                    // (By so much it may be narrower there: less than it is wide.)
+                    assert!(same || high < pen.wide * unit, "{unit}, picture {n}: {high:.1} pixels above the water {now:?}, and without any water {all:?}");
+                    assert!(!blue(now) || high > -2.0, "{unit}, picture {n}: {high:.1} pixels above the water {now:?}");
+                }
+                assert!(seen.iter().all(|n| *n as f32 > 0.05 * unit * unit), "{unit}: {seen:?} pixels of lines below and above the water");
+            }
+            rig.0.bend(&Pose::default(), &Soft::default(), &cam);
+            rig.0.veil(&std::rc::Rc::from([0u32; 0]));
+            ink.show(&mut rig.0, &cam, &pen, &still);
+            let mut bed = vec![[0; 4]; w * h];
+            rig.0.draw(&mut rig.1, &mut bed, &Pose::default(), true, unit);
+            assert!(!bed.iter().any(blue), "{unit}: a line without any skin");
+        }
     }
 
     /// The print of a stamp is as large everywhere, lies on the skin, and has its head where one looks for it.

@@ -74,6 +74,10 @@ impl Screen {
             b: if c.b < f.b { w.b.min(c.b) } else { w.b },
         }
     }
+    /// Does a picture that begins at `x` and is so wide go beyond the side of the screen? What hides there is cut off at that side.
+    pub fn cuts(&self, x: i32, wide: usize) -> bool {
+        (x as f32) < self.area.x || x as f32 + wide as f32 > self.area.x + self.area.w
+    }
 }
 
 /// Where a window so wide has to begin to stand beside something: on the side with more room, and not off the screen.

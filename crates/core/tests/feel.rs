@@ -1145,6 +1145,41 @@ fn put_down_at_the_edge_it_goes_and_hides_there() {
     }
 }
 
+/// Behind the edge it gets away without a word: it would take that back before anybody has read it. Elsewhere it goes on talking when it
+/// has been put down.
+#[test]
+fn it_slips_behind_the_edge_without_a_word() {
+    let mut said = [0, 0];
+    for seed in 0..40 {
+        for (k, x) in [1570.0, 800.0].into_iter().enumerate() {
+            let mut s = Play::new();
+            s.p.settings.talk = true;
+            s.p.rng = Rng::new(seed);
+            s.take(crown());
+            s.go(Vec2::new(0.0, -120.0), 900.0);
+            // (What it says while it hangs there is over by then.)
+            for i in 0.. {
+                s.hand.x += (x - s.hand.x) * 0.1;
+                s.p.pointer(Pointer::Move(s.hand));
+                s.tick();
+                if i > 60 && s.p.words().is_none() {
+                    break;
+                }
+            }
+            s.up();
+            let mut hid = false;
+            for _ in 0..90 {
+                s.tick();
+                hid |= s.p.doing() == "edge";
+                said[k] += s.p.words().is_some() as usize;
+            }
+            assert_eq!(hid, k == 0, "seed {seed}, put down at {x}");
+        }
+    }
+    assert!(said[0] == 0, "on its way behind the edge there are words for {} pictures", said[0]);
+    assert!(said[1] > 200, "in the middle of the screen it has nothing to say either: {said:?}");
+}
+
 /// Wings beat, the beak quacks, feet slap, whichever of its answers it gives.
 #[test]
 fn every_part_has_its_own_voice() {

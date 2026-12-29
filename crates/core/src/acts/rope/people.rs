@@ -20,6 +20,8 @@ const LATE: f64 = 50.0;
 const GONE: f32 = 8.0;
 /// The rope waits for the next press. For so long a press between them is a jump; then whatever lies behind has it.
 pub const READY: f32 = 10.0;
+/// And below its feet fingers find it for so long.
+pub const ASKED: f32 = 6.0;
 /// A hand that has pressed rests there as long as it has not moved further than this (duck units), or, where the duck is small, than so
 /// many pixels at a scale of 100 %; but no longer than so, or, if it is a finger, of which nobody knows, than so (seconds).
 const HAND: f32 = 0.28;
@@ -145,6 +147,7 @@ impl Rope {
         // time they had for that.)
         let must = self.rules.st() == St::Run && self.rules.hop().is_none() && self.now > self.ideal() + LATE;
         let palm = self.hud.palm(HAND.max(PALM * c.area.scale / c.unit));
+        let below = if self.hud.fingers { self.hud.below } else { 0.0 };
         let p = &mut self.people;
         let fingers = c.means == Means::Touch;
         p.palm = palm;
@@ -155,7 +158,7 @@ impl Rope {
             Some(to) if !p.keys && !p.bar && matches!(self.scene, Scene::Enter | Scene::Play | Scene::End(_) | Scene::Leave) => {
                 // (Whoever has just pressed is there, wherever that was: the board reaches higher up than all the rest.)
                 let pressed = p.rests.is_some_and(|(at, _)| to.distance(at) < palm);
-                p.off = if pressed { 0.0 } else { stage::beyond(to) };
+                p.off = if pressed { 0.0 } else { stage::beyond(to, below) };
                 p.away = if p.off == 0.0 { 0.0 } else { (p.away + c.dt).max(if must { SLIP[0] + c.dt } else { 0.0 }) };
                 p.seen |= p.off == 0.0;
             }

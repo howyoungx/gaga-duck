@@ -1,4 +1,6 @@
 //! What it remembers from one day to the next (kept on disk by save.rs).
+use crate::acts::together::painted;
+use crate::lines::new_year;
 use crate::mood::today;
 use crate::pond::Trip;
 use crate::util::Now;
@@ -53,8 +55,10 @@ pub struct Memory {
     pub jumps: u32,
     /// What they have done together, in the order of together::DEEDS.
     pub deeds: [Past; DEEDS],
-    /// What is left on it of one of them: of which, and until when (unix seconds).
+    /// What is left on it of one of them: of which, and until when (unix seconds). What is painted on its skin is in nobody's way: that has
+    /// a place of its own, and stays there whatever they do next.
     pub mark: Option<(usize, f64)>,
+    pub skin: Option<(usize, f64)>,
     /// What it is going to tell when they meet on another day: about which of them, and the day it was (mood::today).
     pub tale: Option<(usize, u32)>,
     /// So many times more, and one of them ends in a way that people hardly ever see; 0: they have not begun.
@@ -98,11 +102,29 @@ pub struct Memory {
 }
 
 impl Memory {
+    /// Where that is written down for this one of them.
+    pub fn left(&mut self, deed: usize) -> &mut Option<(usize, f64)> {
+        if painted(deed) { &mut self.skin } else { &mut self.mark }
+    }
     pub const PINCHED: u8 = 1;
     pub const LIFTED: u8 = 2;
     pub const MENU: u8 = 4;
     /// Asked whether it may start with the computer.
     pub const ASKED: u8 = 8;
+    /// They know of its board for the new year. Every new year is a new one: afterwards this is forgotten.
+    pub const WISHED: u8 = 16;
+    /// They know that one can knock at the tub on its head: they have, or it has told them not to (acts/together/bath/aside.rs).
+    pub const KNOCKED: u8 = 32;
+    /// They have pulled its bed elsewhere while it lay in it. It knows now where they want that: right where it lives, and not beside it.
+    pub const BERTH: u8 = 64;
+
+    /// From `then` to `now` it has not seen anything of the days between: the program was not running, or the computer has slept. If the year
+    /// has turned meanwhile, or the lunar one, nobody knows of its board for that yet.
+    pub(crate) fn turns(&mut self, then: Now, now: Now) {
+        if new_year(then) != new_year(now) {
+            self.knows &= !Memory::WISHED;
+        }
+    }
 
     /// Fingers have let go of it.
     pub(crate) fn pinch(&mut self, now: Now) {

@@ -189,10 +189,14 @@ const mirror = s => {
   shown = is
   clock(s.hour, s.minute)
   time.title = s.ahead ? '它那边的时间' : ''
+  const turned = s.ahead !== 0 && !root.classList.contains('is-ahead')
   root.classList.toggle('is-away', s.away >= 0)
   root.classList.toggle('is-asleep', !!s.asleep)
   root.classList.toggle('is-ahead', s.ahead !== 0)
   root.classList.toggle('is-both', !!s.both)
+  // On a telephone the button that turns its clock back comes in beyond the edge of the screen: the row moves on until all of that is there.
+  const over = turned ? $('.when-ahead', chips).getBoundingClientRect().right + 20 - chips.getBoundingClientRect().right : 0
+  if (over > 0) chips.scrollBy({ left: over, behavior: still.matches ? 'auto' : 'smooth' })
   sound.setAttribute('aria-pressed', s.volume > 0)
   sound.lastElementChild.textContent = s.volume > 0 ? '有声' : '静音'
   peek.setAttribute('aria-pressed', !s.hidden)
@@ -220,9 +224,10 @@ const told = (id, on) => {
   if (id === DO.days) return say('三天没人理它。碰一下就留得住；不碰，它一会儿就出门散心。')
   // How long it would still have stayed away is different every time.
   const what = id === DO.home ? passed(on) : TOLD[id]
-  // (It is only just waking up, and does not say yet how it feels.)
-  const wakes = id === DO.morning && duck.state.asleep
-  if (what !== undefined) say(wakes ? what : what + duck.how())
+  if (what === undefined) return
+  // It takes that in with its next breath: puts its board away, yawns, rubs its eyes. Only then it can say how it is.
+  const press = presses
+  setTimeout(() => { if (press === presses && back.hidden) say(what + duck.how()) }, 200)
 }
 
 // ---- what is kept, and two pages at once ----
@@ -444,6 +449,9 @@ for (const b of $$('.chips [data-do]')) b.addEventListener('click', e => {
   if (li || !turn?.begun) takes(li)
   act(id)
 })
+// A button of which a strip is in sight counts as seen for the browser. For whoever goes along the row with the keyboard it moves on until all of
+// that button is there, and its ring.
+chips.addEventListener('focusin', e => { if (e.target.matches(':focus-visible')) e.target.scrollIntoView({ block: 'nearest', inline: 'nearest' }) })
 sound.addEventListener('click', () => {
   if (!duck) return
   const loud = duck.state.volume > 0

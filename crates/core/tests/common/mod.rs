@@ -39,6 +39,14 @@ pub fn there(quiet: f32) -> World {
     World { quiet, typing: false, hush: false }
 }
 
+/// So long it takes until the last letter of that is there: they hop in one after the other, with a little breath after every mark (see
+/// bubble.rs).
+pub fn written(words: &str) -> f64 {
+    let beats = |l: char| if "，。！？；：…～".contains(l) { 3.0 } else { 1.0 };
+    let all: f64 = words.chars().map(beats).sum();
+    0.30 + (all - words.chars().last().map_or(0.0, beats)) * (0.62 / all).min(0.045)
+}
+
 pub struct Life {
     pub p: Pet,
     pub now: Now,

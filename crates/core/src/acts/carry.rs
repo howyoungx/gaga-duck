@@ -418,7 +418,8 @@ impl Act for Carry {
                     for x in [-0.45, 0.45] {
                         c.fx.pop(Bit::Puff, Vec2::new(x, 0.08), c.rng);
                     }
-                    if c.settings.talk && !c.world.hush && c.rng.chance(0.20) && c.bubble.words().is_none() {
+                    // (Not on its way behind the edge: it is gone before anybody has read that.)
+                    if self.side.is_none() && c.settings.talk && !c.world.hush && c.rng.chance(0.20) && c.bubble.words().is_none() {
                         c.tell(Say::Landed);
                     }
                 }

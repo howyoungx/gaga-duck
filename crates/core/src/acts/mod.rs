@@ -169,6 +169,8 @@ pub enum Touch {
     /// It hides behind the edge of the screen, or is coming out of its shell, and something waits for which there is no
     /// room there: its bed, a meal.
     Out,
+    /// It has put its sign away for this, and they have had enough of that: it does not take it out again.
+    Bare,
 }
 
 /// Between the closing of the menu and the "three" of a game (seconds).
@@ -365,6 +367,11 @@ pub trait Act {
     fn mute(&self) -> bool {
         false
     }
+    /// It lets people wait, and has no words for that: what is painted on its belly may tell them at once what it thinks of it, on this side
+    /// of it (1: the right of the picture, -1: the left).
+    fn wordless(&self) -> Option<f32> {
+        None
+    }
     fn shows_duck(&self) -> bool {
         true
     }
@@ -382,9 +389,19 @@ pub trait Act {
     fn bare(&self) -> bool {
         false
     }
+    /// True: drawn at so far that it would be lifted off the desktop, it stays where it lies, and all of its scene comes along with the
+    /// hand (it is in its bed).
+    fn hauls(&self) -> bool {
+        false
+    }
     /// Does this act take a press at this spot of the stage for itself? `on`: the part of the duck under it.
     /// If so it gets the press, all moves until it is let go, and the end, through `Ctx::touches`.
     fn wants(&self, _at: Vec2, _on: Option<Region>) -> bool {
+        false
+    }
+    /// Fingers have taken hold of this part of the duck at one place of the stage (`from`) and have slid on to another one: is that for this
+    /// act now, and no pull at its flesh? Then it has the press from there on, as if `wants` had said yes at `from`: nothing of the way is lost.
+    fn slides(&self, _on: Region, _from: Vec2, _to: Vec2) -> bool {
         false
     }
     /// True: people press something in here again and again, and it does not keep still. So where they have just pressed, a press is

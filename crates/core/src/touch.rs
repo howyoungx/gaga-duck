@@ -34,6 +34,9 @@ pub enum Pointer {
 /// close on it a little further up, in front, as high as this (duck units).
 const UNDER: f32 = 0.25;
 
+/// So far behind the hand (duck units) its bed comes along when that is drawn by the flesh of whoever sleeps in it.
+const TRAILS: f32 = 0.45;
+
 /// What the pointer should look like.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Cursor {
@@ -148,9 +151,15 @@ impl Pet {
         } else if !h.lifted && self.hand.creaks(far) {
             self.cues.push(Cue { pull: far, ..Cue::new(Sound::Stretch, band(h.region) * climb(h.region, self.hand.streak.same), 0.7) });
         }
-        let flies = !h.lifted && (self.act.lifts() || !self.act.firm()) && self.hand.far();
-        if flies {
-            self.lift(self.plain.yaw);
+        let far = !h.lifted && self.hand.far();
+        let flies = far && (self.act.lifts() || !self.act.firm());
+        match self.press {
+            _ if flies => self.lift(self.plain.yaw),
+            // It does not get up for that: so they carry all that it lies in, by its flesh.
+            Press::Duck if far && self.act.hauls() => self.press = Press::Scene(self.spot - h.to),
+            // (Up again, it is only a duck that they hold.)
+            Press::Scene(_) if !self.act.hauls() => self.press = Press::Duck,
+            _ => {}
         }
         flies
     }
@@ -247,11 +256,26 @@ impl Pet {
                         if let Some(h) = &mut self.hand.hold {
                             h.to = p;
                         }
+                        self.slides();
                     }
                     Press::Act => self.touches.push(Touch::Move(self.on_stage(p))),
-                    Press::Scene(d) => {
-                        self.spot = p + d;
-                        self.home = self.spot;
+                    Press::Scene(mut d) => {
+                        let unit = self.unit();
+                        if let Some(h) = &mut self.hand.hold {
+                            // Drawn by its flesh the scene is a good way behind the hand. It catches up with that while they go on.
+                            let (way, out) = (h.to.distance(p) / unit, h.spot - h.from - d);
+                            d += out * (1.0 - TRAILS * unit / out.length().max(1.0)).max(0.0) * (1.0 - (-2.5 * way).exp());
+                            (h.to, self.press) = (p, Press::Scene(d));
+                        }
+                        // (By whole pixels: then all that lies still in it is the same picture, and need not be drawn anew.)
+                        let to = (p + d).round();
+                        if let Some(way) = &mut self.hand.tows {
+                            *way += to.distance(self.spot);
+                        }
+                        (self.spot, self.home) = (to, to);
+                        if self.act.bedded() {
+                            self.memory.knows |= Memory::BERTH;
+                        }
                     }
                 }
                 true
@@ -272,14 +296,14 @@ impl Pet {
                     self.press = Press::Act;
                     self.touches.push(Touch::Down(at));
                     self.pads(p);
-                } else if again || self.act.shows_duck() && self.worn.as_mut().is_some_and(|w| w.press(at)) {
+                } else if again || self.act.shows_duck() && self.worn.iter_mut().flatten().any(|w| w.press(at)) {
                     // One click too many for something that is just over; or it is for what it wears.
                 } else if let Some((region, at, out)) = on {
                     self.take(Hold { region, at, out, from: p, to: p, spot: self.spot, time: 0.0, rubbed: 0.0, lifted: false });
                 } else if self.act.movable() && self.solid(p) {
                     // (A stage that is just being rolled up does not take the duck along.)
                     if !self.rolls_up() {
-                        self.press = Press::Scene(self.spot - p);
+                        (self.press, self.hand.tows) = (Press::Scene(self.spot - p), Some(0.0));
                     }
                 } else {
                     return false;
@@ -309,6 +333,22 @@ impl Pet {
                 self.touches.push(Touch::Away);
                 true
             }
+        }
+    }
+
+    /// Fingers that have hold of the duck slide on, and what it does just now has been waiting for that (`Act::slides`): from where they came
+    /// down all of it is for that. The flesh between them comes back by itself, without a duang.
+    fn slides(&mut self) {
+        let Some(h) = self.hand.hold.filter(|h| !h.lifted) else { return };
+        let (from, to) = (self.on_stage(h.from), self.on_stage(h.to));
+        if self.act.slides(h.region, from, to) {
+            self.hand.open();
+            if let Some(p) = self.soft.held() {
+                p.dough = true;
+            }
+            self.soft.let_go(Vec3::ZERO);
+            self.press = Press::Act;
+            self.touches.extend([Touch::Down(from), Touch::Move(to)]);
         }
     }
 
@@ -420,7 +460,7 @@ impl Pet {
         self.act.movable()
             || self.act.wants(self.on_stage(p), None)
             || self.pad.holds(p)
-            || self.worn.as_ref().is_some_and(|w| w.over(self.on_stage(p)))
+            || self.worn.iter().flatten().any(|w| w.over(self.on_stage(p)))
             || self.bubble.reply().is_some() && self.bubble.shows(p - self.corner())
             || self.act.shows_duck() && self.grasp(p).is_some()
     }
@@ -455,6 +495,7 @@ impl Pet {
         self.release()
     }
     fn release(&mut self) -> bool {
+        self.hand.tows = None;
         match std::mem::replace(&mut self.press, Press::None) {
             Press::None => return false,
             Press::Act => {
@@ -465,10 +506,7 @@ impl Pet {
                 }
                 return true;
             }
-            Press::Scene(_) => {
-                self.come_home();
-                return true;
-            }
+            Press::Scene(_) => self.come_home(),
             Press::Duck => {}
         }
         let Some(h) = self.hand.open() else { return true };

@@ -49,7 +49,7 @@
 | 梦里咂嘴、踢被子、梦话、鼻涕泡破 | `Chew` 两下；`Rustle`；`Whisper`；`Plop` | 20–22 | 凑近才听得见 |
 | 起床 | `Yawn`、`Rustle`、`Flap`、`Step`、`Ga`、`Puff` | 4–15 | 伸懒腰、掀被子、跳下来、「早」、把「被子」叠好 |
 | **吃和玩** | | | |
-| 喂：出现、咬、嚼、咽、肚皮一弹 | `Pop` `Crunch` `Chew` `Gulp` `DuangBelly` | 8–14 | 六种吃的只差几下：玉米啄、鱼甩、辣的 `Puff`、面 `Nibble` 往上走 |
+| 喂：出现、咬、嚼、咽、肚皮一弹 | `Pop` `Crunch` `Chew` `Gulp` `DuangBelly` | 8–14 | 六样吃的，六种吃法，各有各的响。甜玉米像打字机：`Nibble` 三行，一行比一行高、比一行快，换行 `Ding`。小虾：`Whoosh` 抛上去，`Crunch` 接住，`Chew`。青豆：啄两下 `Crunch`，第三下 `Pop` 蹦走，`Tick` 两跳，`Surprise`，扑住 `Crunch`。生菜像碎纸机：`Nibble` 三下往上走，卡住 `Muffled`，自己拍一下 `Bonk`，好了 `Ding`。西瓜：低低的 `Nibble` 三大口，皮扣到头上 `Tick`，吐籽 `Puff` 三下，一下比一下高，甩头 `Shake`。小鱼：`Chew` 三下往上走，一条吞下去；它在肚子里游，`DuangBelly` 三下，末了 `Ga` 0.55 打个嗝 |
 | 接零食：接住 | `Crunch`，铃 `Ding` 每连接一次高一格 | 13–16 | 不看也知道连了几个 |
 | 辣；漏掉；小鸡捡走 | `Puff`；`SquishOut`；`Nibble` | 13–25 | 漏掉不丢脸，所以最轻 |
 | 跳绳：绳子过脚 | `Tick`+`Ding`（一首曲子），前面 `Whoosh` 和 `Peep` | 12–14 | `Peep` 是起跳的提示，听着就能跳；曲子越跳越高 |

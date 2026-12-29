@@ -1,13 +1,15 @@
 //! The bath: a tub that loses all its water, a sponge that follows a hand, and the foam that makes somebody of it.
 //! (What everything they do together has to stand is in together.rs.)
 mod common;
-use common::{at, Life};
+use common::{at, written, Life};
 use gaga_core::acts::by_name;
 use gaga_core::acts::together::DEEDS;
 use gaga_core::glam::{vec2, Vec2};
-use gaga_core::memory::Past;
+use gaga_core::memory::{Memory, Past, Sulks};
 use gaga_core::menu::id;
+use gaga_core::mood::Care;
 use gaga_core::pet::{Area, Ask, Means, Pointer};
+use gaga_core::util::Rng;
 
 const STEP: f64 = 1.0 / 60.0;
 
@@ -271,6 +273,31 @@ fn the_sponge_goes_home_by_itself() {
         secs(&mut l, 1.0);
         assert!(l.cues < 2, "{hand}: {} sounds while nothing goes on", l.cues);
         assert!(sponge(&mut l, vec2(0.60, 0.55)) > 0.02, "{hand}: it has left again");
+    }
+}
+
+/// However fast they run away with it, and however far, the sponge is there in every picture: it falls behind their hand, and then it goes home.
+#[test]
+fn a_sponge_that_is_flung_away_is_always_seen() {
+    let everywhere = |l: &mut Life| paint(l, Vec2::splat(-9.0), Vec2::splat(9.0), |r, g, b| r > 225 && g > 178 && b < 150);
+    for (size, scale) in [(0, 1.0), (1, 1.0), (2, 1.5)] {
+        for (way, means) in [(vec2(6.4, 3.2), Means::Desk), (vec2(-7.0, 0.5), Means::Desk), (vec2(0.4, 6.5), Means::Desk), (vec2(5.0, 0.5), Means::Touch)] {
+            let mut l = plays("skirt+stays+splash", 3, 0);
+            (l.p.means, l.p.settings.size) = (means, size);
+            l.p.areas = vec![Area { x: 0.0, y: 0.0, w: 4000.0, h: 2600.0, scale }];
+            l.p.spot = vec2(2000.0, 2300.0);
+            secs(&mut l, READY + 0.4);
+            l.p.frame();
+            let from = on(&l, HOME);
+            l.p.pointer(Pointer::Down(from));
+            for i in 0..95 {
+                to(&mut l, HOME + way * (i as f32 / 20.0).min(1.0));
+                l.step(STEP);
+                let much = everywhere(&mut l);
+                assert!(much > 0.03, "size {size} at {scale}, {way}, {means:?}: {much} square units of a sponge after {i} steps");
+            }
+            assert!(sponge(&mut l, HOME) > 0.03, "size {size} at {scale}, {way}, {means:?}: it has not come home");
+        }
     }
 }
 
@@ -889,8 +916,7 @@ fn it_is_a_ball_and_has_no_feet() {
 /// With the tub over its head nobody is at home: no eye, no beak. Then that opens in front, and it looks out; and bang.
 #[test]
 fn nobody_is_at_home_under_the_tub() {
-    let mut l = afternoon();
-    l.p.play(by_name("balk", "bath.lid,bath").unwrap(), 0.3);
+    let mut l = hidden(0.0);
     let beak = |l: &mut Life| orange(l, vec2(-0.7, 0.35), vec2(0.7, 1.7));
     // (Its head is higher than the tub: nothing of that comes out at the top.)
     let head = |l: &mut Life| paint(l, vec2(-1.1, 1.27), vec2(1.1, 1.62), |r, g, b| r > 225 && g > 205 && b > 180);
@@ -906,14 +932,13 @@ fn nobody_is_at_home_under_the_tub() {
     assert!(l.now.unix - start > 0.6, "nobody has seen that");
 }
 
-/// With the tub on its head it is still a duck: at its belly it is picked up, and the tub goes; a knock on the tub, and it gives in at once.
+/// With the tub on its head it is still a duck: at its belly it is picked up, and the tub goes; a knock on the tub, wherever, and it gives in
+/// at once.
 #[test]
 fn with_the_tub_on_its_head_it_can_be_picked_up_and_knocked_at() {
-    for after in [0.5, 0.9, 1.5, 2.1] {
-        for (y, what) in [(0.8, "carry"), (1.15, "bath")] {
-            let mut l = afternoon();
-            l.p.play(by_name("balk", "bath.lid,bath").unwrap(), 0.3);
-            secs(&mut l, after);
+    for (after, low) in [(0.5, 0.70), (0.9, 0.70), (1.5, 1.38), (2.1, 0.70)] {
+        for (y, what) in [(BELLY, "carry"), (low, "bath"), (wood(after), "bath")] {
+            let mut l = hidden(after);
             l.p.frame();
             let at = on(&l, vec2(0.0, y));
             l.p.pointer(Pointer::Down(at));
@@ -922,6 +947,28 @@ fn with_the_tub_on_its_head_it_can_be_picked_up_and_knocked_at() {
                 l.step(STEP);
             }
             assert_eq!(l.p.doing(), what, "pressed at {y} after {after} s");
+        }
+    }
+}
+
+/// From the moment the tub is on its head until it goes off again whoever taps in the middle of that has knocked, and gets an answer: also when it
+/// looks out just then, and there are two eyes where the wood has been.
+#[test]
+fn a_tap_on_the_eyes_that_look_out_is_a_knock() {
+    let said = |l: &Life, o: &str| DEEDS[bath()].says.iter().find(|s| s.0 == o).unwrap().1.iter().any(|w| l.said.iter().any(|s| s.1 == *w));
+    for (first, last) in [(true, 3.6), (false, 2.1)] {
+        for i in 7..=(last * 10.0) as usize {
+            for place in [vec2(0.0, 0.95), vec2(0.3, 0.85), vec2(-0.4, 1.05)] {
+                let after = i as f64 * 0.1;
+                let mut l = under(first, after);
+                l.p.frame();
+                let at = on(&l, place);
+                l.p.pointer(Pointer::Down(at));
+                secs(&mut l, 0.08);
+                l.p.pointer(Pointer::Up(at));
+                secs(&mut l, 1.2);
+                assert!(l.p.together() == Some(bath()) && (said(&l, "bath.nobody") || after < 0.9 && said(&l, "bath.lid")), "tapped at {place} after {after} s, and it says {:?}", l.said);
+            }
         }
     }
 }
@@ -944,27 +991,346 @@ fn through(l: &mut Life) -> f32 {
     n as f32 / (u * u)
 }
 
-/// Whoever knocks at that tub gets an answer, and does not see its head come through the wood: it looks out in front, and takes it off.
+/// It has the tub on its head for so long, and they press there: on the tub, or lower, on its belly.
+fn hidden(after: f64) -> Life {
+    under(false, after)
+}
+/// The same, and it is the first time in its life.
+fn under(first: bool, after: f64) -> Life {
+    let mut l = afternoon();
+    l.p.memory.knows = if first { 0 } else { Memory::KNOCKED };
+    l.p.play(by_name("balk", "bath.lid,bath").unwrap(), 0.3);
+    secs(&mut l, after);
+    l
+}
+fn press(l: &mut Life, up: f32) {
+    l.p.frame();
+    let at = on(l, vec2(0.0, up));
+    l.p.pointer(Pointer::Down(at));
+    secs(l, 0.05);
+    l.p.pointer(Pointer::Up(at));
+}
+const TUB: f32 = 1.15;
+const BELLY: f32 = 0.42;
+/// The same, when it has had that on its head for so long: while it looks out there is a face, and the wood is further up.
+fn wood(after: f64) -> f32 {
+    TUB + if (1.12..2.0).contains(&after) { 0.30 } else { 0.0 }
+}
+
+/// Whoever knocks at that tub gets an answer, and does not see its head come through the wood: not when it looks out in front, not when it
+/// bangs that down again, and not when it takes it off.
 #[test]
 fn a_knock_at_the_tub_does_not_let_its_head_through() {
-    for after in [0.5, 0.7, 1.0, 1.3, 1.6, 1.9, 2.1] {
-        let mut l = afternoon();
-        l.p.play(by_name("balk", "bath.lid,bath").unwrap(), 0.3);
-        secs(&mut l, after);
-        l.p.frame();
-        let at = on(&l, vec2(0.0, 1.15));
-        l.p.pointer(Pointer::Down(at));
-        secs(&mut l, 0.05);
-        l.p.pointer(Pointer::Up(at));
-        let mut all = vec![];
-        for _ in 0..22 {
-            all.push(through(&mut l));
-            l.step(STEP);
+    for (i, after) in [0.5, 0.7, 1.0, 1.3, 1.6, 1.9, 2.1].into_iter().enumerate() {
+        for up in [wood(after), BELLY] {
+            let mut l = hidden(after);
+            press(&mut l, up);
+            let (mut all, mut out) = (vec![], 0);
+            // (Once that is off it goes down before it, and hides whatever it hides.)
+            for t in 0..if up == BELLY { 34 } else { 200 } {
+                // (Some of them knock once more, others wait.)
+                if up != BELLY && t == 45 + 12 * i && i % 3 > 0 {
+                    press(&mut l, TUB);
+                }
+                out += told(&l, "home") as u32;
+                if out > 8 {
+                    break;
+                }
+                if t % 2 == 0 || t < 24 || out > 0 {
+                    all.push(through(&mut l));
+                }
+                l.step(STEP);
+            }
+            let most = all.iter().copied().fold(0.0, f32::max);
+            assert!(most < 0.04, "pressed at {up} after {after} s, {most} square units of it come through the wood: {all:.3?}");
+            assert_eq!(l.p.together(), Some(bath()));
         }
-        let most = all.iter().copied().fold(0.0, f32::max);
-        assert!(most < 0.04, "knocked at after {after} s, {most} square units of it come through the wood: {all:.3?}");
+    }
+}
+
+/// They knock at the tub: it looks who that is, and nobody is at home. They knock once more, or poke the belly that they see down there: it
+/// has just come back. Whoever waits is let in as well. Nobody has been impatient with it, so it goes on talking back.
+#[test]
+fn nobody_is_at_home_until_they_knock_again() {
+    for again in [None, Some((0.75, TUB)), Some((1.2, TUB)), Some((1.45, BELLY))] {
+        let mut l = hidden(1.0);
+        l.p.memory.sulks.cut = true;
+        press(&mut l, TUB);
+        secs(&mut l, 0.35);
+        assert!(eyes(&mut l) > 0.03, "{again:?}: it does not look out");
+        secs(&mut l, 0.30);
+        assert!(eyes(&mut l) < 0.004, "{again:?}: it does not shut that again");
+        let from = l.now.unix - 0.70;
+        if let Some((at, up)) = again {
+            while l.now.unix - from < at {
+                l.step(STEP);
+            }
+            assert!(eyes(&mut l) < 0.004 && !told(&l, "home"), "{again:?}: it is out before they have knocked");
+            assert_eq!(told(&l, "nobody"), at > 0.8, "{again:?}: {:?}", l.said);
+            press(&mut l, up);
+            secs(&mut l, 0.28);
+            // (Its eyes are half shut: it is found out.)
+            let e = eyes(&mut l);
+            assert!(e > 0.015, "{again:?}: it is still under there: {e} square units of eyes");
+        } else {
+            let secs = until(&mut l, 2.4, "it comes out", |l| told(l, "home"));
+            assert!(secs > 1.4 && told(&l, "nobody"), "after {secs} s it is out: nobody could read that; {:?}", l.said);
+        }
+        secs(&mut l, 1.5);
+        assert!(told(&l, "home") && !told(&l, "ready"), "{again:?}: {:?}", l.said);
+        let s = &l.p.memory.sulks;
+        assert!(!s.cut && s.meek < l.now.unix, "{again:?}: they are thought to be impatient");
         assert_eq!(l.p.together(), Some(bath()));
     }
+}
+
+/// Whatever is seen of the wood is the tub, down to the last of its brim: while nobody is at home, while it looks out, and after a knock. What
+/// is seen below that is the duck. (But for its face as long as it looks out by itself: see `a_tap_on_the_eyes_that_look_out_is_a_knock`.)
+#[test]
+fn all_of_the_tub_can_be_knocked_at() {
+    // (How long it has that on its head; and how long ago they have knocked.)
+    for (after, knocked) in [(0.5, 0.0), (0.9, 0.0), (1.5, 0.0), (2.12, 0.0), (0.9, 0.15), (0.9, 0.4), (0.9, 1.2), (1.5, 1.2)] {
+        let ready = || {
+            let mut l = hidden(after);
+            if knocked > 0.0 {
+                press(&mut l, wood(after));
+                // (Whoever presses twice at the same place means the same: that hand is somewhere else by now.)
+                to(&mut l, vec2(3.0, 1.0));
+                secs(&mut l, knocked - 0.05);
+            }
+            l
+        };
+        let mut l = ready();
+        let (w, h, corner) = { let f = l.p.frame(); (f.body.w, f.body.h, vec2(f.x as f32, f.y as f32)) };
+        let px = l.p.frame().body.px.to_vec();
+        let wood = |x: usize, y: usize| {
+            let [r, g, b] = [0, 1, 2].map(|i| px[y * w + x][i] as i32);
+            r > g + 14 && g > b + 14 && (80..200).contains(&b) && r < 238 && r - b < 125
+        };
+        // (The lines around it are as brown, but thin. So is what is round its eyes.)
+        let down = |q: [u8; 4]| q[0] > 235 && q[1] > 215 && q[2] > 180;
+        let all_round = |x: usize, y: usize| wood(x, y) && [(3, 0), (0, 3)].iter().all(|(a, b)| wood(x - a, y - b) && wood(x + a, y + b));
+        let (mut tub, mut duck) = (vec![], vec![]);
+        for x in (8..w - 8).step_by(3) {
+            let low = (8..h - 8).rev().find(|y| all_round(x, *y));
+            for y in (8..h - 8).step_by(3) {
+                if all_round(x, y) {
+                    tub.push(corner + vec2(x as f32 + 0.5, y as f32 + 0.5));
+                } else if low.is_some_and(|low| y > low + 7) && [x - 4, x, x + 4].iter().all(|x| down(px[y * w + x])) {
+                    duck.push(corner + vec2(x as f32 + 0.5, y as f32 + 0.5));
+                }
+            }
+        }
+        assert!(tub.len() > 500 && duck.len() > 500, "{after}, {knocked}: {} spots of wood, {} of the duck", tub.len(), duck.len());
+        if (after, knocked) == (1.5, 0.0) {
+            duck.retain(|p| (l.p.spot.y - p.y) / l.p.unit() < 0.5);
+        }
+        let click = |l: &mut Life, p: Vec2| {
+            l.p.pointer(Pointer::Down(p));
+            let duck = l.p.pinched();
+            l.p.pointer(Pointer::Up(p));
+            duck
+        };
+        // (From one side to the other and back: a second press right beside the last one is always for the same.)
+        let half = tub.len() / 2;
+        let missed: Vec<Vec2> = (0..half).flat_map(|i| [tub[i], tub[i + half]]).filter(|p| click(&mut l, *p)).collect();
+        // (After a poke its picture may have another size.)
+        let mut l = ready();
+        let mut pokes = |p: Vec2| {
+            l.p.frame();
+            click(&mut l, p)
+        };
+        let caught: Vec<Vec2> = duck.iter().step_by(7).filter(|p| !pokes(**p)).copied().collect();
+        assert!(missed.is_empty(), "{after} s, and {knocked} s after a knock: on {} of {} spots of the wood they pinch the duck, first at {:?}", missed.len(), tub.len(), missed[0]);
+        assert!(caught.is_empty(), "{after} s, and {knocked} s after a knock: on {} of {} spots of the duck they knock, first at {:?}", caught.len(), duck.len().div_ceil(7), caught[0]);
+    }
+}
+
+/// They have knocked, and their pointer is anywhere, also down at its feet: who is not there does not look after that. As long as it is shut
+/// no beak comes out through the wood. (Also not when it has just eaten.)
+#[test]
+fn nobody_who_is_not_there_nods() {
+    for (i, place) in [vec2(0.0, -1.0), vec2(0.0, -0.4), vec2(1.5, -1.0), vec2(-1.5, -1.0), vec2(0.0, -2.5), vec2(0.0, 3.0)].into_iter().enumerate() {
+        let mut l = hidden(0.9);
+        if i % 2 == 1 {
+            let then = l.p.now.later(-3.0);
+            l.p.mood.care(Care::Food(false), then);
+        }
+        press(&mut l, TUB);
+        to(&mut l, place);
+        secs(&mut l, 0.62);
+        // (Then it looks whether they are still there.)
+        for t in 0..54 {
+            let beak = orange(&mut l, vec2(-0.7, 0.45), vec2(0.7, 1.6));
+            assert!(beak < 0.0003, "pointer at {place}, picture {t}: {beak} square units of its beak on the wood");
+            l.step(STEP);
+        }
+    }
+}
+
+/// They have knocked, and before that is off its head they want something else, or have enough: the tub goes, and the duck is in every picture.
+#[test]
+fn it_never_blinks_out_of_the_picture() {
+    for after in (0..16).map(|i| 0.30 + 0.15 * i as f64) {
+        for what in ["feed", "cross"] {
+            let mut l = hidden(0.9);
+            press(&mut l, TUB);
+            secs(&mut l, after);
+            if what == "feed" {
+                l.p.command(id::EAT);
+            } else if let Some(at) = l.p.cross() {
+                l.p.pointer(Pointer::Down(at));
+                l.p.pointer(Pointer::Up(at));
+            } else {
+                // (That comes a little later.)
+                assert!(after < 1.2, "no cross {after} s after they have knocked");
+                continue;
+            }
+            for t in 0..36 {
+                l.step(STEP);
+                let duck = paint(&mut l, vec2(-1.3, 0.0), vec2(1.3, 2.1), |r, g, b| r > 235 && g > 215 && b > 180);
+                assert!(duck > 0.4, "{what} {after:.2} s after they have knocked, picture {t}: {duck} square units of a duck");
+            }
+        }
+    }
+}
+
+/// Whoever has knocked and waits is not kept waiting for long. It looks out once more, first where they are not, and there they are. Those who
+/// have seen all of that often see it faster. (And whatever it says before they knock, it says that nobody is there: what comes then goes on
+/// from that.)
+#[test]
+fn it_looks_whether_they_have_gone() {
+    // (How far to the right the middle of its beak is.)
+    let beak = |l: &mut Life| {
+        let left = orange(l, vec2(-1.0, 0.6), vec2(0.0, 1.5));
+        let right = orange(l, vec2(0.0, 0.6), vec2(1.0, 1.5));
+        assert!(left + right > 0.03, "it does not look out: {left} and {right} square units of its beak");
+        (right - left) / (left + right)
+    };
+    for side in [1.0, -1.0] {
+        let mut l = hidden(0.9);
+        press(&mut l, TUB);
+        to(&mut l, vec2(1.4 * side, 1.0));
+        secs(&mut l, 1.80);
+        let away = beak(&mut l) * side;
+        assert!(away < -0.25, "they are at {side}: it looks {away} their way");
+        // (One look more, and it is found out.)
+        secs(&mut l, 0.35);
+        let back = beak(&mut l) * side;
+        assert!(back > -0.10 && !told(&l, "home"), "they are at {side}: it looks {back} their way");
+        assert!(until(&mut l, 0.6, "it comes out", |l| told(l, "home")) > 0.1);
+    }
+    let long = |waits: u32| {
+        let mut l = hidden(0.9);
+        l.p.memory.sulks.waits = waits;
+        press(&mut l, TUB);
+        until(&mut l, 3.0, "it comes out", |l| told(l, "home"))
+    };
+    let (first, known) = (long(0), long(30));
+    // (They have to read it all the same.)
+    assert!(first < 2.6 && known < 0.85 * first, "it takes {first} s, and {known} s when they know that");
+    let all = DEEDS[bath()].says.iter().find(|s| s.0 == "bath.lid").unwrap().1;
+    assert!(all.iter().all(|w| w.contains("没") || w.contains("空的")), "{all:?}");
+}
+
+/// They knock twice, and poke its belly right after that: it comes out all the same. Nobody would see the look that such a poke is worth.
+#[test]
+fn a_poke_after_the_second_knock_does_not_keep_it_in_there() {
+    for (wait, times) in [(0.02, 1), (0.08, 1), (0.05, 3)] {
+        let mut l = hidden(0.9);
+        press(&mut l, TUB);
+        secs(&mut l, 0.8);
+        press(&mut l, TUB);
+        secs(&mut l, wait);
+        for _ in 0..times {
+            press(&mut l, BELLY);
+        }
+        let took = until(&mut l, 2.5, "it is out", |l| told(l, "home"));
+        assert!(took < 0.45, "{times} pokes {wait} s after the second knock: {took} s more");
+    }
+}
+
+/// The first time in its life that it has the tub on its head it tells people what not to do with that, and leaves them the time to do it: the line
+/// has long been read, and one can still knock. Whoever knows that by then sees it as short as ever, also when the program was started again
+/// meanwhile; and whoever has found out by himself need not be told.
+#[test]
+fn the_first_time_there_is_time_to_knock() {
+    let all = DEEDS[bath()].says.iter().find(|s| s.0 == "bath.lid").unwrap().1;
+    // They want it to wash, for the third time: it lets them wait, and when it does that for its bath for the first time since the program was
+    // started it is with the tub on its head. What it says; how long after that it begins to wash; and how long all of it takes. (For somebody
+    // who has waited for it so often.)
+    let sees = |l: &mut Life, waits: u32| {
+        l.p.memory.sulks = Sulks { asked: 2, waits, ..Sulks::default() };
+        l.p.mood.set(60.0);
+        l.forget();
+        l.p.command(id::DO + bath() as u32);
+        let from = l.now.unix;
+        let took = until(l, 6.0, "it begins to wash", |l| l.p.together() == Some(bath()));
+        let words = l.said.iter().find(|w| all.contains(&w.1.as_str())).unwrap_or_else(|| panic!("it does not say that nobody is there: {:?}, {:?}", l.said, l.did));
+        (words.1.clone(), from + took - words.0, took)
+    };
+    for waits in [1, 9, 30] {
+        for seed in 0..6 {
+            let mut l = afternoon();
+            (l.p.memory.knows, l.p.rng) = (0, Rng::new(seed));
+            let first = sees(&mut l, waits);
+            assert_eq!(first.0, "没人。请不要敲盆。", "{waits} waits, seed {seed}");
+            // (Another program: only what was kept is the same.)
+            l.go(60.0);
+            let kept = l.p.save();
+            let mut l = afternoon();
+            l.again(l.now, Some(&kept));
+            (l.p.rng, l.p.memory.mark) = (Rng::new(seed), None);
+            l.go(5.0);
+            let then = sees(&mut l, waits);
+            assert!((1.4..1.6).contains(&(first.1 - then.1)), "{waits} waits, seed {seed}: {first:?}, and then {then:?}");
+            assert!(first.2 < 4.3 && then.2 < 2.8, "{waits} waits, seed {seed}: {first:?}, and then {then:?}");
+        }
+    }
+    // The line stands there as long as nobody is at home, and whoever knocks then hears that this was said. Until that is on its way off its head
+    // they can. (It looks out twice.)
+    for (after, up) in [(1.5, wood(1.5)), (2.2, TUB), (2.7, TUB), (3.1, wood(1.5)), (3.5, TUB), (3.7, TUB)] {
+        let mut l = under(true, after);
+        assert_eq!(l.p.words(), Some(all[0]), "after {after} s");
+        press(&mut l, up);
+        assert!(!l.p.pinched(), "after {after} s they pinch it");
+        secs(&mut l, 0.95);
+        assert!(told(&l, "nobody") && !told(&l, "home"), "knocked at after {after} s: {:?}", l.said);
+        assert!(l.p.memory.knows & Memory::KNOCKED != 0);
+        press(&mut l, TUB);
+        until(&mut l, 0.4, "it is found out", |l| told(l, "home"));
+    }
+    // They knock before it has said a word.
+    let mut l = under(true, 0.5);
+    press(&mut l, TUB);
+    until(&mut l, 1.0, "nobody is there", |l| told(l, "lid"));
+    assert!(l.p.memory.knows & Memory::KNOCKED != 0);
+}
+
+/// They only want it to begin, and press on its belly: it looks who that is, and gets out of there.
+#[test]
+fn whoever_pokes_its_belly_need_not_knock() {
+    let mut l = hidden(1.0);
+    press(&mut l, BELLY);
+    until(&mut l, 0.3, "it looks out", |l| eyes(l) > 0.03);
+    until(&mut l, 1.6, "it is ready", |l| told(l, "ready"));
+    assert!(!told(&l, "nobody") && !told(&l, "home"), "{:?}", l.said);
+}
+
+/// While nobody is at home it can be picked up by its belly as ever, and the tub goes.
+#[test]
+fn while_nobody_is_at_home_it_can_be_picked_up() {
+    let mut l = hidden(1.0);
+    press(&mut l, TUB);
+    secs(&mut l, 1.0);
+    l.p.frame();
+    let at = on(&l, vec2(0.0, BELLY));
+    l.p.pointer(Pointer::Down(at));
+    for i in 1..=20 {
+        l.p.pointer(Pointer::Move(at - vec2(0.0, 5.0 * i as f32)));
+        l.step(STEP);
+    }
+    assert_eq!(l.p.doing(), "carry");
 }
 
 /// A click beside its cheek puts the sponge down. The second one, right after that, goes nowhere else either; on its cheek it pinches it
@@ -1041,6 +1407,110 @@ fn what_a_grandfather_says_goes_with_him() {
     }
     rubs(&mut l, CROWN, 0.35);
     assert_ne!(l.p.words(), Some(old.as_str()), "it is a king already");
+}
+
+/// Until all of that is over: every line it begins to say, and how long all of its letters stood there before it began to leave again, or
+/// before another one came.
+fn reads(l: &mut Life, mut hand: impl FnMut(&mut Life, f64)) -> Vec<(String, f64)> {
+    let (start, mut all, mut idle) = (l.now.unix, vec![], 0);
+    let mut was = l.p.words().map(|w| (w.to_string(), f64::MIN));
+    while idle < 120 {
+        let t = l.now.unix - start;
+        assert!(t < 150.0, "it never ends: {:?}", l.said);
+        hand(l, t);
+        l.step(STEP);
+        let now = l.p.words().map(str::to_string);
+        if was.as_ref().map(|w| &w.0) != now.as_ref() {
+            // (It takes 0.22 s to leave.)
+            let leaves = if now.is_none() { 0.22 } else { 0.0 };
+            all.extend(was.map(|(words, since)| (l.now.unix - since - leaves - written(&words), words)).map(|(stood, words)| (words, stood)));
+            was = now.map(|w| (w, l.now.unix));
+        }
+        idle = if l.p.together().is_none() && l.p.doing() != "balk" && was.is_none() { idle + 1 } else { 0 };
+    }
+    all
+}
+
+/// Whatever it says in its bath, people have a second to read it once all of it is there: when nobody touches it, when they only hold the sponge
+/// there, when they rub here or there or everywhere, when it is tired, and when it lets them wait before that.
+#[test]
+fn every_line_stands_there_until_it_has_been_read() {
+    let mut short = std::collections::BTreeMap::<String, (f64, usize, String)>::new();
+    let mut heard = std::collections::BTreeSet::new();
+    let mut looks = |what: String, all: Vec<(String, f64)>| {
+        for (words, stood) in all {
+            let occasion = DEEDS[bath()].says.iter().find(|s| s.1.contains(&words.as_str())).map_or("?", |s| s.0);
+            heard.insert(occasion);
+            if stood < 1.0 {
+                let e = short.entry(format!("{occasion} {words}")).or_insert((9.0, 0, String::new()));
+                e.1 += 1;
+                if stood < e.0 {
+                    (e.0, e.2) = (stood, what.clone());
+                }
+            }
+        }
+    };
+    for k in 0..48 {
+        // Nobody; the sponge is held at its cheek; they rub its chin, its cheek, the top of its head, or here and there.
+        let (how, i) = (k % 6, k / 6 % 4);
+        let (end, slip) = (["skirt", "fluff", "tower", "double"][i], ["sinks", "splash", "spare"][(k / 3 + how) % 3]);
+        let (times, tired) = ([0, 3][(how + k / 24) % 2], (i + k / 24) % 2 == 1);
+        let mut l = plays(&format!("{end}+{}+{slip}", if times == 0 { "flies" } else { "stays" }), times, i as u32 + times);
+        l.p.rng = Rng::new(k as u64);
+        for _ in 0..if tired { 2 } else { 0 } {
+            l.p.mood.care(Care::Play(8.0), l.now);
+        }
+        let all = reads(&mut l, |l, t| {
+            if how == 0 || t < READY || l.p.together().is_none() {
+                return;
+            }
+            let place = [CHIN, vec2(0.72, 1.15), CHIN, CHEEK, CROWN, [CHIN, CROWN, CHEEK][(t / 2.3) as usize % 3]][how];
+            let t = t as f32;
+            to(l, place + if how == 1 { Vec2::ZERO } else { vec2(0.40 * (t * 2.0 * std::f32::consts::TAU).sin(), 0.06 * (t * 5.0).sin()) });
+        });
+        looks(format!("{end} {slip} times {times} tired {tired} hand {how}"), all);
+    }
+    for way in ["bath.lid", "bath.hangs", "bath.washed"] {
+        for (waits, first) in [(1, true), (1, false), (30, false)] {
+            for knocks in [false, true] {
+                for seed in 0..4 {
+                    let mut l = afternoon();
+                    l.p.rng = Rng::new(seed);
+                    l.p.memory.knows = if first { 0 } else { u8::MAX };
+                    l.p.memory.sulks = Sulks { waits, ..Sulks::default() };
+                    l.p.play(by_name("balk", &format!("{way},bath")).unwrap(), 0.3);
+                    if knocks && way == "bath.lid" {
+                        until(&mut l, 2.0, "nobody is there", |l| told(l, "lid"));
+                        secs(&mut l, 1.2);
+                        press(&mut l, wood(1.6));
+                    }
+                    let all = reads(&mut l, |_, _| {});
+                    looks(format!("{way} waits {waits} first {first} knocks {knocks} seed {seed}"), all);
+                }
+            }
+        }
+    }
+    // They draw at it where the sponge has been, right before it has something else to say.
+    for (end, says) in [("skirt", 2.62), ("tower", 2.2)] {
+        for before in [0.1, 0.5, 1.0, 1.5] {
+            let mut l = plays(&format!("{end}+stays+splash"), 3, 0);
+            until(&mut l, 60.0, "the end begins", |l| l.p.memory.deeds[bath()].times > 3);
+            secs(&mut l, says - before);
+            l.p.frame();
+            let at = on(&l, HOME + vec2(0.02, 0.29));
+            l.p.pointer(Pointer::Down(at));
+            for i in 0..24 {
+                l.p.pointer(Pointer::Move(at + vec2(0.05 * i as f32, 0.0) * l.p.unit()));
+                l.step(STEP);
+            }
+            l.p.pointer(Pointer::Up(at));
+            let all = reads(&mut l, |_, _| {});
+            looks(format!("{end} drawn at {before} s before that"), all);
+        }
+    }
+    assert!(short.is_empty(), "stood there for less than a second: {short:#.2?}");
+    // (All of its lines have been there, but for what it says when there is no bath, or only the day after.)
+    assert_eq!(heard.len(), DEEDS[bath()].says.len() - 2, "{heard:?}");
 }
 
 /// Whatever is poked while it sits in there, and whatever it thinks of that: its head does not come down before the wall of the tub, where
@@ -1139,4 +1609,372 @@ fn the_sponge_has_three_ways_to_ask() {
     }
     assert!(beak > 0.02 && chin > 0.02 && out > 0.02, "at its beak {beak}, at its chin {chin}, away from it {out}");
     assert!(when[0] > 5.0 && when[2] > when[0] + 2.0, "at its beak after {} s, away from it after {} s", when[0], when[2]);
+}
+
+/// Whoever presses on the sponge has the sponge, whatever the duck is doing just then: it sits there, goes under, dives, or takes the sponge
+/// for itself. They draw that far away, and it is never the duck that is lifted out of its bath.
+#[test]
+fn who_takes_the_sponge_does_not_lift_the_duck() {
+    for (with, times, means, idle) in [("skirt+stays+sinks", 3, Means::Desk, false), ("skirt+stays+sinks", 3, Means::Touch, false), ("tower+stays+sinks", 0, Means::Desk, false), ("skirt+stays+splash", 3, Means::Desk, true)] {
+        let (mut taken, mut under) = (0, 0);
+        for late in 0..13 {
+            let mut l = plays(with, times, 0);
+            l.p.means = means;
+            // (They come late: it has rubbed itself on the sponge before.)
+            secs(&mut l, if idle { 11.0 } else { READY } + 0.1 * late as f64);
+            for _ in 0..30 {
+                if l.p.together().is_none() {
+                    break;
+                }
+                if sponge(&mut l, HOME) > 0.05 {
+                    taken += 1;
+                    under += (top(&mut l, 0.35) < 1.3) as u32;
+                    let press = on(&l, HOME);
+                    l.p.pointer(Pointer::Move(press));
+                    l.p.pointer(Pointer::Down(press));
+                    assert!(!l.p.pinched(), "{with}, {times}, {late}: fingers have the duck, and not the sponge; {:?}", l.said);
+                    for i in 1..=14 {
+                        to(&mut l, HOME + vec2(-1.3, 0.75) * i as f32 / 14.0);
+                        l.step(STEP);
+                        assert_ne!(l.p.doing(), "carry", "{with}, {times}, {late}: {:?}", l.said);
+                    }
+                    let lets = on(&l, HOME + vec2(-1.3, 0.75));
+                    l.p.pointer(Pointer::Up(lets));
+                    l.step(STEP);
+                    l.p.pointer(Pointer::Move(on(&l, vec2(2.7, 0.5))));
+                }
+                secs(&mut l, 1.0);
+            }
+        }
+        assert!(taken > 40 && (idle || under > 3), "{with}, {times}: only {taken} times, {under} of them while it was under water");
+    }
+}
+
+/// But fingers that take the duck itself still lift it out of there.
+#[test]
+fn who_takes_the_duck_lifts_it_out() {
+    let mut l = plays("skirt+stays+splash", 3, 0);
+    secs(&mut l, READY);
+    l.p.frame();
+    let cheek = on(&l, vec2(-0.45, 1.05));
+    l.p.pointer(Pointer::Down(cheek));
+    assert!(l.p.pinched());
+    for i in 1..=14 {
+        l.p.pointer(Pointer::Move(cheek + vec2(-15.0, -12.0) * i as f32));
+        l.step(STEP);
+    }
+    assert_eq!(l.p.doing(), "carry");
+}
+
+/// Whatever they draw at while it sits in there, wherever to and as far as that goes: what comes out over the brim lies on that. Nothing
+/// of the duck is seen on the front of the wood, or below the brim beside it: no toes, no belly.
+#[test]
+fn what_is_drawn_out_of_the_tub_lies_on_its_brim() {
+    // (The brim is round, and as thick as that.)
+    let (low, high) = (vec2(-1.5, 0.04), vec2(1.5, 0.37));
+    let skin = |l: &mut Life| paint(l, low, high, |r, g, b| r > 235 && g > 200 && b > 170 && r > b + 6);
+    for (what, place) in [("cheek", vec2(-0.52, 1.05)), ("cheek", vec2(0.52, 1.05)), ("belly", vec2(0.0, 0.72)), ("beak", vec2(0.0, 1.02)), ("head", vec2(0.1, 1.55)), ("wing", vec2(-1.08, 0.80)), ("wing", vec2(1.08, 0.80)), ("flank", vec2(-0.78, 0.66))] {
+        let mut l = plays("skirt+stays+splash", 3, 0);
+        secs(&mut l, READY);
+        for i in 0..8 {
+            let way = Vec2::from_angle(i as f32 * std::f32::consts::TAU / 8.0);
+            l.p.frame();
+            let press = on(&l, place);
+            l.p.pointer(Pointer::Move(on(&l, vec2(2.7, 0.5))));
+            l.p.pointer(Pointer::Down(press));
+            let mut most = [0.0f32; 2];
+            for k in 0..60 {
+                // (As far as it goes without lifting the duck out of there; then it is held, and then let go.)
+                let far = 0.88 * (k as f32 / 12.0).min(1.0);
+                if k < 28 {
+                    let p = press + vec2(way.x, -way.y) * far * l.p.unit();
+                    l.p.pointer(Pointer::Move(p));
+                } else if k == 28 {
+                    l.p.pointer(Pointer::Up(press + vec2(way.x, -way.y) * far * l.p.unit()));
+                    l.p.pointer(Pointer::Move(on(&l, vec2(2.7, 0.5))));
+                }
+                l.step(STEP);
+                if k % 8 == 7 {
+                    most = [most[0].max(skin(&mut l)), most[1].max(orange(&mut l, low, high))];
+                }
+            }
+            assert!(l.p.doing() != "carry", "{what} at {place}, {way:.1}: it was lifted");
+            // (A crumb or two may fall down there.)
+            assert!(most[0] < 0.006 && most[1] < 0.006, "{what} at {place}, drawn {way:.1}: {} square units of skin and {} of beak or toes below the brim", most[0], most[1]);
+            secs(&mut l, 0.3);
+        }
+    }
+}
+
+/// The sponge sits on the brim, and they draw at the duck, here and there, wherever to and as far as that goes: its flesh swells behind the
+/// wood and the sponge, and bites nothing off that. (When their hand comes by there, the sponge goes along with that: so it is looked for
+/// everywhere.)
+#[test]
+fn whatever_they_draw_at_its_sponge_stays_whole() {
+    let yellow = |l: &mut Life| paint(l, vec2(-1.5, 0.1), vec2(1.5, 2.2), |r, g, b| r > 225 && g > 178 && b < 150);
+    for (what, place) in [("flank", vec2(-0.60, 0.72)), ("flank", vec2(0.62, 0.98)), ("belly", vec2(-0.20, 0.70)), ("cheek", vec2(-0.52, 1.05)), ("cheek", vec2(0.52, 1.05)), ("beak", vec2(0.0, 1.02)), ("wing", vec2(-1.08, 0.80)), ("wing", vec2(1.08, 0.80))] {
+        let mut l = plays("skirt+stays+splash", 3, 0);
+        secs(&mut l, READY + 0.6);
+        let whole = yellow(&mut l);
+        assert!(whole > 0.06, "there is no sponge on the brim: {whole}");
+        for i in 0..8 {
+            let way = Vec2::from_angle(i as f32 * std::f32::consts::TAU / 8.0);
+            l.p.frame();
+            let press = on(&l, place);
+            l.p.pointer(Pointer::Move(on(&l, vec2(2.7, 0.5))));
+            l.p.pointer(Pointer::Down(press));
+            for k in 1..=26 {
+                let far = 0.80 * (k as f32 / 12.0).min(1.0);
+                l.p.pointer(Pointer::Move(press + vec2(way.x, -way.y) * far * l.p.unit()));
+                l.step(STEP);
+            }
+            let left = yellow(&mut l) / whole;
+            l.p.pointer(Pointer::Up(press));
+            l.p.pointer(Pointer::Move(on(&l, vec2(2.7, 0.5))));
+            secs(&mut l, 0.5);
+            assert!(l.p.doing() != "carry", "{what} at {place}, {way:.1}: it was lifted");
+            // (It trembles, and makes half a step now and then: that looks a little smaller.)
+            assert!(left > 0.88, "{what} at {place}, drawn {way:.1}: only {left:.2} of the sponge is left");
+        }
+    }
+}
+
+/// The pixels of a face that somebody has drawn on it, there on the stage where they are seen: the same picture is there twice, and only the first
+/// of the two has that face.
+fn drawn(both: &mut [Life; 2]) -> Vec<Vec2> {
+    let (u, spot) = (both[0].p.unit(), both[0].p.spot);
+    let [(a, wide, drawn), (b, other, bare)] = both.each_mut().map(|l| {
+        let f = l.p.frame();
+        (vec2(f.x as f32, f.y as f32), f.body.w, f.body.px.to_vec())
+    });
+    let mut all = vec![];
+    for (i, p) in drawn.iter().enumerate() {
+        let on = a + vec2((i % wide) as f32, (i / wide) as f32);
+        let (x, y) = ((on.x - b.x) as usize, (on.y - b.y) as usize);
+        // (Beyond the edge of the other picture there is nothing.)
+        let q = if on.x >= b.x && on.y >= b.y && x < other { bare.get(y * other + x).copied().unwrap_or_default() } else { [0; 4] };
+        if p[3] > 120 && (0..4).any(|c| p[c].abs_diff(q[c]) > 40) {
+            all.push((on - spot) / u * vec2(1.0, -1.0));
+        }
+    }
+    all
+}
+
+/// Two of them in the tub, as people see them on a screen like that; and somebody has drawn a face on the belly of the first one.
+fn twins(scale: f32) -> [Life; 2] {
+    let belly = DEEDS.iter().position(|d| d.name == "belly").unwrap();
+    [true, false].map(|face| {
+        let mut l = afternoon();
+        l.p.areas = vec![Area { w: 1920.0 * scale, h: 1040.0 * scale, scale, ..common::DESK }];
+        l.p.spot *= scale;
+        l.p.home = l.p.spot;
+        l.p.memory.skin = face.then_some((belly, l.now.unix + 1200.0));
+        l.p.memory.deeds[bath()] = Past { times: 3, ..Past::default() };
+        secs(&mut l, 1.0);
+        l.p.play(by_name("do", "bath,skirt+stays+sinks").unwrap(), 0.3);
+        secs(&mut l, READY);
+        l
+    })
+}
+
+/// Somebody has drawn a face on its belly. That goes under with the duck: nothing of its lines is ever seen on the front of the tub, or on the
+/// desktop below, whether they hold the sponge all the time or nobody is there; and what is above the brim is seen.
+#[test]
+fn what_is_drawn_on_it_goes_under_with_it() {
+    for (scale, held) in [(1.0, false), (1.0, true), (2.0, false), (2.0, true)] {
+        let mut both = twins(scale).map(|mut l| {
+            if held {
+                l.p.frame();
+                l.p.pointer(Pointer::Down(on(&l, HOME)));
+                assert!(!l.p.pinched(), "that is the sponge");
+            }
+            l
+        });
+        let (mut lost, mut seen, mut deep) = (vec![], 0, 0);
+        for n in 0..3000 {
+            for l in &mut both {
+                if held {
+                    to(l, HOME + vec2(-0.2, 0.1) + 0.05 * Vec2::from_angle(n as f32 * 0.1));
+                }
+                // (The same drops fall in both.)
+                l.p.rng = Rng::new(n);
+                l.step(STEP);
+            }
+            // (It leaps out of there.)
+            if both[0].p.pose().at.y > 0.3 {
+                break;
+            }
+            let under = both[0].p.pose().at.y < -0.8;
+            if n % if under { 5 } else { 20 } == 0 {
+                let all = drawn(&mut both);
+                let low = all.iter().filter(|p| p.y <= 0.40).count();
+                seen += all.len() - low;
+                deep += under as u32;
+                if low > 0 {
+                    lost.push((n as f32 / 60.0, low));
+                }
+            }
+        }
+        assert!(lost.is_empty(), "{scale}, held: {held}: pixels of it that nobody should see (after so many seconds): {lost:?}");
+        assert!(seen > 1000 && deep > 5, "{scale}, held: {held}: {seen} pixels of it above the brim; {deep} looks at it under water");
+    }
+}
+
+/// It comes up out of the water, and the face on its belly has held its breath as well: that still has its eyes shut when the duck looks round
+/// already, and opens them half a second later. (While the duck only sits in its tub they are above the water, and as they always are.)
+#[test]
+fn what_is_drawn_on_it_holds_its_breath() {
+    let mut both = twins(2.0);
+    // How wide its left eye is (duck units; shut it is a line, and longer than the dot is wide): before it dives, right after that, and later.
+    let (mut deep, mut eyes) = (None, [vec![], vec![], vec![]]);
+    for n in 0..3000 {
+        for l in &mut both {
+            l.p.rng = Rng::new(n);
+            l.step(STEP);
+        }
+        let y = both[0].p.pose().at.y;
+        if y > 0.3 {
+            break;
+        }
+        deep = if y < -0.8 { Some(n) } else { deep };
+        // (There is a picture for every step of that.)
+        if y < -0.1 {
+            both[0].p.frame();
+        }
+        let k = match deep.map(|d| n - d) {
+            None => 0,
+            Some(27..=40) => 1,
+            Some(57..=80) => 2,
+            _ => continue,
+        };
+        if n % [15, 3, 3][k] == 0 {
+            let all: Vec<Vec2> = drawn(&mut both).into_iter().filter(|p| (0.40..0.75).contains(&p.y) && (0.1..0.35).contains(&p.x)).collect();
+            let [left, right] = all.iter().fold([9.0f32, 0.0], |[l, r], p| [l.min(p.x), r.max(p.x)]);
+            eyes[k].extend((all.len() > 80).then_some(right - left));
+        }
+    }
+    let shut = |k: usize| eyes[k].iter().filter(|e| **e > 0.112).count() as f32 / eyes[k].len() as f32;
+    assert!(eyes.iter().all(|e| e.len() > 3) && shut(0) < 0.3 && shut(1) == 1.0 && shut(2) == 0.0, "{eyes:.3?}");
+}
+
+/// It wears its tub, and people draw at what is in there: that swells behind the wood, and does not come out through it.
+#[test]
+fn whatever_they_draw_at_it_its_skirt_stays_whole() {
+    // (Feet are more yellow, and the lines around it all are thin.)
+    let wood = |l: &mut Life| paint(l, vec2(-1.3, 0.0), vec2(1.4, 0.95), |r, g, b| r > 150 && (55..115).contains(&(r - b)) && (22..70).contains(&(r - g)));
+    for place in [vec2(0.64, 0.84), vec2(0.0, 0.75)] {
+        for way in [vec2(1.1, 0.2), vec2(0.8, -0.24), vec2(-0.4, -0.4)] {
+            let mut l = plays("skirt+stays+splash", 3, 0);
+            until(&mut l, 60.0, "the end begins", |l| l.p.memory.deeds[bath()].times > 3);
+            secs(&mut l, 2.7);
+            let whole = wood(&mut l);
+            assert!(whole > 0.5, "it wears no tub: {whole}");
+            l.p.frame();
+            let press = on(&l, place);
+            l.p.pointer(Pointer::Down(press));
+            assert!(l.p.pinched(), "nothing to hold at {place}");
+            for i in 0..36 {
+                l.p.pointer(Pointer::Move(press + vec2(way.x, -way.y) * (i as f32 / 18.0).min(1.0) * l.p.unit()));
+                l.step(STEP);
+                if i % 6 == 5 && l.p.doing() == "bath" {
+                    let left = wood(&mut l) / whole;
+                    assert!(left > 0.85, "drawn {way:.1} at {place}, picture {i}: {left:.2} of its tub is left");
+                }
+            }
+        }
+    }
+}
+
+/// Somebody pulls it out of its tub, out of its skirt, out of its boat, and be it down: the tub stays behind, and all of the duck comes along.
+/// Nothing of it is missing there where the tub has been, or below that, to be back all at once when that is gone.
+#[test]
+fn it_comes_out_of_its_tub_in_one_piece() {
+    // (Foam is not so yellow, and wood is more so.)
+    let skin = |l: &mut Life| paint(l, vec2(-2.4, -1.2), vec2(2.4, 3.0), |r, g, b| r > 215 && g > 185 && b > 150 && (4..70).contains(&(r - b)));
+    for (what, begins, soon) in [("tub", 9.0, 25.0), ("skirt", 2.7, 25.0), ("boat", 5.0, 7.0)] {
+        for (place, way) in [(vec2(0.0, 1.0), vec2(0.6, -1.4)), (vec2(0.0, 1.0), vec2(-0.3, -1.2)), (vec2(0.5, 1.0), vec2(2.1, -0.5)), (vec2(-0.5, 1.0), vec2(-2.1, -0.7)), (vec2(0.0, 1.3), vec2(0.0, 1.7))] {
+            let mut l = plays("skirt+stays+splash", 3, 0);
+            match what {
+                "boat" => l.p.play(by_name("do", "bath/alone").unwrap(), 0.3),
+                "skirt" => _ = until(&mut l, 60.0, "the end begins", |l| l.p.memory.deeds[bath()].times > 3),
+                _ => {}
+            }
+            secs(&mut l, begins);
+            l.p.frame();
+            let press = on(&l, place);
+            l.p.pointer(Pointer::Down(press));
+            let mut seen = vec![];
+            for i in 1..75 {
+                l.p.pointer(Pointer::Move(press + vec2(way.x, -way.y) * (i as f32 / soon).min(1.0) * l.p.unit()));
+                l.step(STEP);
+                if l.p.doing() == "carry" {
+                    seen.push(skin(&mut l));
+                }
+            }
+            let whole = seen[seen.len() - 12..].iter().sum::<f32>() / 12.0;
+            let seen: Vec<f32> = seen.iter().take(24).map(|s| s / whole).collect();
+            let leaps = seen.windows(2).map(|w| w[1] - w[0]).fold(0.0, f32::max);
+            // (For the first 0.2 s the tub is still around it. Thrown up it is small for a moment.)
+            assert!(leaps < 0.22 && seen[12..].iter().all(|s| *s > 0.72), "out of its {what}, from {place} by {way:.1}, so much of it is seen: {seen:.2?}");
+        }
+    }
+}
+
+/// The sponge has gone home, and their hand is still there where that has been, and draws. That does not lift the duck out of its bath, and
+/// how it ends is not lost: it holds on to its tub, says something about that, once, and when they let go it ends as it always does. Only
+/// from twice as far does it come along; and from anywhere else at once.
+#[test]
+fn a_hand_that_looks_for_the_sponge_does_not_end_the_bath() {
+    // (How it ends; so long after the sponge has gone they press there; and how often it talks about that: not where it is out of its tub by
+    // then, and not when it has only just said something. A little above the brim: whoever takes the wood moves all of the scene.)
+    let there = HOME + vec2(0.02, 0.29);
+    for (how, after, means, talks) in [("skirt", 0.75, Means::Desk, 1), ("skirt", 0.75, Means::Touch, 1), ("skirt", 1.6, Means::Desk, 1), ("tower", 0.8, Means::Desk, 1), ("tower", 2.0, Means::Touch, 0), ("fluff", 1.0, Means::Desk, 0), ("double", 0.9, Means::Desk, 0), ("skirt", 5.0, Means::Desk, 0), ("fluff", 4.0, Means::Touch, 0)] {
+        for (way, far) in [(vec2(1.0, 0.1), 1.5), (vec2(0.2, 1.0), 1.5), (vec2(-0.8, 0.6), 1.5), (vec2(1.0, 0.1), 2.3)] {
+            let mut l = plays(&format!("{how}+stays+splash"), 3, 0);
+            l.p.means = means;
+            let times = l.p.memory.deeds[bath()].times;
+            until(&mut l, 60.0, "the end begins", |l| l.p.memory.deeds[bath()].times > times);
+            secs(&mut l, after);
+            l.p.frame();
+            let press = on(&l, there);
+            l.p.pointer(Pointer::Move(press));
+            l.p.pointer(Pointer::Down(press));
+            assert!(l.p.pinched(), "{how}, {after} s: nothing to hold there");
+            let mut lifted = false;
+            for i in 0..75 {
+                let k = far * (i as f32 / 20.0).min(1.0);
+                l.p.pointer(Pointer::Move(press + vec2(way.x, -way.y) * k * l.p.unit()));
+                l.step(STEP);
+                lifted |= l.p.doing() == "carry";
+                assert!(!lifted || k > 1.7, "{how}, {after} s after the sponge has gone, drawn {k} units {way}: it was lifted; {:?}", l.said);
+            }
+            assert_eq!(lifted, far > 2.0, "{how}, {after} s, {far} units {way}");
+            if lifted {
+                continue;
+            }
+            l.p.pointer(Pointer::Up(press + vec2(way.x, -way.y) * far * l.p.unit()));
+            l.p.pointer(Pointer::Move(on(&l, vec2(2.7, 0.5))));
+            let off = DEEDS[bath()].says.iter().find(|s| s.0 == "bath.off").unwrap().1;
+            let words = |l: &Life| l.said.iter().filter(|w| off.contains(&w.1.as_str())).count();
+            assert_eq!(words(&l), talks, "{how}, {after} s: {:?}", l.said);
+            let said = l.said.last().unwrap().0;
+            until(&mut l, 12.0, "its last word", |l| told(l, how) && l.p.together().is_none());
+            assert_eq!(words(&l), talks);
+            // (There is time to read that.)
+            let next = l.said.iter().find(|w| w.0 > said).map_or(9.0, |w| w.0 - said);
+            assert!(next > 1.7, "{how}, {after} s: it stood there for {next:.1} s only: {:?}", l.said);
+        }
+    }
+    // From its head it comes along as it always does.
+    let mut l = plays("tower+stays+splash", 3, 0);
+    until(&mut l, 60.0, "the end begins", |l| l.p.memory.deeds[bath()].times > 3);
+    secs(&mut l, 1.6);
+    l.p.frame();
+    let press = on(&l, vec2(-0.3, 1.75));
+    l.p.pointer(Pointer::Down(press));
+    for i in 0..20 {
+        l.p.pointer(Pointer::Move(press + vec2(-1.2, -0.3) * i as f32 / 19.0 * l.p.unit()));
+        l.step(STEP);
+    }
+    assert_eq!(l.p.doing(), "carry");
 }

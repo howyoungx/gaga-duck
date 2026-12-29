@@ -316,8 +316,9 @@ const WIDE: f32 = POST - 0.06;
 const LOW: f32 = 0.55;
 const UNDER: f32 = 0.08;
 /// How far a hand is from where it counts as there (0: it is). Nobody sees where that ends: so it goes further than anything that
-/// is to be seen, to the chip in the corner and past the count.
-pub fn beyond(at: Vec2) -> f32 {
+/// is to be seen, to the chip in the corner and past the count; and so far `below` its feet it is there as well.
+pub fn beyond(at: Vec2, below: f32) -> f32 {
+    let at = at.with_y(if at.y < 0.0 { (at.y + below).min(0.0) } else { at.y });
     ((at - MID - Vec2::Y * 0.25).abs() - HALF - Vec2::new(0.50, 0.75)).max(Vec2::ZERO).length()
 }
 

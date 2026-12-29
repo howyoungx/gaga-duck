@@ -67,12 +67,13 @@ impl Hug {
     /// not matter: it takes the window along, and stands in it where it stood. But when the window gets another corner round a
     /// duck that has not moved, the whole duck would be seen beside its place for that frame. Only a window that also has
     /// another size is changed in one go; one pixel is enough. (Tried 300 times each on Windows 21H2 and 24H2: of the pictures
-    /// taken meanwhile four in ten were wrong without that pixel, and none with it.)
-    fn in_one_go(&mut self, at: Rect, spare: impl Fn(Rect) -> Rect) -> Rect {
+    /// taken meanwhile four in ten were wrong without that pixel, and none with it.) `stays`: the duck takes its window along, but
+    /// where it is cut off does not come with them.
+    fn in_one_go(&mut self, at: Rect, stays: bool, spare: impl Fn(Rect) -> Rect) -> Rect {
         let asked = at.moved(-self.from.0, -self.from.1);
-        if asked != self.asked {
+        if asked != self.asked || stays {
             let (was, mut now) = (self.given, asked);
-            if (now.l, now.t) != (was.l, was.t) && (now.w(), now.h()) == (was.w(), was.h()) {
+            if (stays || (now.l, now.t) != (was.l, was.t)) && (now.w(), now.h()) == (was.w(), was.h()) {
                 let wider = Rect { r: at.r + 1, ..at };
                 // Not onto an edge that is to stay free.
                 now = if spare(wider) == wider { Rect { r: now.r + 1, ..now } } else { Rect { l: now.l - 1, ..now } };
@@ -133,15 +134,17 @@ struct View {
 
 impl View {
     /// Where the window has to be for a picture that lies at `x`, `y` on the desktop. `new`: the block of it that may be another
-    /// one than in the last picture; `spare` cuts the window to what it may cover there.
-    fn place(&mut self, t: f64, c: &Canvas, new: Block, (x, y): (i32, i32), spare: impl Fn(Rect) -> Rect) -> Rect {
+    /// one than in the last picture; `cut`: it may be cut off at the side of the screen (`Screen::cuts`); `spare` cuts the window to
+    /// what it may cover there.
+    fn place(&mut self, t: f64, c: &Canvas, new: Block, (x, y): (i32, i32), cut: bool, spare: impl Fn(Rect) -> Rect) -> Rect {
         if new[2] - new[0] == c.w && new[3] - new[1] == c.h || t >= self.look {
             (self.seen, self.look) = (seen(c, [0, 0, c.w, c.h]), t + 1.0);
         } else {
             self.seen = self.seen.join(&seen(c, new));
         }
+        let stays = cut && x != self.hug.corner.0;
         let at = spare(self.hug.fit(t, self.seen, (c.w, c.h), (x, y)));
-        self.hug.in_one_go(at, spare)
+        self.hug.in_one_go(at, stays, spare)
     }
 
     /// Brings the pixels of the window (rows of `wide`) up to date, now that it is at `at`. `k`: how strong it is, 256 as drawn.
@@ -236,13 +239,13 @@ mod layer {
             }
         }
 
-        /// Makes a picture ready. `x`, `y`: where it belongs on the desktop; `spare` cuts the window to what it may cover there.
-        /// `strength`: 1 as drawn, 0 not to be seen. `new`: the block of it that may be another one than in the last picture
-        /// (see `Frame::parts`). None: nothing is different. Else the rest is `give`'s.
-        pub fn ready(&mut self, t: f64, c: &Canvas, new: Block, x: i32, y: i32, strength: f32, spare: impl Fn(Rect) -> Rect) -> Option<Ready> {
+        /// Makes a picture ready. `x`, `y`: where it belongs on the desktop; `cut`: there it may be cut off at the side of the screen;
+        /// `spare` cuts the window to what it may cover there. `strength`: 1 as drawn, 0 not to be seen. `new`: the block of it that
+        /// may be another one than in the last picture (see `Frame::parts`). None: nothing is different. Else the rest is `give`'s.
+        pub fn ready(&mut self, t: f64, c: &Canvas, new: Block, (x, y): (i32, i32), cut: bool, strength: f32, spare: impl Fn(Rect) -> Rect) -> Option<Ready> {
             // (Better one pixel too few than no duck at all.)
             let new = [0, 1, 2, 3].map(|i| new[i].min([c.w, c.h][i % 2]));
-            let at = self.view.place(t, c, new, (x, y), spare);
+            let at = self.view.place(t, c, new, (x, y), cut, spare);
             if at.is_empty() || !self.make_room(at.w() as usize, at.h() as usize) {
                 // The next picture will be another one than what the window has.
                 self.view.last.1 = u32::MAX;
@@ -448,7 +451,7 @@ mod tests {
         let (mut h, size, a) = (Hug::default(), (350, 320), Rect::new(80, 64, 272, 304));
         let show = |h: &mut Hug, need: Rect, at, spare: &dyn Fn(Rect) -> Rect| {
             let r = h.fit(0.0, need, size, at);
-            h.in_one_go(spare(r), spare)
+            h.in_one_go(spare(r), false, spare)
         };
         let first = show(&mut h, a, (0, 0), &free);
         // It walks: nothing moves in its window.
@@ -476,9 +479,9 @@ mod tests {
         its: Vec<u32>,
     }
     impl Screen {
-        /// Shows a picture as `Layer` does. Whatever people see of it afterwards must be that picture, and in its place.
-        fn show(&mut self, t: f64, c: &Canvas, new: Block, (x, y): (i32, i32)) {
-            let at = self.view.place(t, c, new, (x, y), |r| r);
+        /// Shows a picture as `Layer` does, on a desktop so wide. Whatever people see of it afterwards must be that picture, and in its place.
+        fn show(&mut self, t: f64, c: &Canvas, new: Block, (x, y): (i32, i32), wide: i32) {
+            let at = self.view.place(t, c, new, (x, y), x < 0 || x + c.w as i32 > wide, |r| r);
             if let Some(r) = room(self.room, (at.w() as usize, at.h() as usize)) {
                 (self.room, self.ours) = (r, vec![0; r.0 * r.1]);
             }
@@ -507,9 +510,9 @@ mod tests {
         for (c, w, at) in [(&mut large, 64, vec![5, 44]), (&mut small, 40, vec![5])] {
             at.into_iter().for_each(|x| c.px[10 * w + x] = [9, 9, 9, 255]);
         }
-        s.show(0.0, &large, [0, 0, 64, 64], (100, 100));
+        s.show(0.0, &large, [0, 0, 64, 64], (100, 100), 1200);
         let was = s.at;
-        s.show(0.1, &small, [0, 0, 40, 64], (100, 100));
+        s.show(0.1, &small, [0, 0, 40, 64], (100, 100), 1200);
         assert_eq!(s.at, was);
     }
 
@@ -558,7 +561,7 @@ mod tests {
                 let f = p.frame();
                 for (s, (c, new)) in both.iter_mut().zip([f.body, f.air].into_iter().zip(f.parts)) {
                     let was = s.at;
-                    s.show(t, c, new, (f.x, f.y));
+                    s.show(t, c, new, (f.x, f.y), 1200);
                     let (corner, size) = ((s.at.l, s.at.t) != (was.l, was.t), (s.at.w(), s.at.h()) != (was.w(), was.h()));
                     if stood == spot && (c.w as f32) < area.w {
                         assert!(!corner || size, "{t:.3} s: moved from {was:?} to {:?}", s.at);
@@ -598,6 +601,55 @@ mod tests {
         }
         assert!(p.memory.jumps > 4, "jumped the rope {} times", p.memory.jumps);
         println!("{t:.0} s: {jumps} times another corner, {sizes} times another size; jumped the rope {} times", p.memory.jumps);
+    }
+
+    /// People push it against the edge of the screen: it slips behind that, and peeps out. It takes its window along, but it is always cut off
+    /// at the same place. If that was seen one frame before the window has moved, a strip of the desktop would flash up between the duck and
+    /// the edge of the screen: so then the window always has another size.
+    #[test]
+    fn where_the_screen_ends_it_is_cut_off_in_one_go() {
+        use gaga_core::glam::Vec2;
+        use gaga_core::pet::{Area, Pet, Pointer, World};
+        use gaga_core::util::Now;
+        for (right, edge) in [(false, 0), (true, 1200)] {
+            let mut now = Now { unix: 1_800_234_000.0, hour: 9, minute: 0, month: 1, day: 18, weekday: 1 };
+            let mut p = Pet::new(7, now);
+            p.areas = vec![Area { x: 0.0, y: 0.0, w: 1200.0, h: 700.0, scale: 1.0 }];
+            (p.spot, p.world, p.memory.born) = (Vec2::new(600.0, 500.0), World { quiet: 1.0, typing: false, hush: false }, now.unix - 1e6);
+            p.home = p.spot;
+            p.begin();
+            let (mut t, mut s, mut was, mut cuts) = (0.0, Screen::default(), (0, false), 0);
+            let mut run = |p: &mut Pet, secs: f64| {
+                for _ in 0..(secs * 60.0) as usize {
+                    t += 1.0 / 60.0;
+                    now = now.later(1.0 / 60.0);
+                    p.tick(1.0 / 60.0, now);
+                    let f = p.frame();
+                    let (size, all) = ((s.at.w(), s.at.h()), seen(f.body, [0, 0, f.body.w, f.body.h]).moved(f.x, f.y));
+                    s.show(t, f.body, f.parts[0], (f.x, f.y), 1200);
+                    let is = (f.x, if right { all.r == edge } else { all.l == edge });
+                    if is.0 != was.0 && is.1 && was.1 {
+                        assert_ne!((s.at.w(), s.at.h()), size, "{t:.3} s: it is cut off at {edge}, and its window has gone from {} to {}", was.0, is.0);
+                        cuts += 1;
+                    }
+                    was = is;
+                }
+            };
+            run(&mut p, 0.5);
+            let from = p.spot - Vec2::new(0.0, 0.5 * p.unit());
+            let to = Vec2::new(if right { 1186.0 } else { 14.0 }, from.y);
+            p.pointer(Pointer::Move(from));
+            p.pointer(Pointer::Down(from));
+            for i in 1..=30 {
+                p.pointer(Pointer::Move(from.lerp(to, i as f32 / 30.0)));
+                run(&mut p, 0.02);
+            }
+            run(&mut p, 0.3);
+            p.pointer(Pointer::Up(to));
+            run(&mut p, 5.0);
+            assert_eq!(p.doing(), "edge");
+            assert!(cuts > 15, "it moved {cuts} times while it was cut off");
+        }
     }
 
     /// The wheel is turned while the reeds sink: neither of the two takes away what the other one still needs, and Windows is

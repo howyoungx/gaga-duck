@@ -14,7 +14,7 @@ use crate::soft::Node;
 use crate::synth::{Cue, Sound};
 use crate::util::{back_out, bump, hold, lerp, part, smooth};
 use glam::{vec2, vec3, Vec3};
-use std::cell::OnceCell;
+use std::cell::{Cell, OnceCell};
 use std::rc::Rc;
 
 /// So many times it speaks at most as long as it is there, with so many seconds between two of them. It waits for so long until its beak
@@ -23,8 +23,13 @@ const TIMES: u32 = 3;
 const APART: f32 = 120.0;
 const AFTER: f32 = 0.6;
 const STALE: f32 = 8.0;
-/// Rubbed for so many seconds it is gone.
+/// Rubbed for so many seconds it is gone, counted from the press. (That a hand rubs only shows after a stroke or two. These count, too, up
+/// to so many seconds; whoever has only held it before has not rubbed.)
 const RUBS: f32 = 3.0;
+const FIRST: f32 = 0.8;
+/// So deep (duck units) under water its eyes are when the duck dives, and not when that only splashes about; and for so long after that they are shut.
+const DEEP: f32 = 0.25;
+const HOLDS: f32 = 0.70;
 
 /// The face on its belly.
 #[derive(Default)]
@@ -40,6 +45,8 @@ pub struct Drawn {
     words: u32,
     since: f32,
     speaks: f32,
+    /// On that side it wants to say it: the board that is before it goes up for that already.
+    side: Option<f32>,
     /// How much of it has been rubbed off, and that was all of it; when it blinks again.
     pale: f32,
     gone: bool,
@@ -47,6 +54,10 @@ pub struct Drawn {
     /// It has fallen asleep, and nobody has touched it since.
     sleeps: f32,
     wakes: bool,
+    /// What people have drawn is gone since the program was closed, and it smiles, whatever that was: it has not owned up to that yet.
+    other: bool,
+    /// When it was last deep under water.
+    dived: Cell<Option<f32>>,
 }
 
 impl Drawn {
@@ -54,7 +65,7 @@ impl Drawn {
     fn says(&mut self, n: &mut Near, what: &'static str, pitch: f32) {
         if let Some((bag, all)) = find("belly").and_then(|k| lines(k, what)) {
             let words = all[n.bags.draw(bag, all.len(), n.rng)];
-            n.mutters = Some((words, n.rng.sign()));
+            n.mutters = Some((words, self.side.take().unwrap_or_else(|| n.rng.sign())));
             self.speaks = 0.25 + 0.15 * words.chars().count() as f32;
             n.soft.kick(Node::Belly, vec3(0.0, 0.6, 1.2));
             n.cues.push(Cue::new(Sound::Muffled, pitch, 0.6));
@@ -79,6 +90,8 @@ impl Mark for Drawn {
                     self.since = 0.0;
                 }
                 let _ = self.face.set(f);
+            } else {
+                self.other = !n.told;
             }
             self.blinks = 3.0;
         }
@@ -104,7 +117,7 @@ impl Mark for Drawn {
             self.sleeps = (self.sleeps - n.dt / 0.25).max(0.0);
         }
         // Rubbed, it goes. (Whoever stops half way through gets it back.)
-        let rubbed = n.hold.filter(|h| h.region == Region::Belly).map_or(0.0, |h| h.rubbed);
+        let rubbed = n.hold.filter(|h| h.region == Region::Belly && h.rubbed > 0.0).map_or(0.0, |h| h.time.min(h.rubbed + FIRST));
         self.pale += (part(0.4, RUBS, rubbed) - self.pale).clamp(-n.dt / 0.8, n.dt / 0.25);
         if self.pale >= 1.0 && !self.gone {
             self.gone = true;
@@ -117,16 +130,26 @@ impl Mark for Drawn {
         // Its beak has spoken, or fingers have: then it is its turn. Whatever was there first is dropped for what is new.
         for (yes, what) in [(n.let_go.is_some() && rubbed == 0.0, "touched"), (n.sassed, "sassed"), (n.fed, "fed")] {
             if yes {
-                self.about = Some((what, 0.0));
+                (self.about, self.side) = (Some((what, 0.0)), None);
             }
         }
         let Some((what, age)) = &mut self.about else { return true };
-        *age += n.dt;
+        // (When the board goes up for it, it is in time.)
+        *age += if self.side.is_none() { n.dt } else { 0.0 };
         // (Two brows alone say nothing.)
         if self.face.get().is_some_and(|f| f.dumb) || *age > STALE || self.words >= TIMES || self.since < APART || !n.heard {
-            self.about = None;
+            (self.about, self.side) = (None, None);
         } else if *age > AFTER && n.silent >= AFTER && n.hold.is_none() {
-            let what = *what;
+            // First of all people have to see who it is.
+            if n.covered {
+                n.shows = Some(*self.side.get_or_insert_with(|| n.rng.sign()));
+                return true;
+            }
+            let mut what = *what;
+            // (Once for every face, the first time that somebody touches it.)
+            if what == "touched" && std::mem::take(&mut self.other) {
+                (what, n.told) = ("smiled", true);
+            }
             self.says(n, what, 0.78);
             (self.words, self.since, self.about) = (self.words + 1, 0.0, None);
         }
@@ -138,16 +161,24 @@ impl Mark for Drawn {
         let open = if self.speaks > 0.0 { 0.30 + 0.70 * osc(self.speaks, SPEAKS).abs() } else { 0.0 };
         // It goes with its eyes shut.
         let leaves = smooth(1.0, 0.7, on).max(smooth(0.05, 0.4, self.pale));
-        let shut = hold(self.blinks, 0.20, 0.06, 0.06).max(leaves);
+        // The duck has dived, and it had to come along: it holds its breath as well, and has been up again for half a second before it believes that.
+        // (Where the duck only sits in its tub the water goes up to below its eyes.)
+        if f.eye(0).is_some_and(|e| rig.out(&e) < -DEEP) {
+            self.dived.set(Some(self.t));
+        }
+        let holds = self.dived.get().map_or(0.0, |d| smooth(HOLDS + 0.12, HOLDS, self.t - d));
+        let shut = hold(self.blinks, 0.20, 0.06, 0.06).max(leaves).max(holds);
         // (It may have been taken over in the middle of a word: its mouth shuts, and goes back to its place.)
         let (was, k) = (&self.from, smooth(0.0, 0.18, self.t));
         f.show(rig, cam, &Look {
             open: lerp(was.open, open, k),
-            ring: lerp(was.ring, 0.0, k),
+            ring: lerp(was.ring, holds, k),
             slips: was.slips * (1.0 - k),
+            pressed: false,
             shut: lerp(was.shut, shut, k),
             sleeps: lerp(was.sleeps, self.sleeps, k),
             stares: was.stares * (1.0 - k),
+            glance: was.glance * (1.0 - k),
             fresh: smooth(0.0, 0.8, on) * (1.0 - self.pale),
         });
     }
@@ -155,7 +186,8 @@ impl Mark for Drawn {
         self.about.is_some()
     }
     fn pace(&self) -> f32 {
-        if self.speaks > -0.1 || self.blinks < 0.25 || self.about.is_some() || self.pale > 0.0 { 30.0 } else { 0.0 }
+        let holds = self.dived.get().is_some_and(|d| self.t - d < HOLDS + 0.15);
+        if self.speaks > -0.1 || self.blinks < 0.25 || self.about.is_some() || self.pale > 0.0 || holds { 30.0 } else { 0.0 }
     }
 }
 

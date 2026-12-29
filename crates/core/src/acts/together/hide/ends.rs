@@ -402,7 +402,7 @@ impl Hide {
         let (t, s) = (self.u, self.side);
         const TIPS: f32 = 1.75;
         const SHUTS: f32 = 5.15;
-        const POOF: f32 = 7.55;
+        const POOF: f32 = 7.90;
         self.both.huff.still = true;
         self.pots(c, 0.10, POOF + things::THICK);
         let pot = self.stands;

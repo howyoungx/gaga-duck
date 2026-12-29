@@ -51,3 +51,20 @@ fn main() {
     #[cfg(not(windows))]
     println!("GAGA lives on Windows: build with --target x86_64-pc-windows-gnullvm");
 }
+
+#[cfg(test)]
+mod tests {
+    use gaga_core::acts::together::DEEDS;
+
+    /// Whatever they can do together, and the rest of the menu that nobody understands by its name alone, has a line on the page that says
+    /// how it goes.
+    #[test]
+    fn the_page_explains_the_menu() {
+        // (The page itself is only built for Windows.)
+        let all = include_str!("help.rs");
+        let page = &all[all.find("static PLAY").unwrap()..all.find("static ZIP").unwrap()];
+        for name in DEEDS.iter().map(|d| d.menu).chain(["跳绳", "接零食", "一起做", "举个牌", "嘴硬", "闹别扭", "几点睡", "时光机", "隐藏", "退出"]) {
+            assert!(page.contains(name), "not a word about {name}");
+        }
+    }
+}

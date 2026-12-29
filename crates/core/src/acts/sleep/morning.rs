@@ -257,7 +257,9 @@ impl Sleep {
             if greets { c.memory.greeted = today(c.now) }
             if !c.world.hush {
                 c.sound(if self.groggy { Sound::Yawn } else { Sound::Ga }, 1.05, 0.7);
-                if greets { c.tell(if self.night.late { Say::MorningAfter } else { Say::GoodMorning }) }
+                let bed = c.spot + self.stage.off * c.unit;
+                let elsewhere = self.play.from.is_some_and(|from| from.distance(bed) > c.unit);
+                if greets { c.tell(if elsewhere { Say::Elsewhere } else if self.night.late { Say::MorningAfter } else { Say::GoodMorning }) }
             }
         }
         (t > if self.groggy { 1.75 } else { 1.50 }).then_some((Beat::Fold, 0.12))

@@ -10,7 +10,7 @@ use super::walk::Walk;
 use super::{Act, Ctx, Flow, Room, Touch, BREATH, LOST};
 use crate::canvas::Canvas;
 use crate::fx::Bit;
-use crate::hud::{catches, round, strip_catches, Floor, Hud, Raised, AWAY};
+use crate::hud::{catches, round, strip_catches, Floor, Hud, Raised, AWAY, BENEATH};
 use crate::lines;
 use crate::lines::Say;
 use crate::look;
@@ -196,7 +196,8 @@ const POST: f32 = 2.35;
 /// Nobody sees how far the game goes. Who swings a mouse to and fro gets past its sides again and again: up to so far beyond them a
 /// hand is still there, and further out as well, for so many seconds. Above it (or below it) nobody plays: but it has to be so far
 /// off, and for so long; `FAR` away for not so long. (Below its feet there is only the taskbar, and people push the mouse down to the
-/// edge of the screen, where it slides along by itself: for the smallest duck that is nearly as far down as this.)
+/// edge of the screen, where it slides along by itself: for the smallest duck that is nearly as far down as this. Put down in the middle
+/// of the screen it has all that lies between as well, up to `BENEATH`.)
 const SIDE: f32 = 1.6;
 const SWUNG: f32 = 2.0;
 const OVER: [f32; 2] = [0.35, 0.95];
@@ -219,6 +220,7 @@ const NOTED: f32 = 2.2;
 /// While it plays all that is no higher than this is there to be pressed, though nothing is to be seen: whoever plays with a mouse does
 /// not press what lies behind. Higher up there is only as much around the pointer; and after a press for so long where that was.
 const STRIP: f32 = 2.30;
+const UNDER: f32 = 0.08;
 const HAND: f32 = 0.28;
 const RESTS: f32 = 1.0;
 /// A finger on the cross is a tap if it is gone within so many seconds, and has not moved further than this.
@@ -382,7 +384,8 @@ impl Catch {
     }
     /// How far a hand is from where it counts as there: beside that, and above or below it.
     fn out(&self, p: Vec2) -> Vec2 {
-        Vec2::new(p.x.abs() - self.size.half - SIDE, (p.y - self.size.top - OVER[0]).max(-OVER[1] - p.y)).max(Vec2::ZERO)
+        let below = (self.hud.below + OVER[1]).min(BENEATH);
+        Vec2::new(p.x.abs() - self.size.half - SIDE, (p.y - self.size.top - OVER[0]).max(-below - p.y)).max(Vec2::ZERO)
     }
     fn on(&self, p: Vec2) -> bool {
         self.out(p) == Vec2::ZERO
@@ -694,9 +697,10 @@ impl Catch {
                 self.slipped = self.game.t > 0.1;
             }
         }
-        // Its first words go along with it until it runs in earnest. What it has to say later is on the sign for a while.
+        // Its first words go along with it until it runs in earnest, and until they have been read: some run off at once. What it has to
+        // say later is on the sign for a while.
         if !self.waits && self.duck.x.abs() > 0.6 {
-            c.bubble.hush();
+            c.bubble.hush_read();
         }
         self.quip = self.quip.map(|(words, left)| (words, left - dt)).filter(|q| q.1 > 0.0 && !self.waits);
         self.rate = if self.waits { (self.rate - dt / 0.15).max(0.0) } else { (self.rate + dt / 0.35).min(1.0) };
@@ -708,8 +712,8 @@ impl Catch {
         // Under a bubble it hangs to one side: there it must not get too far out either.
         let reach = self.game.field.reach;
         self.game.advance(dt * self.rate, self.hand.clamp(-reach - self.aside.min(0.0), reach - self.aside.max(0.0)));
-        let (yard, t) = (&mut self.yard, self.game.t);
-        self.game.drops.retain(|d| !d.past() || !yard.struck(c, d, t));
+        let (yard, t, half) = (&mut self.yard, self.game.t, self.size.half);
+        self.game.drops.retain(|d| !d.past() || !yard.struck(c, d, t, half));
         for e in std::mem::take(&mut self.game.ev) {
             match e {
                 Ev::Rain => {
@@ -1072,6 +1076,11 @@ impl Catch {
         self.phase == Phase::Open && self.lost == 0.0 || self.phase == Phase::Play && (!self.waits || self.counting())
     }
 
+    /// And so far down below its feet: a mouse is not caught there, but fingers are, wherever there is room for them.
+    fn low(&self) -> f32 {
+        if self.hud.fingers { self.hud.below.max(UNDER) } else { UNDER }
+    }
+
     /// What goes on besides: chicks, crumbs, fire, the count, the board.
     fn around(&mut self, c: &mut Ctx) {
         let dt = c.dt;
@@ -1111,7 +1120,6 @@ impl Catch {
         self.hud.hand = self.pointer(c);
         self.rests = self.rests.map(|(at, t)| (at, t + dt)).filter(|(at, t)| *t < RESTS && self.hud.hand.is_none_or(|h| h.distance(*at) < HAND));
         self.taps = self.taps.map(|(at, t)| (at, t + dt));
-        self.hud.fingers = c.means == Means::Touch;
         self.hud.touch(c.letters, c.unit);
         glide(&mut self.hud.vigor, (self.row as f32 / 12.0).min(1.0), 0.25, dt);
         if self.phase == Phase::Play {
@@ -1270,7 +1278,7 @@ impl Act for Catch {
         // (A snack that turns round up there reaches a little higher. If it touched the edge, the picture would grow by much more than is
         // missing, and stay so.)
         let side = self.size.half + WING;
-        Room { left: side, right: side, up: self.size.top + 0.18, down: LOW }
+        Room { left: side, right: side, up: self.size.top + 0.18, down: LOW.max(self.low()) }
     }
     fn stage(&self) -> Option<Vec2> {
         let s = self.size;
@@ -1338,6 +1346,7 @@ impl Act for Catch {
         }
         self.t += c.dt;
         self.all += c.dt;
+        self.hud.hands(c);
         self.touched(c);
         let mut flow = Flow::Stay;
         match self.phase {
@@ -1466,8 +1475,8 @@ impl Act for Catch {
         stage::fire(c, cam, tip - to * 0.08, to, (room / to.x.abs().max(0.1)).max(0.35), Vec2::new(self.nose.v * -0.07, 0.0), power, self.all);
         if self.keeps() {
             // (A finger comes down wherever it wants the duck to go.)
-            let high = if self.hud.fingers { self.size.top - 0.05 } else { STRIP };
-            strip_catches(c, Hud::spot(cam, Vec2::Y * (high * 0.5 - 0.04)), Vec2::new(self.size.half, high * 0.5 + 0.04) * u);
+            let (low, high) = (self.low(), if self.hud.fingers { self.size.top - 0.05 } else { STRIP });
+            strip_catches(c, Hud::spot(cam, Vec2::Y * (high - low) * 0.5), Vec2::new(self.size.half, (high + low) * 0.5) * u);
             if let Some(h) = self.hud.hand.filter(|h| !self.hud.fingers && h.y > high - HAND) {
                 catches(c, Hud::spot(cam, h), Vec2::splat(HAND * u), round);
             }
@@ -1609,12 +1618,13 @@ mod tests {
         let (low, high, left, right) = (Vec2::Y * 700.0, Vec2::Y * -500.0, Vec2::X * -700.0, Vec2::X * 700.0);
         // (When it is back it counts to three first.)
         let count = BREATH + 3.0 * BEAT;
-        for (off, free) in [(low, SLIP[1]), (high, SLIP[1]), (low * 0.36, SLIP[0]), (left, SWUNG), (right, SWUNG), (NOWHERE, SWUNG)] {
+        // (Below its feet there is a good deal of the screen: only then it is just out of there.)
+        for (off, free) in [(low, SLIP[1]), (high, SLIP[1]), (low * 0.58, SLIP[0]), (left, SWUNG), (right, SWUNG), (NOWHERE, SWUNG)] {
             let cost = long(5.0, off) - still;
             assert!((cost - 5.0 + free - count).abs() < 0.4, "5 s at {off} cost {cost} s");
         }
         // Whoever slips out for a moment has not left.
-        for (away, off) in [(0.2, low), (0.7, low * 0.36), (1.8, left), (9.0, Vec2::X * 540.0)] {
+        for (away, off) in [(0.2, low), (0.7, low * 0.58), (9.0, low * 0.50), (1.8, left), (9.0, Vec2::X * 540.0)] {
             let cost = long(away, off) - still;
             assert!(cost.abs() < 0.1, "{away} s at {off} cost {cost} s");
         }
@@ -2081,6 +2091,41 @@ mod tests {
             e.go(1.2, |_| None);
             assert!(!unseen(&mut e, CROSS).1, "{means:?}");
         }
+    }
+
+    /// Put down in the middle of the screen it has a good deal of that below its feet, and a hand down there leads it like any other. For
+    /// fingers there is something to come down on, to the very edge of the screen, as long as it plays; a mouse has what lies behind.
+    #[test]
+    fn a_hand_below_its_feet_leads_it_too() {
+        let caught = |e: &mut Evening, x: f32, y: f32| {
+            e.pet.frame();
+            e.pet.solid(e.at(x, y))
+        };
+        for means in [Means::Desk, Means::Touch] {
+            let mut e = Evening::new(Catch::new(), DESK);
+            e.pet.means = means;
+            let (on, low) = (e.at(0.0, 1.5), (DESK.h - e.pet.spot.y) / e.pet.unit());
+            assert!((1.8..2.4).contains(&low), "it stands {low} above the edge");
+            e.go(6.0, |_| Some(on));
+            for (i, deep) in [0.5, 1.2, 1.8, low - 0.03, low + 0.2].into_iter().enumerate() {
+                let to = Vec2::new(if i % 2 == 0 { 2.2 } else { -2.2 }, -deep);
+                assert_eq!(caught(&mut e, to.x, to.y), means == Means::Touch && deep < low, "{means:?}, {deep} below its feet: is a press caught there?");
+                let p = e.at(to.x, to.y);
+                e.go(1.2, |_| Some(p));
+                let at = e.pet.pose().at.x;
+                assert!(at * to.x > 0.0 && at.abs() > 1.2, "{means:?}, {deep} below its feet: the hand is at {}, and it is at {at}", to.x);
+                assert!(e.pet.written()[0] != "等你回来", "{means:?}, {deep} below its feet: it waits for them");
+            }
+            // They leave: at once whatever lies there has it back.
+            e.go(1.0, |_| Some(on - Vec2::Y * 700.0));
+            assert!(!caught(&mut e, 0.0, -1.0) && !caught(&mut e, -2.2, -1.8), "{means:?}: it waits, and still holds that");
+        }
+        // Where it stands on the taskbar it is as ever.
+        let mut e = Evening::new(Catch::new(), DESK);
+        (e.pet.means, e.pet.spot.y, e.pet.home.y) = (Means::Touch, DESK.h, DESK.h);
+        let on = e.at(0.0, 1.5);
+        e.go(6.0, |_| Some(on));
+        assert!(caught(&mut e, 2.2, 0.1) && !caught(&mut e, 2.2, -0.15), "on the taskbar");
     }
 
     /// Another screen is taken up by a film, and the hand is there: nobody can play, for however long. Whatever lies behind the game has
@@ -2745,6 +2790,30 @@ mod tests {
         assert!(short * 8 < all.len(), "{short} of {} were gone before they could be read: {all:?}", all.len());
     }
 
+    /// Whoever cannot wait runs off with it as soon as it is ready, as far as it goes. What it says at the beginning can be read all the same:
+    /// it stands there for a second after its last letter.
+    #[test]
+    fn whoever_runs_off_at_once_can_read_its_first_words() {
+        for seed in 0..12 {
+            let mut e = Evening::of(seed, Catch::new(), DESK);
+            let (mid, mut words, mut stood) = (e.at(0.0, 1.5), String::new(), 0.0);
+            while e.t < 6.0 {
+                e.go(1.0 / 60.0, |t| Some(mid + Vec2::X * if (t / 1.2) as u64 % 2 == seed % 2 { 250.0 } else { -250.0 }));
+                if let Some(w) = e.pet.words() {
+                    if words.is_empty() {
+                        words = w.to_string();
+                    }
+                    stood += if w == words { 1.0 / 60.0 } else { 0.0 };
+                }
+            }
+            // (A mark takes as long as three letters: see `Bubble::unread`.)
+            let all: f32 = words.chars().map(|l| if "，。！？；：…～".contains(l) { 3.0 } else { 1.0 }).sum();
+            let last = 0.35 + (all - 3.0) * (0.62 / all).min(0.045);
+            println!("{seed}: {words} stands there for {stood:.2} s, its last letter comes after {last:.2}");
+            assert!(!words.is_empty() && stood - last > 1.0, "{seed}: {words} is gone {:.2} s after its last letter", stood - last);
+        }
+    }
+
     /// At the right edge of the screen the cross is as whole as anywhere, and all of them are on the screen.
     #[test]
     fn at_the_edge_of_the_screen_the_cross_is_whole() {
@@ -2758,6 +2827,23 @@ mod tests {
                 e.go(6.0, |_| None);
                 let (at, u) = (e.pet.cross().unwrap(), e.pet.unit());
                 assert!(at.x + 0.24 * u <= w + 0.5 && at.x > 0.5 * w, "{w} wide, right {right}: it is at {at}, with {u} pixels a unit");
+            }
+        }
+    }
+
+    /// The game is at the edge of the screen, or where another screen begins, and nobody catches what comes down there. In these two games something
+    /// falls on the head of a chick over there, and hops off to the side: it comes to rest on this screen, and all of it is seen.
+    #[test]
+    fn what_is_missed_at_the_edge_of_the_screen_stays_on_it() {
+        for seed in [1, 12] {
+            let mut e = Evening::of(seed, Catch::new(), DESK);
+            (e.pet.spot.x, e.pet.home.x) = (DESK.w, DESK.w);
+            e.go(1.0, |_| None);
+            let to = e.at(-2.4, 1.5);
+            while !e.go(0.1, |_| Some(to)) && e.t < 40.0 {
+                let f = e.pet.frame();
+                let ends = [f.body, f.air].map(|c| (0..c.px.len()).filter(|i| c.px[*i][3] > 60).map(|i| f.x + (i % c.w) as i32 + 1).max().unwrap_or(0));
+                assert!(ends.iter().all(|x| *x as f32 <= DESK.w + 1.0), "game {seed}, {:.1} s: something goes on to {ends:?}, and the screen ends at {}", e.t, DESK.w);
             }
         }
     }

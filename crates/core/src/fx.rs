@@ -102,6 +102,8 @@ const HURRY: f32 = 4.0;
 /// Stars fly up a little more than down, and lose speed so fast.
 const RISE: Vec2 = Vec2::new(0.0, 0.5);
 const STAR: f32 = 3.2;
+/// And paper so fast.
+const FLUTTER: f32 = 1.7;
 /// So far from the middle of its head stars end, and down sails past it (duck units).
 const PAST: f32 = 0.96;
 
@@ -190,6 +192,32 @@ impl Fx {
             }
         }
     }
+    /// Of the snips that have just been thrown to one side every second one, `n` in all, does not fade when it is down: they lie there between
+    /// `near` and `far` (duck units beside its spot), until `ground` sweeps.
+    pub fn litter(&mut self, n: usize, near: f32, far: f32, rng: &mut Rng) {
+        for (i, s) in self.specks.iter_mut().rev().step_by(2).take(n).enumerate() {
+            let to = lerp(near, far, (i as f32 + rng.range(0.1, 0.9)) / n as f32);
+            // (That is how far it gets, see `step`.)
+            s.v.x = (to * s.at.x.signum() - s.at.x) * FLUTTER;
+            (s.len, s.low) = (f32::INFINITY, rng.range(0.0, 0.05));
+        }
+    }
+    /// The duck has gone so far (duck units, y up): paper that is down stays behind, and flutters after it only a little. `sweeps`: what
+    /// lies there fades away.
+    pub fn ground(&mut self, went: Vec2, sweeps: bool) {
+        for s in self.specks.iter_mut().filter(|s| matches!(s.bit, Bit::Confetti(_))) {
+            if s.down.is_some() {
+                s.at -= went * 0.6;
+            }
+            if sweeps && s.len.is_infinite() {
+                s.len = s.t + 0.5;
+            }
+        }
+    }
+    /// All but the snips that lie where they have come down, and stay there.
+    fn moving(&self) -> impl Iterator<Item = &Speck> {
+        self.specks.iter().filter(|s| !s.lies())
+    }
     pub fn step(&mut self, dt: f32) {
         for s in &mut self.specks {
             s.t += dt;
@@ -213,11 +241,12 @@ impl Fx {
                 }
                 // Down sails: it falls slowly, and stops on the ground. (And there it stays, too.)
                 Bit::Feather | Bit::Confetti(_) if s.down.is_none() => {
-                    let (fall, drag) = if s.bit == Bit::Feather { (0.34, 3.0) } else { (0.75, 1.7) };
+                    let (fall, drag) = if s.bit == Bit::Feather { (0.34, 3.0) } else { (0.75, FLUTTER) };
                     s.v = Vec2::new(0.0, -fall) + (s.v + Vec2::Y * fall) * (-drag * dt).exp();
-                    if s.at.y < 0.02 {
-                        (s.at.y, s.v, s.down) = (0.02, Vec2::ZERO, Some(s.t));
-                        s.len = s.len.min(s.t + 0.7);
+                    let low = s.low.max(0.02);
+                    if s.at.y < low {
+                        (s.at.y, s.v, s.down) = (low, Vec2::ZERO, Some(s.t));
+                        s.len = if s.len.is_finite() { s.len.min(s.t + 0.7) } else { s.len };
                     }
                 }
                 Bit::Feather | Bit::Confetti(_) => {}
@@ -255,7 +284,7 @@ impl Fx {
         // All pop up quickly; then most of them only float, unless they have to give way.
         let hurry = |s: &Speck| s.seen.get().map_or(0.0, |(_, _, speed)| speed);
         let speed = |s: &Speck| if s.t < 0.25 { f32::MAX } else { (s.v.length() + 0.1).max(hurry(s)) * unit };
-        self.specks.iter().map(|s| crate::pace::of(speed(s)).max(20.0)).fold(0.0, f32::max)
+        self.moving().map(|s| crate::pace::of(speed(s)).max(20.0)).fold(0.0, f32::max)
     }
     /// Where no duck is.
     pub fn draw(&self, c: &mut Canvas, cam: &Cam) {
@@ -263,7 +292,7 @@ impl Fx {
     }
     /// Around the duck, whose picture `body` is. `edge`: the screen begins and ends there (left, top, right; in pixels of the picture).
     pub fn beside(&self, c: &mut Canvas, body: &Canvas, rig: &Rig, pose: &Pose, soft: &Soft, cam: &Cam, edge: [f32; 3]) {
-        if !self.specks.is_empty() {
+        if self.moving().next().is_some() {
             self.paint(c, Some(&Duck::of(body, rig, pose, soft, cam)), cam, edge);
         }
     }
@@ -280,7 +309,7 @@ impl Fx {
     /// Where in the picture everything is that has come already.
     fn places(&self, cam: &Cam, o: &Around, duck: Option<&Duck>) -> Vec<(&Speck, Vec2)> {
         let u = cam.unit;
-        let mut all: Vec<(&Speck, Vec2)> = self.specks.iter().filter(|s| s.t >= 0.0).map(|s| (s, s.place(cam, o, duck))).collect();
+        let mut all: Vec<(&Speck, Vec2)> = self.moving().filter(|s| s.t >= 0.0).map(|s| (s, s.place(cam, o, duck))).collect();
         // Beside a bubble there is not much room: a few rounds of pushing, and hearts and notes have parted.
         let rise: Vec<usize> = (0..all.len()).filter(|&i| all[i].0.rises()).collect();
         for _ in 0..4 {
@@ -432,6 +461,10 @@ impl Speck {
     /// So much room it needs on every side, in pixels, to be seen.
     fn near(&self, u: f32) -> f32 {
         (self.reach() * self.size + 0.03) * u
+    }
+    /// A snip that is down, and stays (see `Fx::litter`).
+    fn lies(&self) -> bool {
+        self.down.is_some() && self.len.is_infinite()
     }
     /// Hearts and notes: none hides another.
     fn rises(&self) -> bool {
@@ -713,6 +746,15 @@ impl Speck {
     }
 }
 
+/// Snips of paper that hang in the air for a picture, one at each of these places (duck units from the feet, y up).
+pub fn still(c: &mut Canvas, cam: &Cam, colours: &[u32], at: &[Vec2]) {
+    let (mut rng, all) = (Rng::new(5), Rect { lo: Vec2::splat(f32::MIN), hi: Vec2::splat(f32::MAX) });
+    for (k, &p) in at.iter().enumerate() {
+        let s = Speck { t: 1.0 + 0.29 * k as f32, len: 99.0, ..Speck::new(Bit::Confetti(colours[k % colours.len()]), p, &mut rng) };
+        s.draw(c, cam, cam.at(p.extend(0.0)), None, all);
+    }
+}
+
 /// Light on something glossy: a soft white spot, wider than high, leaning by `turn`.
 fn glint(p: Vec2, half: Vec2, turn: f32) -> f32 {
     let (s, c) = turn.sin_cos();
@@ -820,6 +862,14 @@ impl Fx {
             // A narrow dark line where the edge of the sole that is nearest to us touches the ground: so it stands there, and
             // does not float.
             shade(c, body, under(sole(0.12) + Vec3::Z * (0.15 + 0.16 * down)), Vec2::new(0.21 * apart, 0.030 + 0.06 * down) * unit, 0.30 * much * (-5.0 * lift).exp());
+        }
+    }
+
+    /// Paper that lies there moves as little as the ground does: it is drawn right after all the shades on that, and no more often.
+    pub fn lying(&self, c: &mut Canvas, cam: &Cam) {
+        let all = Rect { lo: Vec2::splat(f32::MIN), hi: Vec2::splat(f32::MAX) };
+        for s in self.specks.iter().filter(|s| s.lies()) {
+            s.draw(c, cam, cam.at(s.at.extend(NEAR)) + s.sway().0 * Vec2::new(cam.unit, -cam.unit), None, all);
         }
     }
 }

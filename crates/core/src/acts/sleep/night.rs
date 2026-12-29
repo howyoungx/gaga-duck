@@ -373,6 +373,7 @@ impl Sleep {
     /// Dropped somewhere, or on a screen that has changed: the bed glides back to where all of it can be seen.
     fn keep(&mut self, c: &mut Ctx) {
         let moved = c.spot.distance(self.play.spot) > 0.5;
+        self.play.from.get_or_insert(c.spot);
         self.play.spot = c.spot;
         self.play.rests = if moved { 0.0 } else { self.play.rests + c.dt };
         let off = berth(c, c.spot, stage::reach().left) - c.spot;

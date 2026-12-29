@@ -1,12 +1,15 @@
 //! A picture of it to keep and to send: only the duck and what it holds, everything around it transparent.
 use crate::acts::sign;
+use crate::acts::year::PAPER;
 use crate::canvas::Canvas;
+use crate::fx;
 use crate::lines::Say;
 use crate::mood::Band;
 use crate::pet::Pet;
 use crate::raster::Raster;
 use crate::rig::Cam;
 use crate::soft::Soft;
+use glam::{vec2, Vec2};
 
 /// Pixels per duck unit: it gets about 480 pixels high.
 const FINE: f32 = 216.0;
@@ -15,6 +18,14 @@ const RIM: usize = 12;
 /// The picture grows by so much at a time where something goes up to its edge, and has grown by so much at most (duck units).
 const MORE: f32 = 0.6;
 const MOST: f32 = 3.0;
+
+/// For the new year there is paper in the air (duck units from the feet, y up): behind it, and before it.
+const SNOW: [Vec2; 22] = [
+    vec2(-1.38, 0.62), vec2(-1.12, 1.02), vec2(-1.46, 1.34), vec2(-1.18, 1.66), vec2(-1.44, 2.02), vec2(-1.06, 2.28), vec2(-0.74, 2.52), vec2(-0.36, 2.36),
+    vec2(-0.12, 2.62), vec2(0.34, 2.56), vec2(0.70, 2.38), vec2(0.98, 2.60), vec2(1.10, 2.10), vec2(1.45, 2.32), vec2(1.40, 1.80), vec2(1.14, 1.48), vec2(1.47, 1.16),
+    vec2(1.16, 0.84), vec2(1.42, 0.44), vec2(-1.10, 0.30), vec2(-1.50, 0.12), vec2(1.12, 0.10),
+];
+const FLAKES: [Vec2; 2] = [vec2(-0.40, 1.89), vec2(0.58, 0.90)];
 
 /// Where the picture has gone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,6 +64,10 @@ impl Pet {
                 s.draw(&mut self.rig, &cam);
             }
             let mut c = Canvas::new(w, h);
+            let paper = sign == Some(sign::NEW_YEAR);
+            if paper {
+                fx::still(&mut c, &cam, &PAPER, &SNOW);
+            }
             if flat {
                 self.act.behind(&mut c, &cam);
             }
@@ -62,6 +77,9 @@ impl Pet {
             }
             if self.act.glazed() {
                 self.act.air(&mut c, &cam);
+            }
+            if paper {
+                fx::still(&mut c, &cam, &PAPER[2..], &FLAKES);
             }
             // A chick, say, that stands half out of it.
             let on = |x: usize, y: usize| c.px[y * w + x][3] > 0;

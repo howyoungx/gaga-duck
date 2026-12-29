@@ -19,6 +19,7 @@
 //!                                     cells of another width; the second at which the strip begins
 //!              [quiet=0] [typing=1] [seed=7]  so many seconds nobody has touched the computer; somebody is typing; other dice
 //!              [date=12-31]  what belongs to that day is there (see acts/year.rs), and it has been living here for weeks
+//!              [berth=1]  they have pulled its bed elsewhere before: it comes down right where it lives, and not beside it
 //!              [fed=0] [ago=0] [born=SECS]  it has had so many meals, so many seconds ago; its birth tells what it likes best
 //!              [did=gym:3,120,2]... [mark=gym]  they have done that together three times, got so far, on two days; that is left on it of it
 //!              [mouth=bargains]  it does what they have chosen, but says that it will not (feet, will not)
@@ -49,6 +50,7 @@ use gaga_core::canvas::Canvas;
 use gaga_core::face::{Eye, Face};
 use gaga_core::glam::{Vec2, Vec3};
 use gaga_core::look;
+use gaga_core::memory::Memory;
 use gaga_core::pet::{Area, Pet, Pointer};
 use gaga_core::pose::*;
 use gaga_core::raster::Raster;
@@ -471,7 +473,11 @@ fn act(args: &[String]) {
     p.pet.memory.born = get("born", "").parse().unwrap_or(if day.is_some() { p.now.unix - 4e6 } else { 0.0 });
     if day.is_some() {
         // In those weeks it has given all its hints.
-        p.pet.memory.knows = u8::MAX;
+        p.pet.memory.knows = u8::MAX & !Memory::BERTH;
+    }
+    if !get("berth", "").is_empty() {
+        // They have pulled its bed there some night before.
+        p.pet.memory.knows |= Memory::BERTH;
     }
     for _ in 0..num("fed", 0.0) as usize {
         p.pet.mood.care(gaga_core::mood::Care::Food(false), p.now.later(-num("ago", 0.0) as f64));
@@ -485,7 +491,9 @@ fn act(args: &[String]) {
         p.pet.memory.deeds[deed(name)] = gaga_core::memory::Past { times, far, step, day, last: p.now.unix - 86_400.0 };
     }
     if !get("mark", "").is_empty() {
-        p.pet.memory.mark = Some((deed(&get("mark", "")), p.now.unix + 3600.0));
+        for name in get("mark", "").split(',') {
+            *p.pet.memory.left(deed(name)) = Some((deed(name), p.now.unix + 3600.5));
+        }
     }
     // A finger plays, not a mouse: no word about keys.
     if args.iter().any(|a| a == "touch") {

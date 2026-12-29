@@ -41,7 +41,10 @@ pub const DEED: Deed = Deed {
 /// What it claims ("mouth") and what its belly knows ("truth") go line by line. So do "waited" and "did", for when nobody has come; and "big"
 /// with its two halves, for when its wings are over it. The first that it says ("first") is another one if there is a ring on it, or ever so
 /// much ("ring", "many"); and called away in the middle of it, it still gets out half a sentence ("cut"). While they draw it only speaks up
-/// where the crayon gets into its face ("face").
+/// where the crayon gets into its face ("face"). And who goes on drawing while its belly speaks hears that it has had enough ("enough"), and
+/// that its belly has not ("more"): any of these goes with any of those. Whoever does not stop at all hears that the crayon is gone ("gone"),
+/// and, line by line, where that is ("there"). After a new start there is another face on it, whatever they had drawn, and it owns up to
+/// that once ("smiled").
 const SAYS: &[(&str, &[&str])] = &[
     ("belly.ready", &["我低头只看得见嘴。", "随便画，我不看。", "肚皮借你，要还的。", "画轻点，里面有玉米。", "先说好，我不怕痒。", "画吧，我看风景。"]),
     ("belly.nudge", &["差一张嘴。", "画张嘴吧。", "笔在你手边。", "就差一笔。"]),
@@ -54,9 +57,13 @@ const SAYS: &[(&str, &[&str])] = &[
     ("belly.who", &["刚才谁说话？", "谁在下面？", "我没张嘴啊。", "屋里还有别人？"]),
     ("belly.me", &["我。", "楼下的。", "你的肚皮。", "一直是我。"]),
     ("belly.mouth", &["不痒。一点都不。", "我画得比你快。", "打雷我不怕。", "我一点都不想玩。", "我不喜欢摸头。", "我没有偷吃。", "我从来不困。", "我可没笑。"]),
-    ("belly.truth", &["痒。", "它连我都够不着。", "它躲得最快。", "再来一笔。", "它自己伸过来的。", "玉米是甜的。", "它站着都能睡。", "它憋得我都抖了。"]),
+    ("belly.truth", &["痒。", "它连我都够不着。", "它躲得最快。", "它怕你不画了。", "它自己伸过来的。", "玉米是甜的。", "它站着都能睡。", "它憋得我都抖了。"]),
     ("belly.waited", &["我刚才没在等。", "我一个人画更快。", "我没往外看。", "我本来就想自己画。"]),
     ("belly.did", &["等了。", "画了半天，画歪了。", "它看了八回。", "它脖子都等长了。"]),
+    ("belly.enough", &["够了啊。", "真的够了。", "再画就满了。", "我说停。", "最后一笔。……最后一笔。"]),
+    ("belly.more", &["再来一笔。", "它说停，我说别停。", "这边还空着。", "它嘴上说够。", "我还能长。"]),
+    ("belly.gone", &["笔没了。", "笔下班了。", "哪有笔？没有笔。", "笔用完了，真的。"]),
+    ("belly.there", &["在它背后。", "在它背后加班呢。", "有。它屁股后面。", "还有半支，它藏着。"]),
     ("belly.big", &["它最喜欢现在。", "它最喜欢你的手。", "它还想玩好久。", "它今天特别高兴。", "有你在，它什么都不怕。", "它想你，没好意思说。"]),
     ("belly.half", &["它最喜欢——", "它最喜欢你——", "它还想玩——", "它今天——", "有你在——", "它想你——"]),
     ("belly.rest", &["——现在。", "——的手。", "——好久。", "——特别高兴。", "——它什么都不怕。", "——没好意思说。"]),
@@ -72,6 +79,7 @@ const SAYS: &[(&str, &[&str])] = &[
         "它喜欢得不得了。", "再捏一下。", "左边也要。", "舒服。", "它等你好久了。", "别停，它装的。", "它刚才偷偷笑了。", "它脸上不说，我说。",
         "你的手真暖和。", "它站着没动，就是要你摸。", "它在心里数着呢。", "嗯，就是这儿。", "它刚才踮脚了。", "它没躲，你看见了吧。",
     ]),
+    ("belly.smiled", &["我自己笑开的。", "睡一觉，笑开了。", "想了想，还是笑着好。", "换了张脸，还是我。", "这张是我自己画的。"]),
     ("belly.sassed", &[
         "去。", "它早准备好了。", "它说着玩的。", "脚已经出门了。", "它心里已经去了。", "嘴说不，脚说好。", "它就等你哄。", "别信它，它想去。",
         "它在找台阶下。", "我替它答应了。", "它说不，是好的意思。", "它数到三就去。", "楼上又在演。",

@@ -17,6 +17,8 @@ use std::f32::consts::{PI, TAU};
 const CLAPS: f32 = 1.34;
 const SITS: f32 = 1.62;
 const SAYS: f32 = 0.35;
+/// The last letter of a sentence is there after 0.8 seconds at the latest: a second later it goes, and so long after its beginning it is gone.
+const STANDS: f32 = 2.03;
 /// It blows: twice in vain, and then with all it has. The pages stop going over so much later; it lies there; it sits up again.
 const PUFFS: [f32; 3] = [0.62, 1.95, 3.55];
 /// It has gone over with a page, and sits again.
@@ -196,7 +198,10 @@ impl Read {
         (self.page, self.on, self.over, self.told) = (page, 0.0, -1.0, false);
         self.cut();
         if self.u > 0.3 {
-            // What it has said was about the last one.
+            // What it has said was about the last one. (Has it only just said that, people still have the time to read it.)
+            if let Some(t) = c.bubble.stood() {
+                c.bubble.wait(STANDS - t);
+            }
             c.bubble.hush();
         }
         match self.leaf() {

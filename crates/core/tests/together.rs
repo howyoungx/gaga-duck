@@ -3,7 +3,7 @@
 mod common;
 #[path = "common/honest.rs"]
 mod honest;
-use common::{at, Life, HOUR};
+use common::{at, written, Life, HOUR};
 use gaga_core::acts::by_name;
 use gaga_core::acts::together::{ways, BALK, DEEDS};
 use gaga_core::canvas::Canvas;
@@ -67,6 +67,13 @@ fn waits(l: &mut Life, what: u32) {
         l.go(0.5);
     }
     panic!("it never lets them wait for {what}");
+}
+/// Its belly, where one sees that: with a tub over its head it is further down.
+fn belly(l: &mut Life) -> Vec2 {
+    let (at, low) = (l.belly(), Vec2::new(0.0, 0.4 * l.p.unit()));
+    let f = l.p.frame();
+    let [r, g, b, _] = f.body.px[(at.y as i32 - f.y) as usize * f.body.w + (at.x as i32 - f.x) as usize].map(|v| v as i32);
+    if r > g + 14 && g > b + 14 && (80..200).contains(&b) && r < 238 { at + low } else { at }
 }
 /// It has said that it will not.
 fn mouths(l: &Life) -> bool {
@@ -348,12 +355,12 @@ fn something_of_it_is_left_for_a_while() {
         l.go(30.0);
         assert!(l.p.wears().is_none(), "{}: in bed", d.name);
         let mut l = afternoon();
-        l.p.memory.mark = Some((k, l.now.unix + 20.0));
+        *l.p.memory.left(k) = Some((k, l.now.unix + 20.0));
         until(&mut l, 1.0, |l| l.p.wears() == Some(k));
         until(&mut l, 21.5, |l| l.p.wears().is_none());
         assert!((300.0..=8.0 * HOUR).contains(&secs), "{}: for {secs} s", d.name);
         // A clock that was wrong when that was written down does not leave it there for good.
-        l.p.memory.mark = Some((k, l.now.unix + 9e6));
+        *l.p.memory.left(k) = Some((k, l.now.unix + 9e6));
         l.restart(5.0);
         l.go(10.0);
         assert!(l.p.wears().is_none(), "{}: for ever", d.name);
@@ -420,7 +427,7 @@ fn whoever_does_not_wait_does_not_have_to() {
             let mut then = what;
             match how {
                 0 => {
-                    let at = l.belly();
+                    let at = belly(&mut l);
                     l.p.pointer(Pointer::Down(at));
                     l.step(1.0 / 60.0);
                     l.p.pointer(Pointer::Up(at));
@@ -447,20 +454,22 @@ fn whoever_does_not_wait_does_not_have_to() {
 }
 
 /// Every way to let them wait, before everything: it has heard them, that can be seen; it is over within three seconds, and it goes on
-/// with what they have chosen without a jerk.
+/// with what they have chosen without a jerk. (Only the first time in its life that it has the tub on its head it is a little longer: that is
+/// the time they have to knock at it.)
 #[test]
 fn every_way_to_let_them_wait_is_soon_over() {
     let mut tried = 0;
-    for id in wishes() {
+    for (id, first) in wishes().into_iter().flat_map(|id| [(id, false), (id, true)]) {
         let name = named(id);
-        for way in ways(name) {
+        for way in ways(name).filter(|w| !first || *w == "bath.lid") {
             let what = format!("{way} before {name}");
             let mut l = afternoon();
+            l.p.memory.knows = if first { 0 } else { Memory::KNOCKED };
             let was = *l.p.pose();
             l.p.play(by_name("balk", &format!("{way},{name}")).expect(&what), 0.3);
             l.forget();
             until(&mut l, 0.9, |l| other(l.p.pose(), &was) || !l.said.is_empty());
-            let took = until(&mut l, 3.1, |l| does(l, id));
+            let took = until(&mut l, if first { 4.4 } else { 3.1 }, |l| does(l, id));
             // (With its own things in its wings it may leave out the words: that it judges the book by its cover is seen.)
             assert!(took > 0.5 && l.said.len() <= 2 && (way.contains('.') || !l.said.is_empty()), "{what}: {took} s, {:?}", l.said);
             l.go(1.0);
@@ -471,6 +480,72 @@ fn every_way_to_let_them_wait_is_soon_over() {
     assert!(tried >= 6, "only {tried} of them were tried");
 }
 
+/// What it says from now on, for so many seconds; and how long all of it stood there, from its last letter until it began to leave, or until
+/// something else took its place.
+fn hears(l: &mut Life, secs: f64) -> Vec<(String, f64)> {
+    let (mut all, mut was, mut since) = (vec![], None::<String>, l.now.unix);
+    for _ in 0..(secs * 60.0) as usize {
+        l.step(1.0 / 60.0);
+        let now = l.p.words().map(str::to_string);
+        if now == was {
+            continue;
+        }
+        if let Some(w) = was {
+            // (It takes 0.22 s to leave.)
+            let stood = l.now.unix - since - written(&w) - if now.is_none() { 0.22 } else { 0.0 };
+            all.push((w, stood));
+        }
+        (was, since) = (now, l.now.unix);
+    }
+    all
+}
+
+/// The funniest thing that it says is the last before it gives in, or while it does it already. Whatever they have chosen, whichever way it
+/// lets them wait, and however well they know that by now: nobody takes its words away before people have had a second for them, neither
+/// it with its next ones nor the thing itself with its first ones; nor are those cut short for that.
+#[test]
+fn what_it_has_grumbled_is_read_before_the_deed_has_a_word() {
+    let mut short = std::collections::BTreeMap::<String, (f64, usize)>::new();
+    let (mut grumbles, mut said) = (0, 0);
+    let mut looks = |what: &str, all: Vec<(String, f64)>| {
+        for (words, stood) in all {
+            said += 1;
+            if stood < 0.95 {
+                let e = short.entry(format!("{what}: {words}")).or_insert((9.0, 0));
+                *e = (e.0.min(stood), e.1 + 1);
+            }
+        }
+    };
+    for id in wishes() {
+        let name = named(id);
+        for way in ways(name) {
+            for seed in 0..3 {
+                let mut l = afternoon();
+                l.p.rng = Rng::new(seed);
+                l.p.memory.knows |= Memory::KNOCKED;
+                l.p.play(by_name("balk", &format!("{way},{name}")).unwrap(), 0.3);
+                looks(&format!("{way} before {name}"), hears(&mut l, 14.0));
+                grumbles += 1;
+            }
+        }
+        // As people meet it: it may only say so. And whoever has often waited for it waits no longer than he has to.
+        for waits in [1, 99] {
+            for seed in 0..8 {
+                let mut l = afternoon();
+                l.p.rng = Rng::new(1000 + seed);
+                l.p.memory.knows |= Memory::KNOCKED;
+                knows(&mut l.p);
+                l.p.memory.sulks.waits = waits;
+                l.p.command(id);
+                looks(&format!("{name}, waited {waits} times"), hears(&mut l, 14.0));
+                grumbles += usize::from(mouths(&l) || l.did(BALK));
+            }
+        }
+    }
+    assert!(short.is_empty(), "{short:#?}");
+    assert!(grumbles > 100 && said > 2 * grumbles, "{grumbles} times, {said} lines");
+}
+
 /// Carried off in the middle of that: it does it where they put it down.
 #[test]
 fn it_does_not_forget_it_in_the_air() {
@@ -478,7 +553,7 @@ fn it_does_not_forget_it_in_the_air() {
         let mut l = afternoon();
         waits(&mut l, what);
         l.go(0.5);
-        let at = l.belly();
+        let at = belly(&mut l);
         l.p.pointer(Pointer::Down(at));
         for i in 1..=30 {
             l.p.pointer(Pointer::Move(at - Vec2::new(5.0 * i as f32, 5.0 * i as f32)));
@@ -812,6 +887,45 @@ fn what_it_had_stays_on_the_ground() {
         l.go(1.0);
         let (last, feet) = low(&mut l);
         assert!(last < feet + 0.3 * u, "{name}: a second later something is still there");
+    }
+}
+
+/// Hidden while a hand is on it (somebody chooses that with another finger, or with the keys), and called back a moment later: there is a tiny
+/// duck, and it grows. Nothing of what they were doing hangs in the air before that, and no word of it.
+#[test]
+fn called_out_of_hiding_it_brings_nothing_along() {
+    let comes = |what: Option<u32>, secs: f64, hidden: usize| {
+        let mut l = afternoon();
+        if let Some(what) = what {
+            l.p.play(by_name("do", named(what)).or_else(|| by_name(named(what), "")).unwrap(), 0.3);
+        }
+        (0..(secs * 60.0) as usize).for_each(|_| l.step(1.0 / 60.0));
+        let at = belly(&mut l);
+        l.p.pointer(Pointer::Down(at));
+        l.step(1.0 / 60.0);
+        l.p.command(id::HIDE);
+        until(&mut l, 0.1, |l| l.asked.contains(&Ask::Hide));
+        l.p.hidden = true;
+        // (Where nobody sees it, both shells take a long step now and then.)
+        (0..hidden).for_each(|_| l.step(0.25));
+        l.p.command(id::SHOW);
+        until(&mut l, 0.1, |l| l.asked.contains(&Ask::Show));
+        l.p.hidden = false;
+        (0..12).map(|_| {
+            let seen = (covers(&mut l), l.p.words().map(str::to_string));
+            l.step(1.0 / 60.0);
+            seen
+        }).collect::<Vec<_>>()
+    };
+    for hidden in [1, 6] {
+        let plain = comes(None, 1.0, hidden);
+        for what in wishes() {
+            for secs in [2.5, 6.0, 11.0] {
+                let all = comes(Some(what), secs, hidden);
+                let more = all.iter().zip(&plain).map(|(a, b)| a.0 - b.0).fold(0.0, f32::max);
+                assert!(more < 0.08 && all.iter().all(|a| a.1.is_none()), "{} after {secs} s, hidden for {hidden} steps: {more} too much, {all:?}, and without it {plain:?}", named(what));
+            }
+        }
     }
 }
 

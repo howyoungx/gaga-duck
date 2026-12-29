@@ -137,6 +137,10 @@ impl Huff {
     pub fn stops(&self) -> bool {
         self.now.t < self.secs() && self.spent < MOST
     }
+    /// Nobody sees its face just now: it goes on at once.
+    pub fn drops(&mut self) {
+        self.now.t = self.now.t.max(LOOKS + LAUGHS);
+    }
     /// How much of it there is.
     fn k(&self) -> f32 {
         let secs = self.secs();

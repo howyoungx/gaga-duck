@@ -972,3 +972,46 @@ fn its_picture_is_no_larger_than_it_has_to_be() {
         assert!(h < (high + 0.03) * unit, "{with}: it is {} high, and not {high}", h / unit);
     }
 }
+
+/// Somebody has drawn a face on its belly, and at the end it sits in the pot up to its neck: no line of that face is on the front of the pot, or
+/// on the ground before it.
+#[test]
+fn what_is_drawn_on_it_stays_in_the_pot() {
+    let belly = DEEDS.iter().position(|d| d.name == "belly").unwrap();
+    for (end, scale) in [("early", 1.0), ("early", 2.0), ("chicks", 1.0), ("chicks", 2.0)] {
+        // The same picture twice, and only one of the two has a face there.
+        let mut both = [true, false].map(|face| {
+            let mut l = begins(&format!("yours+{end}"), Area { w: 1920.0 * scale, h: 1040.0 * scale, scale, ..common::DESK }, Means::Desk);
+            l.p.memory.skin = face.then_some((belly, l.now.unix + 1200.0));
+            l
+        });
+        let lines = |both: &mut [Life; 2]| {
+            let [a, b] = both.each_mut().map(picture);
+            let by = a.0 - b.0;
+            a.2.iter().enumerate().filter(|(i, p)| {
+                let (x, y) = ((i % a.1) as f32 + by.x, (i / a.1) as f32 + by.y);
+                let q = if x >= 0.0 && y >= 0.0 && (x as usize) < b.1 { b.2.get(y as usize * b.1 + x as usize).copied().unwrap_or_default() } else { [0; 4] };
+                p[3] > 120 && (0..4).any(|c| (p[c] - q[c]).abs() > 40)
+            }).count()
+        };
+        let (mut lost, mut seen, mut looks) = (vec![], 0, 0);
+        for n in 0..2400 {
+            for l in &mut both {
+                l.p.rng = Rng::new(n);
+                l.step(1.0 / 60.0);
+            }
+            let there = both[0].p.pose().at.y < -0.3;
+            if there && n % 6 == 0 {
+                looks += 1;
+                lost.extend(Some((n as f32 / 60.0, lines(&mut both))).filter(|l| l.1 > 0));
+            } else if n % 40 == 0 {
+                seen = seen.max(lines(&mut both));
+            }
+            if looks > 0 && !there {
+                break;
+            }
+        }
+        assert!(lost.is_empty(), "{end}, {scale}: pixels of it that nobody should see (after so many seconds): {lost:?}");
+        assert!(seen > 100 && looks > 8, "{end}, {scale}: {seen} pixels of it before; {looks} looks at it in the pot");
+    }
+}

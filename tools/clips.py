@@ -1,4 +1,5 @@
-"""The second half of clips.sh: the scenes, and how they become clips. Needs ffmpeg, Pillow and numpy."""
+"""The second half of clips.sh: the scenes, and how they become clips. It fails at the end when anything in them is cut off at a side.
+Needs ffmpeg, Pillow and numpy."""
 import json, re, subprocess, sys, tempfile
 from pathlib import Path
 
@@ -26,13 +27,13 @@ def rubs(since, till, x, y, wide):
 
 
 SCENES = {
-    'cheek':   ('cbdfc0', 720, 640, 56, -0.3, 3.85, 'idle zoom=2.55 drag=0.35:0.52,1.08>0.95:1.0,1.02>1.35:1.12,1.06>1.55:1.1,1.04'),
-    'lift':    ('bfe0de', 560, 1080, 120, -0.3, 4.95, 'idle zoom=2.05 drag=0.35:0.04,1.72>0.75:0.1,2.4>1.25:0.35,3.5>1.75:-0.35,3.6>2.25:0.3,3.5>2.65:0,3.3>3.15:0.04,2.68>3.25:0.04,2.63 point=3.45:0,1.3'),
+    'cheek':   ('cbdfc0', 720, 640, 56, -0.3, 3.85, 'idle zoom=2.3 drag=0.35:0.52,1.08>0.95:1.0,1.02>1.35:1.12,1.06>1.55:1.1,1.04'),
+    'lift':    ('bfe0de', 560, 1080, 120, -0.3, 4.95, 'idle zoom=1.8 drag=0.35:0.04,1.72>0.75:0.1,2.4>1.25:0.35,3.5>1.75:-0.35,3.6>2.25:0.3,3.5>2.65:0,3.3>3.15:0.04,2.68>3.25:0.04,2.63 point=3.45:0,1.3'),
     # (With this seed it does not say anything: its bubble would stick out above.)
-    'beak':    ('f7cdbd', 560, 500, 46, -0.3, 4.95, 'idle seed=6 zoom=1.88 tap=0.35:0,1.15 drag=1.85:0,1.15>2.65:0.03,1.15 point=2.85:0,1.3'),
-    'belly':   ('cbdff0', 560, 500, 46, -0.3, 3.45, 'idle zoom=1.95 drag=0.35:0.1,0.5>0.65:0.02,0.62>0.95:0.05,0.6 point=1.15:0,1.3'),
-    'wing':    ('f0e2c4', 560, 500, 46, -0.3, 3.25, 'idle zoom=1.95 drag=0.35:0.72,0.5>0.65:0.98,0.62>0.85:1.0,0.64 point=1.05:0,1.3'),
-    'foot':    ('bfe0de', 560, 500, 46, -0.3, 3.25, 'idle zoom=1.95 drag=0.35:0.27,0.08>0.65:0.52,0.02>0.85:0.55,0.02 point=1.05:0,1.3'),
+    'beak':    ('f7cdbd', 560, 500, 46, -0.3, 4.95, 'idle seed=6 zoom=1.7 tap=0.35:0,1.15 drag=1.85:0,1.15>2.65:0.03,1.15 point=2.85:0,1.3'),
+    'belly':   ('cbdff0', 560, 500, 46, -0.3, 3.45, 'idle zoom=1.7 drag=0.35:0.1,0.5>0.65:0.02,0.62>0.95:0.05,0.6 point=1.15:0,1.3'),
+    'wing':    ('f0e2c4', 560, 500, 46, -0.3, 3.25, 'idle zoom=1.7 drag=0.35:0.72,0.5>0.65:0.98,0.62>0.85:1.0,0.64 point=1.05:0,1.3'),
+    'foot':    ('bfe0de', 560, 500, 46, -0.3, 3.25, 'idle zoom=1.7 drag=0.35:0.27,0.08>0.65:0.52,0.02>0.85:0.55,0.02 point=1.05:0,1.3'),
     # (With this seed it says thank you in its own way.)
     'feed':    ('cbdfc0', 560, 500, 46, -0.3, 7.0, 'feed with=0 seed=9 zoom=1.5 lead=0:2.2,1.9>0.55:1.35,1.9>0.9:1.3,1.15>1.25:1.3,1.2>1.8:2.2,1.6 point=5.5:0,1.3'),
     # Every press is right on time (crates/core/src/acts/rope/rules.rs), and the one at 4.457 shows off: so the rope turns gold.
@@ -41,19 +42,19 @@ SCENES = {
     'catch':   ('f7cdbd', 1000, 526, 60, 10.0, 17.6, 'catch with=itself seed=1 zoom=1.1'),
     # Out comes the stick, and it says that there will be ten. Down with it, and let go: two honest ones, and then with every lift a
     # bite is gone. The cross, and there was nothing.
-    'gym':     ('cbdfc0', 800, 560, 52, -0.3, 7.5, 'do with=gym did=gym:3,120 seed=5 zoom=1.65 drag=1.9:0,0.8>2.05:0,0.7 drag=2.75:0,0.8>2.9:0,0.7 drag=3.6:0,0.85>3.75:0,0.72 drag=4.5:0,0.85>4.65:0,0.72 drag=5.4:0,0.85>5.55:0,0.72 tap=6.95:1.35,2.05 point=7.1:0,1.3'),
+    'gym':     ('cbdfc0', 800, 560, 52, -0.3, 7.5, 'do with=gym did=gym:3,120 seed=5 zoom=1.5 drag=1.9:0,0.8>2.05:0,0.7 drag=2.75:0,0.8>2.9:0,0.7 drag=3.6:0,0.85>3.75:0,0.72 drag=4.5:0,0.85>4.65:0,0.72 drag=5.4:0,0.85>5.55:0,0.72 tap=6.95:1.35,2.05 point=7.1:0,1.3'),
     # An umbrella, seen from its side of the book, is a bowl. Then somebody turns the pages too fast, up to the fish; and once more, and
     # that lets go of its beak.
     'read':    ('cbdff0', 800, 560, 52, 1.9, 11.3, 'do with=read,umbrella+smile did=read:1,3 seed=9 zoom=1.65 tap=2.2:0.42,0.2 tap=6.1:0.42,0.2 tap=6.3:0.42,0.2 tap=6.5:0.42,0.2 tap=6.7:0.42,0.2 tap=6.9:0.42,0.2 tap=8.6:0.42,0.2'),
     # Its eyes are shut, so nobody can see it. Found all the same, it is a thing that lies on the desktop, and says that it is no duck.
-    'hide':    ('f7cdbd', 800, 560, 52, 1.0, 9.2, 'do with=hide,box born=1 seed=3 zoom=1.65 tap=3.2:0.2,1.0 tap=6.2:0.0,0.3 tap=7.2:0.0,0.3'),
+    'hide':    ('f7cdbd', 800, 560, 62, 1.0, 9.2, 'do with=hide,box born=1 seed=3 zoom=1.5 tap=3.2:0.2,1.0 tap=6.2:0.0,0.3 tap=7.2:0.0,0.3'),
     # Leave for its left foot, and that goes on the desk. Then it wants to be approved itself.
     'work':    ('f0e2c4', 800, 560, 52, 0.4, 9.3, 'do with=work,none+给左脚放假+face did=work:2,9,1 born=1 zoom=1.6 tap=2.6:0.1,0.62 tap=6.25:0.05,1.40'),
     # Foam at its cheeks makes a lion of it, foam at its chin an old man.
     'bath':    ('bfe0de', 800, 560, 52, 4.0, 14.0, f'do with=bath,tower+stays+sinks did=bath:3,5,0 born=1 seed=2 zoom=1.6 lead={rubs(4.7, 6.7, 0.66, 1.15, 0.18)} lead={rubs(9.3, 11.55, 0, 0.95, 0.3)}'),
-    # The crayon dots two eyes and leaves the mouth to a finger; and the mouth speaks at once. "The one upstairs is bragging." "Who
-    # is that down there?" "The one downstairs."
-    'paint':   ('cbdfc0', 800, 560, 46, 0.3, 13.2, 'do with=belly,hush born=1 seed=1 zoom=1.42 drag=2.6:-0.31,0.53>2.7:-0.23,0.46>2.8:-0.15,0.41>2.9:-0.08,0.38>3.0:0,0.37>3.1:0.08,0.38>3.2:0.15,0.42>3.3:0.23,0.47>3.4:0.31,0.55'),
+    # The crayon dots two eyes and leaves the mouth to a finger; and the mouth speaks at once. "The one upstairs is bragging." While that
+    # hangs there the finger raises one of its eyebrows. "That's enough." "One more."
+    'paint':   ('cbdfc0', 800, 560, 46, 0.3, 13.2, 'do with=belly,hush born=1 seed=1 zoom=1.3 drag=2.6:-0.31,0.53>2.7:-0.23,0.46>2.8:-0.15,0.41>2.9:-0.08,0.38>3.0:0,0.37>3.1:0.08,0.38>3.2:0.15,0.42>3.3:0.23,0.47>3.4:0.31,0.55 drag=8.6:0.13,0.92>8.7:0.19,0.98>8.8:0.26,1.0>8.9:0.34,0.99>9.0:0.42,0.93'),
     # The hand goes, and its head goes with it.
     'stuck':   ('bfe0de', 560, 500, 46, -0.3, 2.7, 'daily with=stuck,pops seed=9 zoom=1.6 hover=-0.2:0.25,1.9>0.05:0.3,1.92>0.5:1.2,2.05>0.8:1.45,2.2 point=1.6:0,1.3'),
     # It says no and turns its back, and its tail wags. Then its feet have set off, and the chicks come with the rope. One jump.
@@ -65,29 +66,39 @@ SCENES = {
     # Nobody has cared for it for hours: it sits there, sighs, looks up at whoever is there, and down again.
     'low':     ('e8dcb4', 440, 640, 56, 2.1, 13.4, 'wilt mood=62 zoom=1.6'),
     # Its bundle, its letter, a last look, and into the reeds; what stays behind.
-    'leave':   ('f1b797', 440, 640, 56, 4.4, 20.8, 'leave mood=0 hour=15 at=0.55,0.667 zoom=1.4'),
-    'back':    ('cba9ba', 440, 640, 56, 9.3, 23.4, 'back mood=50 hour=17 zoom=1.5'),
-    # Its cap first; then over to the bed, out of the slippers, and the quilt up to its chin.
-    'night':   ('323f6e', 440, 640, 124, 2.2, 19.0, 'sleep hour=22.6 zoom=1.17'),
+    'leave':   ('f1b797', 440, 640, 68, 4.4, 20.8, 'leave mood=0 hour=15 at=0.55,0.667 zoom=1.4'),
+    'back':    ('cba9ba', 440, 640, 68, 9.3, 23.4, 'back mood=50 hour=17 zoom=1.5'),
+    # The bed drops in; its cap, up into the bed, out of the slippers, and the quilt up to its chin. (On a screen that is hardly wider than the
+    # picture, as on a telephone: there the bed stands right behind it, and all of it is in the picture from the first moment. The second
+    # screen is there because beside the last one it is dark.)
+    'night':   ('323f6e', 440, 640, 124, 0.7, 19.6, 'sleep hour=22.6 zoom=1 screen=444,640 beside=300,640 spot=222,516'),
     # What it does when nobody looks: from one quiet moment to the next that looks like it.
-    'butterfly': ('f7cdbd', 480, 500, 46, 2.4, 11.4, 'big with=butterfly zoom=1.75'),
+    'butterfly': ('f7cdbd', 480, 500, 46, 2.4, 11.4, 'big with=butterfly zoom=1.6'),
     'book':      ('f0e2c4', 480, 500, 46, 5.9, 17.6, 'big with=book zoom=1.75'),
     'cocoa':     ('cbdfc0', 480, 500, 46, 5.33, 15.0, 'big with=cocoa zoom=1.75'),
     'flower':    ('cbdff0', 480, 500, 46, -0.3, 15.9, 'big with=flower zoom=1.6'),
-    'bubbles':   ('f7cdbd', 480, 500, 46, -0.3, 17.6, 'big with=bubbles zoom=1.45'),
-    'snow':      ('f0e2c4', 480, 500, 46, -0.3, 17.8, 'big with=snow zoom=1.22'),
+    'bubbles':   ('f7cdbd', 480, 500, 46, -0.3, 17.6, 'big with=bubbles zoom=1.1'),
+    'snow':      ('f0e2c4', 480, 500, 46, -0.3, 17.8, 'big with=snow zoom=1.02'),
     # (The whole pool, down to its near edge.)
-    'upend':     ('bfe0de', 480, 500, 60, -0.3, 6.6, 'big with=upend zoom=1.65'),
+    'upend':     ('bfe0de', 480, 500, 60, -0.3, 6.6, 'big with=upend zoom=1.6'),
 }
 # What stands there until the clip plays, or instead of it, is its first picture; here it is that of a better moment (seconds).
-POSTER = {'cheek': 1.4, 'lift': 1.1, 'beak': 3.9, 'belly': 0.9, 'wing': 0.8, 'foot': 0.8, 'feed': 1.93, 'gym': 5.95, 'read': 7.4, 'hide': 2.66, 'work': 8.75, 'bath': 9.25, 'paint': 8.4, 'stuck': 0.4, 'balk': 0.9, 'flower': 14.3, 'bubbles': 13.6, 'snow': 11.0, 'upend': 2.6, 'night': 18.6}
+POSTER = {'cheek': 1.4, 'lift': 1.1, 'beak': 3.9, 'belly': 0.9, 'wing': 0.8, 'foot': 0.8, 'feed': 1.93, 'gym': 5.95, 'read': 7.4, 'hide': 2.66, 'work': 8.75, 'bath': 9.25, 'paint': 11.85, 'stuck': 0.4, 'balk': 0.9, 'flower': 14.3, 'bubbles': 13.6, 'snow': 11.0, 'upend': 2.6, 'night': 19.5}
 # So far beside its spot is the middle of the picture (duck units); or when it is where, for a camera that goes along.
 ASIDE = {
-    'low': 0.03, 'edge': -0.68, 'flower': 0.24, 'bubbles': -0.25,
-    'leave': [(8.0, 0.1), (11.4, 1.75), (14.0, 1.85), (16.0, 2.3), (17.8, 2.2), (19.8, -0.34)],
-    'back': [(11.0, -2.3), (13.0, -1.9), (15.8, -0.1), (17.0, 0.0)],
-    'night': [(5.8, 1.0), (8.3, 2.6), (9.0, 2.6), (10.4, 3.37)],
+    'low': 0.03, 'edge': -0.68, 'flower': 0.15, 'upend': 0.07,
+    'leave': [(8.0, 0.1), (11.4, 1.75), (13.0, 1.85), (15.4, 2.6), (17.8, 2.6), (19.8, -0.34)],
+    'back': [(12.0, -2.7), (16.6, 0.0)],
+    'night': [(8.0, 0.085), (10.0, 0.31)],
+    'bubbles': [(7.4, -0.25), (9.4, -0.7), (10.2, -0.7), (12.2, -0.25)],
 }
+
+
+# Whatever a clip shows is all in the picture: nothing comes nearer to a side than so many pixels, or it is cut off there. Except where the
+# scene itself goes out through that side: the edge of the screen, the hand with the food, the way to the reeds and back.
+CLEAR = 4
+OPEN = {'edge': ['right'], 'feed': ['right'], 'leave': ['left', 'right'], 'back': ['left', 'right']}
+CUT = []        # what is cut off in the clips made so far
 
 
 def aside(name, t):
@@ -149,6 +160,19 @@ def dot(im, x, y, r, seen):
         im.paste(colour, at, mask.point(lambda v: int(v * seen * much)))
 
 
+def sides(frames, colour):
+    """How far everything stays away from each side of the picture where it comes nearest (pixels), and in which picture that is."""
+    back, near = np.array([int(colour[i:i + 2], 16) for i in (0, 2, 4)], np.float32), {}
+    for i, f in enumerate(frames):
+        there = np.abs(f - back).max(axis=2) > 10
+        if not there.any():
+            continue
+        across, up = np.flatnonzero(there.any(axis=0)), np.flatnonzero(there.any(axis=1))
+        for side, n in zip(('left', 'right', 'top', 'foot'), (across[0], f.shape[1] - 1 - across[-1], up[0], f.shape[0] - 1 - up[-1])):
+            near[side] = min(near.get(side, (n, i)), (n, i))
+    return near
+
+
 def clip(name):
     colour, w, h, foot, start, end, args = SCENES[name]
     unit = 100 * float(re.search(r'zoom=([\d.]+)', args)[1])
@@ -172,6 +196,8 @@ def clip(name):
     small = [f[::8, ::8] for f in frames]
     n = min(range(round((end - start) * FPS), len(frames) + 1), key=lambda n: sum(((small[n - FADE + i] - small[i]) ** 2).mean() for i in range(FADE)))
     frames, end = frames[:n], start + n / FPS
+    near = sides(frames, colour)
+    CUT.extend(f'{name}: the {side} at {start + i / FPS:.2f} s' for side, (n, i) in near.items() if n < CLEAR and side not in OPEN.get(name, ()))
     # The last pictures melt into the first ones, which are left out at the beginning: no jump when it starts over.
     for i in range(FADE):
         k = (i + 1) / (FADE + 1)
@@ -189,7 +215,7 @@ def clip(name):
     late = start + FADE / FPS
     still = round((POSTER.get(name, late) - late) * FPS)
     Image.fromarray(frames[still]).save(CLIPS / f'{name}.webp', quality=84, method=6)
-    print(f'{name}: {len(frames) / FPS:.1f} s, {w}x{h}, {out.stat().st_size / 1024:.0f} KB')
+    print(f'{name}: {len(frames) / FPS:.1f} s, {w}x{h}, {out.stat().st_size / 1024:.0f} KB; free at the', ', '.join(f'{side} {n}' for side, (n, _) in near.items()))
     return [[round(t - late, 2), *what] for t, *what in cues if late <= t < end]
 
 
@@ -240,3 +266,5 @@ if __name__ == '__main__':
             cues = json.loads(file.read_text()) if file.exists() else {}
             cues[name] = heard
             file.write_text(json.dumps({k: cues[k] for k in SCENES if k in cues}, separators=(',', ':')) + '\n')
+    if CUT:
+        sys.exit('cut off, so make it smaller or move it (SCENES, ASIDE):\n   ' + '\n   '.join(CUT))

@@ -5,8 +5,9 @@
 //! The calendar is no act. Like the weather it belongs to the pet: it stands there whatever the duck does, as long as that
 //! leaves room for it. The acts in here are what the duck does with it.
 use super::keys::{gaze, grin, k, osc, wave, wig, wings, UP};
+use super::sign;
 use super::walk::Legs;
-use super::{gesture, Act, Ctx, Flow, Room};
+use super::{gesture, Act, Ctx, Flow, Room, Touch};
 use crate::canvas::Canvas;
 use crate::face::Eye;
 use crate::fx;
@@ -191,8 +192,11 @@ fn fits(act: &str) -> bool {
 }
 
 /// Puts the calendar up, goes on with it, takes it away. `went`: so far the duck has gone in this step (duck units, to the
-/// right).
-pub fn tend(p: &mut Pet, dt: f32, went: f32) {
+/// right and down).
+pub fn tend(p: &mut Pet, dt: f32, went: Vec2) {
+    // The paper on the ground belongs to its board for the new year: it is there as long as the duck stands in one place with that.
+    let board = p.sign.as_ref().is_some_and(|s| s.stays() && s.text() == sign::NEW_YEAR);
+    p.fx.ground(vec2(went.x, -went.y), !board || !fits(p.doing()) || went.length() > 0.01);
     let date = p.now.date();
     if p.memory.torn > date {
         // Somebody has set the clock back: that midnight is still to come.
@@ -224,7 +228,7 @@ pub fn tend(p: &mut Pet, dt: f32, went: f32) {
         p.cues.push(Cue::new(Sound::Rustle, 1.6, 0.35));
     }
     y.pressed = on;
-    let there = y.step(dt, stay, went);
+    let there = y.step(dt, stay, went.x);
     if y.tear.x >= RIPS && late(p.now, &p.memory) {
         // It will come off by itself now, whatever cuts in.
         p.memory.torn = date;
@@ -272,7 +276,7 @@ fn to(at: Vec3) -> Vec2 {
 }
 
 /// The colours of the paper it throws.
-const PAPER: [u32; 7] = [0xF0705C, 0xFFC63D, 0x5CC4F0, 0x7ED08A, 0xFF9F38, 0xB59AF0, 0xFF7F9E];
+pub(crate) const PAPER: [u32; 7] = [0xF0705C, 0xFFC63D, 0x5CC4F0, 0x7ED08A, 0xFF9F38, 0xB59AF0, 0xFF7F9E];
 /// It has the corner in its beak; the page gives way; it lands on its bottom; it sees the new page; it jumps, and is down.
 const BITES: f32 = 1.05;
 const GIVES: f32 = 2.05;
@@ -289,12 +293,17 @@ pub struct Midnight {
     strikes: bool,
     /// What it has to say: of midnight, or its greeting for the first day of the year.
     says: Option<Say>,
+    /// It has put its board for the new year away for this, and takes it out again afterwards.
+    board: bool,
     grip: Grip,
 }
 
 impl Midnight {
     pub fn new(strikes: bool, says: Option<Say>) -> Self {
-        Midnight { strikes, says, grip: Grip::default() }
+        Midnight { strikes, says, board: false, grip: Grip::default() }
+    }
+    pub fn board(self, board: bool) -> Self {
+        Midnight { board, ..self }
     }
 }
 
@@ -313,6 +322,7 @@ impl Act for Midnight {
     }
     fn step(&mut self, c: &mut Ctx) -> Flow {
         let t = c.t;
+        self.board &= !c.touches.contains(&Touch::Bare);
         let Some(year) = c.year.as_mut() else {
             // There is no page to tear off any more. It stays as it is until something else begins.
             *c.pose = c.plain;
@@ -433,8 +443,11 @@ impl Act for Midnight {
             }
             c.tell(s);
         }
-        // The last of the paper is gone.
-        if t < 7.6 { Flow::Stay } else { Flow::Done }
+        // The last of the paper is gone. (Before a board comes up people have read what it says.)
+        if t < 7.6 || self.board && t < 12.0 && c.bubble.words().is_some() {
+            return Flow::Stay;
+        }
+        if self.board { Flow::Then(Box::new(sign::Play::again(false))) } else { Flow::Done }
     }
 }
 

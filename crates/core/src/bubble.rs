@@ -26,6 +26,9 @@ const GO: f32 = 0.22;
 const OUT: f32 = 0.12;
 /// Something turns up beside it that must not be covered: it does not jump out of its way, it slides, and takes so long for that.
 const SLIDE: f32 = 0.22;
+/// Somebody draws where it hangs: so long it takes until nothing of it is seen, and until it is there again.
+const CLEARS: f32 = 0.12;
+const COMES: f32 = 0.18;
 /// The letters: when the first one comes, how long after it the next (or less, for all of them have to be there within
 /// `TALK`), and how long one of them hops. Reading is slower than that: nobody has to wait.
 const FIRST: f32 = 0.10;
@@ -194,9 +197,9 @@ pub struct Bubble {
     pub(crate) large: f32,
     t: f32,
     len: f32,
-    /// Till then nothing takes these words away; and what it was to say meanwhile, with the answer to that.
+    /// Till then nothing takes these words away; and what it was to say meanwhile.
     must: f32,
-    next: Option<(String, Option<(String, Option<Wish>)>)>,
+    next: Option<Next>,
     /// When it popped up: with the words, or when it had to go to another side.
     born: f32,
     /// The heights it floats at, and those of the head (see `Side::float`): pushed away from it at once, it comes back slowly.
@@ -227,6 +230,24 @@ pub struct Bubble {
     /// alone would have had it. And so far it had to slide from where it hung, so long ago.
     hung: Option<[Vec2; 3]>,
     slide: (Vec2, f32),
+    /// Somebody draws on its belly, in this step (see `makes_way`): so far it has got out of their way (0 to 1), and so much of it was not to
+    /// be seen in the last picture.
+    way: bool,
+    dims: f32,
+    gone: f32,
+}
+
+/// Something else has to be read first: this it says after that, with the answer to it, and in the place that was meant for it.
+#[derive(Default)]
+struct Next {
+    words: String,
+    reply: Option<(String, Option<Wish>)>,
+    light: bool,
+    aside: bool,
+    left: bool,
+    roomy: bool,
+    /// This, too, has to be read before anything else comes (see `to_read`).
+    reads: bool,
 }
 
 /// It does not vanish from one picture to the next because something else is to be said.
@@ -246,7 +267,7 @@ impl Default for Bubble {
         text::warm();
         Bubble {
             words: String::new(), reply: None, then: None, answered: false, whole: false, light: false, aside: false, left: false, roomy: false, low: None, hugs: false, ends: 0.0, large: 1.0, t: 0.0, len: 0.0, must: 0.0, next: None, born: 0.0, float: None,
-            heads: None, seen: [0.0, 0.0, f32::MAX], floor: f32::MAX, spare: [0.0; 2], short: [false; 2], set: None, good: false, size: None, before: None, face: None, place: None, last: None, old: None, hung: None, slide: (Vec2::ZERO, SLIDE),
+            heads: None, seen: [0.0, 0.0, f32::MAX], floor: f32::MAX, spare: [0.0; 2], short: [false; 2], set: None, good: false, size: None, before: None, face: None, place: None, last: None, old: None, hung: None, slide: (Vec2::ZERO, SLIDE), way: false, dims: 0.0, gone: 0.0,
         }
     }
 }
@@ -254,7 +275,7 @@ impl Default for Bubble {
 impl Bubble {
     pub fn say(&mut self, words: &str) {
         if self.t < self.must {
-            self.next = Some((words.to_string(), None));
+            self.next = Some(Next { words: words.to_string(), ..Next::default() });
             return;
         }
         self.goes();
@@ -271,7 +292,7 @@ impl Bubble {
         let stays = self.open() && self.slides() == Vec2::ZERO;
         (self.hung, self.slide) = (None, (Vec2::ZERO, SLIDE));
         let Some((tip, by)) = self.last.take().filter(|_| stays) else { return };
-        let a = self.swing().1;
+        let a = self.swing().1 * (1.0 - self.gone);
         if let Some(f) = self.face.take() {
             let from = f.mid + f.hang.tip;
             let px = if self.whole { None } else { f.talks(self.t) }.unwrap_or(f.px);
@@ -282,7 +303,7 @@ impl Bubble {
     pub fn say_and_hear(&mut self, words: &str, reply: &str, then: Option<Wish>) {
         let reply = reply.to_string();
         if self.t < self.must {
-            self.next = Some((words.to_string(), Some((reply, then))));
+            self.next = Some(Next { words: words.to_string(), reply: Some((reply, then)), ..Next::default() });
             return;
         }
         self.say(words);
@@ -329,32 +350,73 @@ impl Bubble {
     pub(crate) fn cut(&mut self) {
         (self.must, self.next) = (0.0, None);
     }
+    /// What is said now is heard now: nothing has to be read first.
+    pub(crate) fn free(&self) -> bool {
+        self.t >= self.must
+    }
     /// For so many seconds it says nothing new: what comes meanwhile is said after that.
     pub(crate) fn wait(&mut self, secs: f32) {
         self.must = self.must.max(self.t + secs);
     }
+    /// What its belly says keeps nobody waiting for longer than that.
+    pub(crate) fn brief(&mut self, secs: f32) {
+        if self.low.is_some() {
+            self.must = self.must.min(secs);
+        }
+    }
+    /// Something keeps everything waiting for so long, in this step: what stands there now goes on standing there. (What is leaving already
+    /// leaves.)
+    pub(crate) fn stands(&mut self, dt: f32) {
+        if self.len - self.t > GO {
+            self.len += dt;
+        }
+    }
+    /// Somebody draws on its belly, in this step: what hangs before that (on a telephone there is no room beside it) is not to be seen for so
+    /// long. It stays where it is, and is there again when they have done.
+    pub(crate) fn makes_way(&mut self) {
+        self.way = true;
+    }
+    /// Nothing of it was to be seen for that reason: nobody has read it meanwhile.
+    pub(crate) fn hidden(&self) -> bool {
+        self.gone > 0.0
+    }
+    /// Does this hang before its belly?
+    fn covers(&self, body: Rect, cam: &Cam) -> bool {
+        let (wide, high) = (0.66 * self.large * cam.unit, 0.86 * self.large * cam.unit);
+        body.hi.x > cam.x - wide && body.lo.x < cam.x + wide && body.hi.y > cam.y - high && body.lo.y < cam.y
+    }
     /// What it has just begun to say is said above its head or beside it, or not at all: before the belly, on a small stage, it
     /// would hide the feet, the rope, and the line on the ground that tells people more than these words.
     pub(crate) fn or_not(&mut self) {
-        // (What people wait for may still stand there: that is another matter.)
-        self.light = self.next.is_none();
+        // (What people wait for may still stand there: that is another matter, here and in the next two.)
+        match &mut self.next {
+            Some(n) => n.light = true,
+            None => self.light = true,
+        }
     }
     /// What it has just begun to say hangs beside its head from the beginning, where there is room for that: in a moment a stage unrolls
     /// around it, and what a game shows needs the sky above its head. Else these words would go somewhere else in the middle of a
     /// sentence. `left`: on that side, for on the other one something goes up in a moment, too.
     pub(crate) fn aside(&mut self, left: bool) {
-        (self.aside, self.left) = (true, left);
+        match &mut self.next {
+            Some(n) => (n.aside, n.left) = (true, left),
+            None => (self.aside, self.left) = (true, left),
+        }
     }
     /// It stands right below the edge of the screen, and there is no sky above its head: what it has just begun to say hangs beside that as
     /// long as it is there, and not before its belly. `left`: rather on that side.
     pub(crate) fn no_sky(&mut self, left: bool) {
         self.aside(left);
-        self.roomy = true;
+        match &mut self.next {
+            Some(n) => n.roomy = true,
+            None => self.roomy = true,
+        }
     }
-    /// Its belly is turned away from people: whatever that was saying is over, and what its beak has to say comes at once.
-    pub(crate) fn turned_away(&mut self) {
+    /// Its belly is turned away from people: whatever that was saying is over once it has stood there for so long, and what its beak has to say
+    /// comes at once.
+    pub(crate) fn turned_away(&mut self, secs: f32) {
         if self.low.is_some() && self.len - self.t > GO {
-            (self.must, self.len) = (0.0, self.t + GO);
+            (self.must, self.len) = (0.0, self.len.min(self.t.max(secs) + GO));
         }
     }
     /// What it has just begun to say can be read at once: there is no time to listen.
@@ -385,6 +447,32 @@ impl Bubble {
         // (What has not even begun to open does not come at all.)
         let goes = if self.t < 0.035 { 0.0 } else { GO };
         self.len = self.len.min((self.t + goes).max(self.must));
+    }
+    /// So long what it says must still stand there: people have a second for it, from its last letter on. (Those come one after the other,
+    /// with a little breath after every mark.)
+    #[optimize(size)]
+    pub(crate) fn unread(&self) -> f32 {
+        let all: f32 = self.words().unwrap_or("").chars().map(|l| if "，。！？；：…～".contains(l) { 3.0 } else { 1.0 }).sum();
+        if all == 0.0 { 0.0 } else { (1.35 + (all - 3.0) * (0.62 / all).min(0.045) - self.t).max(0.0) }
+    }
+    /// What it has just begun to say stands there until people have read it: what else is to be said meanwhile is said after that.
+    pub(crate) fn to_read(&mut self) {
+        match &mut self.next {
+            Some(n) => n.reads = true,
+            None => self.wait(self.unread()),
+        }
+    }
+    /// What is to be said as soon as that has been read.
+    pub(crate) fn to_say(&self) -> Option<&str> {
+        self.next.as_ref().map(|n| n.words.as_str())
+    }
+    /// What it says goes as soon as people have read it.
+    pub(crate) fn hush_read(&mut self) {
+        let left = self.unread();
+        if left > 0.0 {
+            self.wait(left + GO);
+        }
+        self.hush();
     }
     fn open(&self) -> bool {
         self.t < self.len
@@ -431,14 +519,20 @@ impl Bubble {
     }
     pub fn step(&mut self, dt: f32) {
         self.t += dt;
+        self.dims = (self.dims + if std::mem::take(&mut self.way) { dt / CLEARS } else { -dt / COMES }).clamp(0.0, 1.0);
         self.old = self.old.take().map(|o| Old { t: o.t + dt, ..o }).filter(|o| o.t < OUT);
         self.slide.1 += dt;
         if self.t >= self.must {
             self.must = 0.0;
-            match self.next.take() {
-                Some((words, Some((reply, then)))) => self.say_and_hear(&words, &reply, then),
-                Some((words, None)) => self.say(&words),
-                None => {}
+            if let Some(n) = self.next.take() {
+                match n.reply {
+                    Some((reply, then)) => self.say_and_hear(&n.words, &reply, then),
+                    None => self.say(&n.words),
+                }
+                (self.light, self.aside, self.left, self.roomy) = (n.light, n.aside, n.left, n.roomy);
+                if n.reads {
+                    self.to_read();
+                }
             }
         }
         for ((at, head), out) in self.float.iter_mut().flatten().zip(AWAY) {
@@ -448,7 +542,7 @@ impl Bubble {
     }
     pub fn pace(&self) -> f32 {
         let floats = self.float.zip(self.set.as_ref()).is_some_and(|(f, (_, side, _))| (f[side.float()].0 - f[side.float()].1).abs() > 0.004);
-        let still = self.t > self.born + POP && self.t > FIRST + TALK + HOP && self.len - self.t > GO + 0.05 && !floats && self.old.is_none() && self.slides() == Vec2::ZERO;
+        let still = self.t > self.born + POP && self.t > FIRST + TALK + HOP && self.len - self.t > GO + 0.05 && !floats && self.old.is_none() && self.slides() == Vec2::ZERO && self.dims.fract() == 0.0;
         if self.open() && !still { 60.0 } else { 0.0 }
     }
     /// So far it still is from where it is to hang.
@@ -569,6 +663,8 @@ impl Bubble {
         let fit = if by == Mat2::IDENTITY { 1.0 } else { ((high - tip) / a1).min((low - tip) / a0).min_element().min(1.0) };
         by = by * fit;
         self.short = [tip.y + a0.y * fit < 0.5, tip.y + a1.y * fit > c.h as f32 - 0.5];
+        self.gone = if self.dims > 0.0 && self.covers(Rect::around(tip - face.hang.tip, face.set.half), cam) { self.dims } else { 0.0 };
+        let a = a * (1.0 - self.gone);
         if by == Mat2::IDENTITY {
             let corner = (tip - from).round();
             tip = corner + from;
@@ -1386,20 +1482,40 @@ mod tests {
         }
     }
 
-    /// Its belly is turned away from people: what that was saying is over at once, and what its beak says is not.
+    /// Its belly is turned away from people: what that was saying is over at once, or as soon as it could be read, and what its beak says is
+    /// not.
     #[test]
     fn a_belly_that_nobody_sees_is_silent() {
-        let after = |low: bool| {
+        let after = |low: bool, read: f32, secs: f32| {
             let mut b = Bubble::default();
             if low { b.mutter("它脸红了。", 1.0) } else { b.say("今天也很圆。") }
             b.step(0.5);
-            for _ in 0..30 {
-                b.turned_away();
+            for _ in 0..(secs * 60.0) as usize {
+                b.turned_away(read);
                 b.step(1.0 / 60.0);
             }
             b.words().is_some()
         };
-        assert_eq!([after(true), after(false)], [false, true]);
+        assert_eq!([after(true, 0.0, 0.5), after(false, 0.0, 0.5)], [false, true]);
+        assert_eq!([after(true, 1.5, 0.9), after(true, 1.5, 1.5)], [true, false]);
+    }
+
+    /// What its belly says keeps its beak waiting for less long where that is asked for; what its beak says stands as long as ever.
+    #[test]
+    fn its_belly_makes_way_for_its_beak() {
+        let comes = |low: bool| {
+            let mut b = Bubble::default();
+            if low { b.mutter("它脸红了。", 1.0) } else { b.say("今天也很圆。") }
+            b.wait(2.2);
+            b.say("你盖章，我点头。");
+            (0..180).find(|_| {
+                b.brief(1.5);
+                b.step(1.0 / 60.0);
+                b.words() == Some("你盖章，我点头。")
+            })
+        };
+        let [low, high] = [comes(true), comes(false)].map(|n| n.unwrap() as f32 / 60.0);
+        assert!((1.4..1.6).contains(&low) && high > 2.1, "{low} {high}");
     }
 
     /// When it jumps out, too far and back, its tail does not move: where there is no room for so big a jump it is a smaller one. And

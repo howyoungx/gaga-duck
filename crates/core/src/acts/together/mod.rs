@@ -47,7 +47,7 @@ mod bath;
 pub use balk::{says_no, ways, NAME as BALK};
 pub(crate) use balk::{asked, pouts, Pout};
 use huff::Huff;
-pub(crate) use mark::{tend, Worn};
+pub(crate) use mark::{painted, tend, Worn};
 use mark::Mark;
 pub(crate) use pad::Pad;
 use stop::Stop;
@@ -454,7 +454,11 @@ impl Both {
     /// Now it puts on what is left on it afterwards; from here on that is drawn by itself, also in whatever comes next.
     pub fn mark(&mut self, c: &mut Ctx) {
         if let (Some((secs, _)), false) = (DEEDS[self.deed].mark, std::mem::replace(&mut self.marked, true)) {
-            c.memory.mark = Some((self.deed, c.now.unix + secs));
+            if DEEDS[self.deed].name == "bath" {
+                // That has come off.
+                c.memory.skin = None;
+            }
+            *c.memory.left(self.deed) = Some((self.deed, c.now.unix + secs));
             c.asks.push(Ask::Save);
         }
     }

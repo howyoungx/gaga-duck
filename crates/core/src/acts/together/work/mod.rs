@@ -1443,7 +1443,8 @@ impl Work {
             self.both.recite(c, "approved");
             c.sound(Sound::Proud, 1.15, 0.45);
         }
-        if t > if self.hands > 0 { 2.75 } else { 1.75 } {
+        // (Time enough to read the longest of what it says.)
+        if t > if self.hands > 0 { 2.90 } else { 1.75 } {
             let how = self.both.ending(c);
             self.ends(c, how);
         }

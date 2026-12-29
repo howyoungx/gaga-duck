@@ -97,7 +97,7 @@ impl Pet {
             put(&format!("step.{}", d.name), p.step.to_string());
             put(&format!("on.{}", d.name), p.day.to_string());
         }
-        if let Some((d, until)) = m.mark.and_then(|(k, until)| Some((together::DEEDS.get(k)?, until))) {
+        for (d, until) in m.mark.into_iter().chain(m.skin).filter_map(|(k, until)| Some((together::DEEDS.get(k)?, until))) {
             put(&format!("mark.{}", d.name), until.to_string());
         }
         if let Some((d, day)) = m.tale.and_then(|(k, day)| Some((together::DEEDS.get(k)?, day))) {
@@ -155,7 +155,7 @@ impl Pet {
     /// Takes over what `save` wrote. Nonsense is ignored line by line. Then call `begin`: only that knows the time.
     pub fn load(&mut self, text: &str) {
         self.memory.souvenirs.clear();
-        (self.memory.deeds, self.memory.mark, self.memory.tale, self.memory.sulks) = Default::default();
+        (self.memory.deeds, self.memory.mark, self.memory.skin, self.memory.tale, self.memory.sulks) = Default::default();
         self.memory.leave = [0.0; 2];
         self.memory.trip = None;
         self.memory.gift = None;
@@ -260,7 +260,7 @@ impl Pet {
                         "last" => p.last = n,
                         "step" => p.step = n as u32,
                         "on" => p.day = n as u32,
-                        "mark" => m.mark = Some((i, n)),
+                        "mark" => *m.left(i) = Some((i, n)),
                         "tale" => m.tale = Some((i, n as u32)),
                         _ => {}
                     }

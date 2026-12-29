@@ -57,8 +57,10 @@ const QUICK: f32 = 1.6;
 /// leaves it at words.
 const TOLD: f64 = 10.0;
 const MEEK: f64 = 3.0;
-/// No longer than that it lets them wait (seconds).
+/// No longer than that it lets them wait (seconds). Once in its life it is so much longer: the first time that it has the tub on its head
+/// they need that to get there and knock (bath/aside.rs).
 const LONGEST: f32 = 3.0;
+pub(super) const ONCE: f32 = 1.5;
 /// Out of its nest it first gets onto its feet, for so long: they would not come along with it if it turned round meanwhile.
 const RISES: f32 = 0.30;
 /// They are in its menu: as long as that is open it holds its breath. So long after it has been shut it says what there is to say, and
@@ -239,7 +241,7 @@ pub fn asked(p: &mut Pet, act: Box<dyn Act>) -> Box<dyn Act> {
 }
 
 /// So many times as fast as the first time it is over when they have waited for it so often.
-fn quick(waits: u32) -> f32 {
+pub(super) fn quick(waits: u32) -> f32 {
     1.0 + (QUICK - 1.0) * smooth(KNOWN[0] as f32, KNOWN[1] as f32, waits as f32)
 }
 
@@ -251,6 +253,8 @@ pub(crate) struct Pout {
     what: &'static str,
     begun: bool,
     words: String,
+    /// And before that.
+    first: String,
     t: f32,
     /// Since when it does something else.
     gone: f32,
@@ -260,7 +264,7 @@ const GONE: f32 = 0.18;
 
 impl Pout {
     pub(super) fn new(how: Option<usize>, what: &'static str) -> Self {
-        Pout { how, what, begun: false, words: String::new(), t: 0.0, gone: 0.0 }
+        Pout { how, what, begun: false, words: String::new(), first: String::new(), t: 0.0, gone: 0.0 }
     }
 }
 
@@ -287,10 +291,15 @@ pub fn says_no(p: &mut Pet, how: &str) -> bool {
 pub(crate) fn pouts(p: &mut Pet, pose: &mut Pose, dt: f32) {
     let Some(mut q) = p.pout.take() else { return };
     let now = p.act.name();
-    if let Some(w) = p.bubble.words().filter(|w| now == NAME && *w != q.words) {
-        q.words = w.to_string();
+    if now == NAME {
+        // (The last of it may have to wait until the first has been read, and comes when it is already doing what they want.)
+        let new = p.bubble.to_say().or(p.bubble.words()).filter(|w| *w != q.words).map(str::to_string);
+        if let Some(w) = new {
+            q.first = std::mem::replace(&mut q.words, w);
+        }
     }
-    let hangs = p.bubble.words() == Some(&q.words);
+    let mine = |w: Option<&str>| w.is_some_and(|w| w == q.words || w == q.first);
+    let hangs = mine(p.bubble.words()) || mine(p.bubble.to_say());
     q.begun |= now == q.what;
     // (It may have to put its sign away first.)
     if now != q.what && now != NAME && (q.begun || now != "sign") {
@@ -364,11 +373,13 @@ impl Balk {
     }
     /// It says this about what it is going to do in a moment.
     fn tell(&mut self, c: &mut Ctx, what: Say) {
-        c.tell(what);
-        self.feet = c.bubble.words().is_some_and(|w| w.contains('脚'));
+        let words = lines::pick(what, c.bags, c.rng).0;
+        c.say(words);
+        self.feet = words.contains('脚');
         if self.then.as_ref().is_some_and(|a| staged(a.name())) {
             c.bubble.aside(true);
         }
+        c.bubble.to_read();
     }
     /// It lets them wait in one of the ways it has for everything. False: that is over.
     fn plays(&mut self, c: &mut Ctx) -> bool {
@@ -419,6 +430,13 @@ impl Balk {
     }
 }
 
+/// It says this first of all. (That it is quicker over for those who have often waited for it is no reason to say it to nobody: people read as
+/// fast as ever.)
+fn first(c: &mut Ctx, what: Say) {
+    c.tell(what);
+    c.bubble.to_read();
+}
+
 /// It turns its back on them, with its beak in the air, and its tail gives it away. Then one eye comes round: are they still there?
 /// They are. Well then.
 fn peeks(b: &Balk, c: &mut Ctx) {
@@ -434,7 +452,7 @@ fn peeks(b: &Balk, c: &mut Ctx) {
     p.squash += 0.05 * well * (1.0 - smooth(2.15, 2.4, t));
     p.wing.iter_mut().for_each(|w| w.raise += 0.45 * hold(t - 1.95, 0.35, 0.12, 0.25));
     if b.at(0.10) {
-        c.tell(Say::Balk);
+        first(c, Say::Balk);
         c.sound(Sound::Ga, 0.92, 0.6);
     }
     if b.at(1.95) {
@@ -498,7 +516,7 @@ fn deaf(b: &Balk, c: &mut Ctx) {
         }
     }
     if b.at(0.22) {
-        c.tell(Say::Deaf);
+        first(c, Say::Deaf);
     }
     if b.at(1.95) {
         c.sound(Sound::Ga, 1.08, 0.5);
@@ -585,20 +603,29 @@ impl Act for Balk {
         self.t += self.dt;
         (c.t, c.dt) = (self.t, self.dt.max(1e-4));
         c.pose.curious = 0.0;
-        let mut goes = if let Some(own) = &mut self.own { matches!(own.step(c), Flow::Stay) && self.t < LONGEST } else { self.plays(c) };
+        let mut goes = if let Some(own) = &mut self.own { matches!(own.step(c), Flow::Stay) && self.t < LONGEST + ONCE * self.quick } else { self.plays(c) };
         (c.t, c.dt) = clock;
         if self.open > 0.0 {
             goes = self.counts(c);
         }
-        // Somebody has touched it, or its things: they do not want to wait for it any longer.
-        if c.poke.is_some() || c.touches.iter().any(|t| matches!(t, Touch::Down(_))) {
+        // Somebody has touched it, or its things: they do not want to wait for it any longer. (But whoever knocks at what it hides in plays
+        // along, and is answered at once.)
+        let pressed = c.touches.iter().any(|t| matches!(t, Touch::Down(_)));
+        if pressed && self.pads() {
+            c.memory.sulks.cut = false;
+        } else if pressed || c.poke.is_some() {
             c.memory.sulks.told(c.now.unix);
+            // (Nor for its words.)
+            c.bubble.cut();
         } else if goes {
             return Flow::Stay;
         } else if self.open >= FORGOTTEN {
             return Flow::Done;
         } else {
+            // The best of it is what it said last. It does it all the same, and at once; but whatever it has to say about that waits until people
+            // have read the other.
             c.memory.sulks.cut = false;
+            c.bubble.to_read();
         }
         self.then.take().map_or(Flow::Done, Flow::Then)
     }
@@ -619,6 +646,12 @@ impl Act for Balk {
     }
     fn wants(&self, at: Vec2, on: Option<Region>) -> bool {
         self.own.as_ref().is_some_and(|a| a.wants(at, on))
+    }
+    fn pads(&self) -> bool {
+        self.own.as_ref().is_some_and(|a| a.pads())
+    }
+    fn wordless(&self) -> Option<f32> {
+        self.own.as_ref().and_then(|a| a.wordless())
     }
     fn hides(&self, at: Vec2, of: Option<Region>) -> bool {
         self.own.as_ref().is_some_and(|a| a.hides(at, of))
@@ -656,11 +689,16 @@ mod tests {
                 let mut s = Scene::new(Box::new(Idle::new(9e9)));
                 s.go(0.5);
                 s.p.play(Box::new(Balk { quick, ..Balk::new(k, Box::new(Idle::new(9e9))) }), 0.35);
-                let (mut secs, mut said, mut heard) = (0.0, Vec::new(), 0);
-                while s.p.doing() == NAME {
+                let (mut secs, mut said, mut heard, mut after) = (0.0, Vec::new(), 0, 0);
+                // (People do not read faster than ever: the last of it may still have to come when it is over.)
+                while after < 120 {
                     s.go(1.0 / 60.0);
-                    secs += 1.0 / 60.0;
-                    heard += s.p.cues().len();
+                    if s.p.doing() == NAME {
+                        secs += 1.0 / 60.0;
+                        heard += s.p.cues().len();
+                    } else {
+                        after += 1;
+                    }
                     let words = s.p.words().map(str::to_string);
                     if words.is_some() && said.last() != words.as_ref() {
                         said.extend(words);

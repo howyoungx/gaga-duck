@@ -123,12 +123,14 @@ impl Pet {
         let last = |all: &[f64]| all.last().map_or(f64::MAX, |t| ago(*t));
         let (fed, played) = (last(&self.mood.meals), last(&self.mood.games));
         if self.asleep() {
-            Some(Lately::Asleep)
+            // (Its night is over, and it is just about to notice that.)
+            Some(if self.bedtime() { Lately::Asleep } else { Lately::Rising })
         } else if let Some(now) = self.now_it(fed, played) {
             Some(now)
         } else if self.brooding().is_some() {
             Some(Lately::Brooding)
-        } else if self.holds() {
+        } else if self.holds() && self.brain.wish != Some(Wish::SignDown) {
+            // (In a moment it puts that away.)
             Some(Lately::Signing)
         } else if self.memory.home > 0.0 && ago(self.memory.home) < 900.0 {
             Some(Lately::Home)
@@ -286,6 +288,11 @@ impl Pet {
     fn signs(&self) -> Item {
         let up = self.sign.as_ref().filter(|s| s.stays()).map(|s| s.text());
         let mut all: Vec<Item> = sign::TEXTS.iter().take(sign::CHOICES).enumerate().map(|(i, t)| choice(id::SIGN + i as u32, &t.replace('\n', "，"), up == Some(i))).collect();
+        // The one for the new year comes first of those that are for fun, as long as people say that; or as long as it holds it.
+        let year = all.remove(sign::NEW_YEAR);
+        if up == Some(sign::NEW_YEAR) || crate::lines::new_year(self.now).is_some() {
+            all.insert(sign::LEAVING, year);
+        }
         all.insert(sign::LEAVING, Item::Line);
         all.push(Item::Line);
         if up.is_some() {

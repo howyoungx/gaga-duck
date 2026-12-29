@@ -30,9 +30,10 @@ Windows 桌面宠物，用 Rust 从头写的：下载 3 MB，不用安装，不�
 ## 启动、使用、退出
 
 1. **启动**：下载 `GAGA-windows.zip`，解压，双击 `GAGA.exe`。不用安装；Windows 10、11 都行。跳出蓝框就点「更多信息 → 仍要运行」（程序没有签名，电脑不认识它）。
-2. **使用**：按住身上哪儿都能捏，拉远就整只拎起来，放哪儿它就住哪儿（放到屏幕最左边或最右边，它会躲出去只露半张脸，点一下就回来）；右键是菜单：喂它、一起玩、健身（按住杠铃往下压，松手，它举一下）、读书（你翻页，它念）、一起做（捉迷藏、上班、洗澡、画肚皮）、哄它睡、换大小、关声音、改作息、嘴硬不嘴硬。
+2. **使用**：按住身上哪儿都能捏，拉远就整只拎起来，放哪儿它就住哪儿（放到屏幕最左边或最右边，它会躲出去只露半张脸，点一下就回来）；右键是菜单：喂它、一起玩、健身（按住杠铃往下压，松手，它举一下）、读书（你翻页，它念）、一起做（捉迷藏、上班、洗澡、画肚皮）、举个牌（去开会、去吃饭，它替你站着；两个新年前后多一块「新年好」）、哄它睡、换大小、关声音、改作息、嘴硬不嘴硬。
 3. **隐藏**：右键 → 隐藏；点右下角的鸭子头，或再双击一次 `GAGA.exe`，它就回来。
 4. **退出**：右键 → 退出，说声再见就走（不到一秒），后台不留东西。
+5. **换新的**：解压以后双击新的 `GAGA.exe`，旧的自己让位，它记得的事都在；再把旧文件删掉。想拿新的直接盖掉旧的，先右键退出。
 
 更细的说明在 [docs/使用说明.txt](docs/使用说明.txt)（下载包里也有一份）。
 
@@ -40,7 +41,7 @@ Windows 桌面宠物，用 Rust 从头写的：下载 3 MB，不用安装，不�
 
 不联网，不看你在按什么，不弹广告，没有等级和抽卡，不会偷偷跟着电脑启动。这不只是说说：[`tools/build.sh`](tools/build.sh) 编完会把程序翻一遍，里面只要有监听键盘、读别的程序或联网的系统接口，就不算编成。不放心就[自己编一份](#自己编)：编出来的 `GAGA.exe` 和下载里的那一只逐字节相同。
 
-放着不管时约占一个核的 1% 到 3%（看电脑新旧），内存十来 MB，睡着时 20 MB。想自己量，在 `GAGA.exe` 旁边打开命令行，输入 `GAGA --measure 60`。没有用浏览器内核，也不用显卡：每一张画都是自己算出来的。
+放着不管时约占一个核的 1% 到 3%（看电脑新旧）。内存刚打开时 9 MB；每样都玩过一遍以后二十几 MB，就停在那儿（真 Windows 上连着玩了快五个小时量的）；睡着时再多十来 MB，床也要占地方。想自己量，在 `GAGA.exe` 旁边打开命令行，输入 `.\GAGA --measure 60`。没有用浏览器内核，也不用显卡：每一张画都是自己算出来的。
 
 ## 仓库里有什么
 
@@ -79,7 +80,7 @@ cargo run --profile quick -p studio -- looks        # 把所有表情画成一�
 
 ## 正在做
 
-- 再教它几样能一起做的事：拔河、唱歌、学骑车。想添一样自己的，照 [docs/architecture.md](docs/architecture.md) 里「写一样『一起做』」那一节，一样一个文件夹，登记一行就进菜单。
+- 再教它几样能一起做的事：拔河、唱歌、学骑车。想添一样自己的，照 [docs/architecture.md](docs/architecture.md) 里「写一样『一起做』」那一节，一样一个文件夹，登记一行，再把 `READY` 加一，就进菜单。
 
 ## 想改它
 
@@ -108,8 +109,9 @@ cargo run --profile quick -p studio -- looks        # 把所有表情画成一�
 **GAGA is a soft, round, white duck that lives on your Windows desktop.** Pull its cheek and it stretches like mochi and wobbles back; pinch a wing and it flaps twice; pinch its beak and it quacks. Feed it, rub it, play with it. Lift weights with it (every lift costs the barbell a bite), turn the pages while it reads to you and gets all of it wrong, play hide and seek (it covers its eyes, so it is hidden), stamp its requests for leave at the office, wash it into a lion or an old man with a beard of foam, or draw a mouth on its belly, which then tells the truth. Ask it to play and it may talk back first, while its feet are already on their way. Leave it alone for days and it gets gloomy, packs a bundle and goes to the reeds for a while. At half past ten it climbs into its own little bed.
 
 - **Try it in the browser**: <https://nm-technology.com/gaga/> · **Download**: [latest release](../../releases/latest) (Windows 10/11, a 3 MB zip, nothing to install; it is not signed, so Windows asks once: *More info → Run anyway*). It speaks Chinese.
+- **To update**, unpack the new zip and double-click the new `GAGA.exe`: the old one makes way, and nothing is forgotten. Then delete the old file. (To copy the new file over the old one, quit the duck first.)
 - **No network, no keyboard hooks, no ads.** The build refuses a program that contains any such system call.
-- **Light**: 1% to 3% of one core and some ten MB of memory when left alone, 20 MB asleep; measure it yourself with `GAGA --measure 60`. No browser engine and no GPU: a small software renderer of its own draws every picture.
+- **Light**: 1% to 3% of one core when left alone. 9 MB of memory at first, 25 to 30 once everything has been played, and no more after five hours of that; some ten more while it is in bed. Measure it yourself with `.\GAGA --measure 60`. No browser engine and no GPU: a small software renderer of its own draws every picture.
 - **One duck, two shells**: `crates/core` is the whole duck in plain Rust without platform code; `crates/win` puts it on a Windows desktop, `crates/web` into a page as WebAssembly.
 - **Build** (on Linux): Rust with the targets `x86_64-pc-windows-gnullvm` and `wasm32-unknown-unknown`, [llvm-mingw](https://github.com/mstorsjo/llvm-mingw/releases) in your `PATH`, a C compiler (`cc`), Python 3; then `tools/build.sh`. Tests: `cargo test --profile quick -p gaga-core --lib`.
 - **Licence**: the code, and with it the sounds, words and props, is under the [MIT licence](LICENSE). The name GAGA, its icon and the duck's looks are free for anything that makes no money, changed versions too (just say that they are changed); if you want to sell something with them, please open an issue first. Two things are other people's: the letters in `crates/core/assets/letters.bin` and `site/font/` are made from Resource Han Rounded and stay under the [SIL OFL 1.1](crates/core/assets/OFL.txt); a few shape formulas are adapted from Inigo Quilez (MIT). All notices are in [docs/第三方许可.txt](docs/第三方许可.txt): pass them on with the program.

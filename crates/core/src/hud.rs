@@ -8,9 +8,11 @@
 //! None of this ever makes way for anything: the bubble keeps clear of it, and hearts of the bubble (see bubble.rs). And of
 //! all that can be read there is only a little at a time: the old count is gone before the next one comes, the count before
 //! the board, and at the board the key.
+use crate::acts::Ctx;
 use crate::bubble::{keep_clear, reserve, Rect};
 use crate::canvas::{capsule, circle, ink, put, round_box, Canvas, Coat};
 use crate::paper::{carve, forget, kept, nail, plank};
+use crate::pet::Means;
 use crate::rig::Cam;
 use crate::text;
 use crate::util::{back_out, smooth};
@@ -67,6 +69,9 @@ pub struct Hud {
     pub hand: Option<Vec2>,
     pub fingers: bool,
     pub closed: bool,
+    /// So far down below its feet the screen goes, but no further than a hand may be there (`BENEATH`). 0: it stands at the lower edge, as
+    /// ever. Where it has been put down higher up there is room for a hand, and fingers like to be there, for there they hide nothing.
+    pub below: f32,
     /// A finger may miss the chip by so much (duck units), letters are no smaller than this (pixels; see `touch`), and so large
     /// is the key then (half of it, duck units).
     finger: f32,
@@ -225,12 +230,19 @@ const CALM: f32 = 0.004;
 /// far that sticks out at its side (duck units).
 const STRIP: f32 = 0.97;
 const OUT: f32 = 0.42;
+/// A hand that is no further below its feet than this (duck units) is still there.
+pub const BENEATH: f32 = 2.5;
 
 impl Hud {
+    /// Where it stands, and whether there is a mouse or a finger.
+    pub fn hands(&mut self, c: &Ctx) {
+        self.fingers = c.means == Means::Touch;
+        self.below = ((c.area.y + c.area.h - c.spot.y) / c.unit).clamp(0.0, BENEATH);
+    }
     pub fn new(mid: Vec2, half: Vec2, best: u32) -> Self {
         Hud {
             mid, half, top: mid.y + half.y + 1.10, shown: 0.0, count: 0, best, note: String::new(), outer: -1.0, turns: -1.0, gold: false, close: 0.0, vigor: 0.0, head: Vec2::new(0.0, 2.0), rest: Vec2::new(0.0, 2.7), led: false, from: None, tight: 1.0, was: 2.0,
-            keys: None, hint: None, news: (String::new(), 0.0), board: None, hand: None, fingers: false, closed: false, finger: 0.0, least: 0.0, cap: cap(100.0, 0.0), ball: Ball::default(),
+            keys: None, hint: None, news: (String::new(), 0.0), board: None, hand: None, fingers: false, closed: false, below: 0.0, finger: 0.0, least: 0.0, cap: cap(100.0, 0.0), ball: Ball::default(),
             seen: Cell::new(Vec2::new(0.0, 2.7)), out: None, call: None, tens: 9.0, shock: 9.0, chip: Pop::default(), said: (String::new(), 9.0), t: 0.0, slip: RefCell::default(), key: Key { pop: Pop::default(), on: false, hit: 9.0 },
             line: Line::default(), held: Held::default(),
         }
