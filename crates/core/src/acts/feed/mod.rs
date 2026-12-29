@@ -1,6 +1,7 @@
 //! A meal. The food hangs from the pointer; the duck stretches for it, snaps, and eats it as only this food is eaten
 //! (eat.rs). Nobody has to keep a button pressed, or do anything at all: after a while it comes and gets it.
 use super::keys::{grin, k, osc, wig, wings};
+use super::daily::so;
 use super::{Act, Ctx, Flow, Room, Touch};
 use crate::bubble::{keep_clear, Rect};
 use crate::canvas::{self, ink, Canvas};
@@ -123,6 +124,9 @@ pub struct Feed {
     pub food: u8,
     what: Food,
     favourite: bool,
+    /// It is not hungry, and plays it cool (acts/daily/so.rs). Afterwards it tidies up, if nothing waits for it.
+    cool: bool,
+    tidies: bool,
     /// How briskly it goes about it: 1, or less without any heart left. Then a single bite is all it can manage.
     brisk: f32,
     scene: Scene,
@@ -190,6 +194,8 @@ impl Feed {
             food,
             what: Food::new(food as usize),
             favourite: false,
+            cool: false,
+            tidies: false,
             brisk: 1.0,
             scene: Scene::Want,
             t: 0.0,
@@ -232,6 +238,10 @@ impl Feed {
             crown: Cell::new(look::NODES[Node::Head as usize].0),
             top: 0.0,
         }
+    }
+    /// It is not hungry, and lets them know (acts/daily/so.rs).
+    pub fn cool(self, cool: bool) -> Self {
+        Feed { cool, ..self }
     }
     fn kind(&self) -> usize {
         self.food as usize % food::NAMES.len()
@@ -457,6 +467,29 @@ impl Feed {
             }
             p.tail.x = wig(t, 6.0, 0.9, 1.8);
             t > 2.4
+        } else if self.cool {
+            if t <= dt {
+                self.tidies = !c.night;
+            }
+            so::afterwards(p, t, self.side, self.tidies);
+            if on(0.12) {
+                c.tell(Say::So);
+            }
+            if t <= dt && self.tidies {
+                // What has fallen down lies there until it pecks it up.
+                let rgb = self.what.crumb();
+                for (i, x) in so::PECKS.iter().enumerate() {
+                    let at = vec2(self.side * (0.30 + 0.16 * i as f32), 0.03);
+                    self.crumbs.push(Crumb { at, v: Vec2::ZERO, size: 0.030, rgb, t: CRUMB - 0.18 - x });
+                }
+            }
+            for x in so::PECKS {
+                if on(x) && self.tidies {
+                    c.sound(Sound::Chew, 1.3, 0.5);
+                }
+            }
+            // Hiccups do not wait until it has tidied up, nor does its bed.
+            t > if self.hics { 0.75 } else if self.tidies && !c.night { so::OVER } else { so::SOON }
         } else {
             // Pats its full belly from both sides, three times.
             const PATS: (f32, f32) = (0.30, 0.36);
@@ -673,6 +706,8 @@ impl Act for Feed {
             if c.mood.full(c.now) {
                 self.scene = Scene::Full;
             }
+            // (Nobody is cool about the thing he likes best, or without any heart left.)
+            self.cool &= !self.favourite && !self.weary();
             c.sound(Sound::Pop, 1.15, 0.7);
         }
         // Somebody pinches its full cheeks: out comes a little of it, and time stands still while it glares.
@@ -716,7 +751,10 @@ impl Act for Feed {
                 if !offered && (self.waved > WAVED && self.age > 1.5 || self.chatty && soon) {
                     self.denies(c);
                 }
-                if self.ready * self.brisk > 0.10 && self.age * self.brisk > 0.35 {
+                if self.cool {
+                    so::cool(&mut p, self.age, if food.x < 0.0 { -1.0 } else { 1.0 });
+                }
+                if self.ready * self.brisk > 0.10 && self.age * self.brisk > if self.cool && !c.night { so::COOL } else { 0.35 } {
                     self.gap = gap;
                     self.go(Scene::Snap(false));
                 } else if given || (self.near > NEAR_FOR || self.age > self.limit) && self.age > self.said + READ - 0.7 {

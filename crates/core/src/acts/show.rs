@@ -23,6 +23,9 @@ impl Show {
             "souvenir" => props::souvenir::show(with),
             "toys" => props::toys::show(with),
             "sign" => props::sign::show(with),
+            "tub" => props::tub::show(with),
+            "board" => props::board::show(with),
+            "foam" => props::foam::show(with),
             _ => return None,
         };
         Some(Show { what, t: 0.0 })

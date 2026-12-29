@@ -2,7 +2,7 @@
 //! Now and then there is more to see in them: the owl knows that nobody looks but us.
 use super::{between, fetch, held, near, shifted, sit, Take, Things, FETCH};
 use crate::acts::keys::{k, osc, wings};
-use crate::acts::{Act, Ctx, Flow};
+use crate::acts::{together, Act, Ctx, Flow};
 use crate::fx::Bit;
 use crate::mien;
 use crate::props::toys;
@@ -46,6 +46,8 @@ pub struct Book {
     head: f32,
     /// The book is there.
     out: bool,
+    /// How often they have read in it together: that has left its marks (`toys::book`).
+    times: u32,
     things: Things,
 }
 
@@ -65,6 +67,7 @@ const LIES: f32 = 0.36;
 
 /// Puts the book in front of its feet, so near that it leans on them: whatever they do, they stay behind it. `open`: see
 /// there.
+#[optimize(size)]
 fn before(rig: &Rig, place: Affine3A, open: f32, cam: &Cam) -> Affine3A {
     let into = place.inverse();
     let us = into.transform_vector3(Vec3::Z);
@@ -104,6 +107,7 @@ impl Act for Book {
     fn pack(&mut self, dt: f32) -> bool {
         self.things.pack(dt)
     }
+    #[optimize(size)]
     fn step(&mut self, c: &mut Ctx) -> Flow {
         let (now, before, s) = self.take.roll(c);
         // While the owl looks about, the film waits.
@@ -115,6 +119,7 @@ impl Act for Book {
         p.curious = smooth(0.4, 0.0, t).max(smooth(END - 0.4, END, t));
 
         // Out of nowhere, a book. And in the end back there.
+        self.times = together::find("read").map_or(0, |k| c.memory.deeds[k].times);
         self.out = fetch(p, if t < AWAY { t } else { AWAY + 0.40 + FETCH - t }, s);
         sit(p, k!(t; 1.05 0, 1.2 -0.08, 1.55 1, 16.95 1, 17.4 0));
         let asleep = smooth(SLEEP + 0.45, SLEEP + 0.9, t) * smooth(WAKE + 0.16, WAKE + 0.10, t);
@@ -237,6 +242,7 @@ impl Act for Book {
         }
         if t > END { Flow::Done } else { Flow::Stay }
     }
+    #[optimize(size)]
     fn props(&self, rig: &mut Rig, cam: &Cam) {
         self.things.clear();
         let t = self.t;
@@ -266,7 +272,7 @@ impl Act for Book {
         place = shifted(place, Vec3::ZERO, Quat::from_rotation_z(round));
         let place = self.things.put(0, before(rig, place, open, cam));
         let (look, shut) = self.owl();
-        toys::book(rig, &place, open, vec2(look, 0.0), shut, cam);
+        toys::book(rig, &place, [open, 0.0], vec2(look, 0.0), shut, self.times, cam);
         for a in PAGES {
             let u = part(a, a + PAGE, t);
             if u > 0.0 && u < 1.0 {
@@ -276,6 +282,7 @@ impl Act for Book {
     }
 }
 
+#[optimize(size)]
 fn doze_off(p: &mut crate::pose::Pose, t: f32) {
     let z = k!(t; 5.9 0, 6.5 0.72, 6.72 0.72, 6.84 0.2, 7.6 0.92, 7.78 0.92, 7.9 0.45, 8.3 1);
     let sink = k!(t; 6 0, 6.72 1, 6.86 0.1, 7 0.2, 7.78 1.35, 7.92 0.2, 8.3 0.3, 8.7 0);

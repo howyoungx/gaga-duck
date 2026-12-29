@@ -2293,6 +2293,24 @@ mod tests {
         }
     }
 
+    /// The same goes for whatever they do together, also where no pointer has ever come near its cross.
+    #[test]
+    fn a_key_ends_what_they_do_together_like_its_cross() {
+        for (k, deed) in gaga_core::acts::together::DEEDS.iter().enumerate() {
+            for secs in [0.0, 0.3, 1.2, 4.0, 12.0] {
+                let mut p = Page::open(1280.0, 740.0, 740.0, 1.35);
+                command(id::DO + k as u32);
+                (0..(secs * 60.0) as u32 + 1).for_each(|_| p.tick());
+                stop();
+                let took = (0..8 * 60).take_while(|_| {
+                    p.tick();
+                    with(|s| s.pet.together()).is_some()
+                }).count();
+                assert!(took < 2 * 60, "{} after {secs} s: over in {took} pictures", deed.name);
+            }
+        }
+    }
+
     #[test]
     fn colours_come_out_as_they_went_in() {
         for a in 1..=255u32 {

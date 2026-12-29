@@ -32,6 +32,16 @@ SCENES = {
     'rope':    ('f0e2c4', 800, 560, 92, 2.5, 7.0, 'rope touch zoom=1.257 tap=1.9:1.05,0.75 tap=2.727:1.05,0.75 tap=3.527:1.05,0.75 tap=4.327:1.05,0.75 tap=4.457:1.05,0.75 tap=5.127:1.05,0.75 tap=5.885:1.05,0.75 tap=6.633:1.05,0.75 tap=7.382:1.05,0.75 tap=8.13:1.05,0.75'),
     # Nobody holds the pointer: it plays by itself. The bubble gum, and the ribbon for ten in a row.
     'catch':   ('f7cdbd', 1000, 526, 60, 10.0, 17.6, 'catch with=itself seed=1 zoom=1.1'),
+    # Out comes the stick, and it says that there will be ten. Down with it, and let go: two honest ones, and then with every lift a
+    # bite is gone. The cross, and there was nothing.
+    'gym':     ('cbdfc0', 800, 560, 52, -0.3, 7.5, 'do with=gym did=gym:3,120 seed=5 zoom=1.65 drag=1.9:0,0.8>2.05:0,0.7 drag=2.75:0,0.8>2.9:0,0.7 drag=3.6:0,0.85>3.75:0,0.72 drag=4.5:0,0.85>4.65:0,0.72 drag=5.4:0,0.85>5.55:0,0.72 tap=6.95:1.35,2.05 point=7.1:0,1.3'),
+    # An umbrella, seen from its side of the book, is a bowl. Then somebody turns the pages too fast, up to the fish; and once more, and
+    # that lets go of its beak.
+    'read':    ('cbdff0', 800, 560, 52, 1.9, 11.3, 'do with=read,umbrella+smile did=read:1,3 seed=9 zoom=1.65 tap=2.2:0.42,0.2 tap=6.1:0.42,0.2 tap=6.3:0.42,0.2 tap=6.5:0.42,0.2 tap=6.7:0.42,0.2 tap=6.9:0.42,0.2 tap=8.6:0.42,0.2'),
+    # The hand goes, and its head goes with it.
+    'stuck':   ('bfe0de', 560, 500, 46, -0.3, 2.7, 'daily with=stuck,pops seed=9 zoom=1.6 hover=-0.2:0.25,1.9>0.05:0.3,1.92>0.5:1.2,2.05>0.8:1.45,2.2 point=1.6:0,1.3'),
+    # It says no and turns its back, and its tail wags. Then its feet have set off, and the chicks come with the rope. One jump.
+    'balk':    ('f0e2c4', 800, 520, 48, -0.3, 8.0, 'balk with=peeks,rope zoom=1.35 tap=4.6:1.05,0.75 tap=5.1:1.94,2.26 point=5.3:0,1.3'),
     # Its right side is the edge of the screen. Three times the pointer comes too near.
     'edge':    ('cbdff0', 640, 580, 46, -0.3, 14.2, 'edge with=right at=0.928125,0.667 zoom=1.75 hover=2.4:-2.0,1.5>2.6:-2.0,1.5>3.1:0.0,1.2>4.1:0.0,1.2>4.6:-1.9,1.5>5.5:-1.9,1.5>6.0:0.0,1.2>8.0:0.0,1.2>8.5:-1.9,1.5>9.3:-1.9,1.5>9.8:0.0,1.2>10.8:0.0,1.2>11.4:-2.0,1.5 point=13.2:0,1.3'),
     'morning': ('fbd8b6', 440, 640, 56, -0.3, 3.6, 'gesture with=wingsup hour=7.5 zoom=1.72'),
@@ -54,7 +64,7 @@ SCENES = {
     'upend':     ('bfe0de', 480, 500, 60, -0.3, 6.6, 'big with=upend zoom=1.65'),
 }
 # What stands there until the clip plays, or instead of it, is its first picture; here it is that of a better moment (seconds).
-POSTER = {'cheek': 1.4, 'lift': 1.1, 'beak': 3.9, 'belly': 0.9, 'wing': 0.8, 'foot': 0.8, 'feed': 1.93, 'flower': 14.3, 'bubbles': 13.6, 'snow': 11.0, 'upend': 2.6, 'night': 18.6}
+POSTER = {'cheek': 1.4, 'lift': 1.1, 'beak': 3.9, 'belly': 0.9, 'wing': 0.8, 'foot': 0.8, 'feed': 1.93, 'gym': 5.95, 'read': 7.4, 'stuck': 0.4, 'balk': 0.9, 'flower': 14.3, 'bubbles': 13.6, 'snow': 11.0, 'upend': 2.6, 'night': 18.6}
 # So far beside its spot is the middle of the picture (duck units); or when it is where, for a camera that goes along.
 ASIDE = {
     'low': 0.03, 'edge': -0.68, 'flower': 0.24, 'bubbles': -0.25,

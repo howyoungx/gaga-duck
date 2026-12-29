@@ -448,7 +448,8 @@ fn every_way_to_let_them_wait_is_soon_over() {
             l.forget();
             until(&mut l, 0.9, |l| other(l.p.pose(), &was) || !l.said.is_empty());
             let took = until(&mut l, 3.1, |l| does(l, id));
-            assert!(took > 0.5 && (1..=2).contains(&l.said.len()), "{what}: {took} s, {:?}", l.said);
+            // (With its own things in its wings it may leave out the words: that it judges the book by its cover is seen.)
+            assert!(took > 0.5 && l.said.len() <= 2 && (way.contains('.') || !l.said.is_empty()), "{what}: {took} s, {:?}", l.said);
             l.go(1.0);
             assert!(does(&l, id), "{what}: {}", l.p.doing());
             tried += 1;

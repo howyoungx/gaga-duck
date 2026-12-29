@@ -20,30 +20,66 @@ fn seen(c: &Canvas, [l, t, r, b]: Block) -> Rect {
 
 /// Keeps the window as small as what is seen in it, without a new size for every breath: it comes in steps, grows at
 /// once, and shrinks only after there was too much of it for a second or two.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 struct Hug {
+    /// The size of the last picture, and where on the desktop it lay.
     picture: (usize, usize),
+    corner: (i32, i32),
+    /// Where the steps are counted from: a place on the desktop that goes along with the picture. All the rest is seen from there.
+    from: (i32, i32),
     before: Rect,
     lately: Rect,
     turn: f64,
+    /// The last window it was to be, and the one it became.
+    asked: Rect,
+    given: Rect,
 }
 
 impl Hug {
-    fn fit(&mut self, t: f64, need: Rect, picture: (usize, usize)) -> Rect {
+    /// `need`: the part of the picture in which there is anything to see. The picture lies at `x`, `y` on the desktop; the window's
+    /// place there is what comes back. It may reach beyond the picture.
+    fn fit(&mut self, t: f64, need: Rect, picture: (usize, usize), (x, y): (i32, i32)) -> Rect {
         const STEP: i32 = 16;
-        let (w, h) = (picture.0 as i32, picture.1 as i32);
-        let up = |v: i32| (v + STEP - 1) / STEP * STEP;
+        // When the duck walks, it takes its window along. A picture of another size lies elsewhere, too, but what is seen in it has
+        // stayed where it was.
+        if picture == self.picture {
+            self.from = (self.from.0 + x - self.corner.0, self.from.1 + y - self.corner.1);
+        }
+        (self.picture, self.corner) = (picture, (x, y));
         // Never nothing: a window without a size cannot be shown.
-        let need = Rect::new(need.l / STEP * STEP, need.t / STEP * STEP, up(need.r).clamp(1, w), up(need.b).clamp(1, h));
-        if picture != self.picture {
-            // Another scene, or the duck is growing: places in the last picture mean nothing in this one.
-            *self = Hug { picture, before: need, lately: need, turn: t + 1.0 };
+        let need = if need.is_empty() { Rect::new(0, 0, 1, 1).moved(picture.0 as i32 / 2, picture.1 as i32 / 2) } else { need };
+        let need = need.moved(x - self.from.0, y - self.from.1);
+        let (down, up) = (|v: i32| v.div_euclid(STEP) * STEP, |v: i32| -(-v).div_euclid(STEP) * STEP);
+        let need = Rect::new(down(need.l), down(need.t), up(need.r), up(need.b));
+        let (last, much) = (self.before.join(&self.lately), |r: Rect| r.w() as i64 * r.h() as i64);
+        if !last.meets(&need) || much(last.join(&need)) > 4 * much(need) {
+            // For the first time; or it is somewhere else altogether, or what was large is gone.
+            (self.before, self.lately, self.turn) = (need, need, t + 1.0);
         } else if t >= self.turn {
             (self.before, self.lately, self.turn) = (self.lately, need, t + 1.0);
         } else {
             self.lately = self.lately.join(&need);
         }
-        self.before.join(&self.lately)
+        self.before.join(&self.lately).moved(self.from.0, self.from.1)
+    }
+
+    /// Windows shows a new picture at once, but often only one frame later that the window has moved. While the duck walks that does
+    /// not matter: it takes the window along, and stands in it where it stood. But when the window gets another corner round a
+    /// duck that has not moved, the whole duck would be seen beside its place for that frame. Only a window that also has
+    /// another size is changed in one go; one pixel is enough. (Tried 300 times each on Windows 21H2 and 24H2: of the pictures
+    /// taken meanwhile four in ten were wrong without that pixel, and none with it.)
+    fn in_one_go(&mut self, at: Rect, spare: impl Fn(Rect) -> Rect) -> Rect {
+        let asked = at.moved(-self.from.0, -self.from.1);
+        if asked != self.asked {
+            let (was, mut now) = (self.given, asked);
+            if (now.l, now.t) != (was.l, was.t) && (now.w(), now.h()) == (was.w(), was.h()) {
+                let wider = Rect { r: at.r + 1, ..at };
+                // Not onto an edge that is to stay free.
+                now = if spare(wider) == wider { Rect { r: now.r + 1, ..now } } else { Rect { l: now.l - 1, ..now } };
+            }
+            (self.asked, self.given) = (asked, now);
+        }
+        self.given.moved(self.from.0, self.from.1)
     }
 }
 
@@ -62,19 +98,77 @@ fn faded(v: u32, k: u32) -> u32 {
     ((v & HALF) * k >> 8) & HALF | ((v >> 8) & HALF) * k & !HALF
 }
 
-/// Brings a row of the window up to date. Returns from where to where it was different: only that is handed on.
-fn renew(to: &mut [u32], of: &[Px], k: u32) -> Option<(usize, usize)> {
+/// Brings a row of the window up to date. Returns whether anything was different.
+fn renew(to: &mut [u32], of: &[Px], k: u32) -> bool {
     let new = |p: &Px| faded(u32::from_le_bytes([p[2], p[1], p[0], p[3]]), k);
-    // Asked first for the whole row: that goes many pixels at a time, and most rows are the same as before.
-    if to.iter().zip(of).fold(0, |d, (o, p)| d | *o ^ new(p)) == 0 {
-        return None;
+    // Asked for the whole row at once: that goes many pixels at a time, and most rows are the same as before.
+    let differs = to.iter().zip(of).fold(0, |d, (o, p)| d | *o ^ new(p)) != 0;
+    if differs {
+        to.iter_mut().zip(of).for_each(|(o, p)| *o = new(p));
     }
-    let l = to.iter().zip(of).position(|(o, p)| *o != new(p))?;
-    let r = to.iter().zip(of).rposition(|(o, p)| *o != new(p))? + 1;
-    for (o, p) in to[l..r].iter_mut().zip(&of[l..r]) {
-        *o = new(p);
+    differs
+}
+
+/// The same where there is no picture: there nothing is to be seen.
+fn wipe(to: &mut [u32]) -> bool {
+    let differs = to.iter().any(|v| *v != 0);
+    if differs {
+        to.fill(0);
     }
-    Some((l, r))
+    differs
+}
+
+/// Which picture a window shows, and where: all that can be said about it without Windows.
+#[derive(Debug, Default)]
+struct View {
+    hug: Hug,
+    /// Where on the desktop the window is. None: not up.
+    shown: Option<Rect>,
+    /// Of the last picture: the part with anything in it, and when all of it is to be looked through again; where in it
+    /// the window begins, how strong it is, and its size.
+    seen: Rect,
+    look: f64,
+    last: ((i32, i32), u32, (usize, usize)),
+}
+
+impl View {
+    /// Where the window has to be for a picture that lies at `x`, `y` on the desktop. `new`: the block of it that may be another
+    /// one than in the last picture; `spare` cuts the window to what it may cover there.
+    fn place(&mut self, t: f64, c: &Canvas, new: Block, (x, y): (i32, i32), spare: impl Fn(Rect) -> Rect) -> Rect {
+        if new[2] - new[0] == c.w && new[3] - new[1] == c.h || t >= self.look {
+            (self.seen, self.look) = (seen(c, [0, 0, c.w, c.h]), t + 1.0);
+        } else {
+            self.seen = self.seen.join(&seen(c, new));
+        }
+        let at = spare(self.hug.fit(t, self.seen, (c.w, c.h), (x, y)));
+        self.hug.in_one_go(at, spare)
+    }
+
+    /// Brings the pixels of the window (rows of `wide`) up to date, now that it is at `at`. `k`: how strong it is, 256 as drawn.
+    /// Returns whether any of them has changed.
+    fn fill(&mut self, px: &mut [u32], wide: usize, at: Rect, c: &Canvas, new: Block, (x, y): (i32, i32), k: u32) -> bool {
+        let from = (at.l - x, at.t - y);
+        let whole = self.shown != Some(at) || self.last != (from, k, (c.w, c.h));
+        self.last = (from, k, (c.w, c.h));
+        // Columns and rows of the window with a picture behind them, and those of them in which it may be another one than there is.
+        let part = |lo: usize, hi: usize, from: i32, size: i32| (lo as i32 - from).clamp(0, size) as usize..(hi as i32 - from).clamp(0, size) as usize;
+        let [l, t, r, b] = if whole { [0, 0, c.w, c.h] } else { new };
+        let (columns, rows) = (part(l, r, from.0, at.w()), part(t, b, from.1, at.h()));
+        let mut differs = false;
+        for y in if whole { 0..at.h() as usize } else { rows.clone() } {
+            let to = &mut px[y * wide..][..at.w() as usize];
+            let columns = if rows.contains(&y) { columns.clone() } else { 0..0 };
+            if !columns.is_empty() {
+                let i = (from.1 + y as i32) as usize * c.w + (from.0 + columns.start as i32) as usize;
+                differs |= renew(&mut to[columns.clone()], &c.px[i..i + columns.len()], k);
+            }
+            if whole {
+                differs |= wipe(&mut to[..columns.start]);
+                differs |= wipe(&mut to[columns.end..]);
+            }
+        }
+        differs
+    }
 }
 
 /// Why the mouse goes through to the program behind although it is on the picture.
@@ -120,15 +214,14 @@ mod layer {
         bitmap: HBITMAP,
         px: *mut u32,
         room: (usize, usize),
-        hug: Hug,
-        /// Where on the desktop it is. None: not up.
-        shown: Option<Rect>,
-        /// Of the last picture: the part with anything in it, and when all of it is to be looked through again; which corner
-        /// of it the window shows, and how strong.
-        seen: Rect,
-        look: f64,
-        last: ((i32, i32), u32),
+        view: View,
         sieve: Sieve,
+    }
+
+    /// A picture that Windows has not got yet: where the window is to be, and whether it has moved.
+    pub struct Ready {
+        at: Rect,
+        moved: bool,
     }
 
     impl Layer {
@@ -139,46 +232,25 @@ mod layer {
             unsafe {
                 let hwnd = CreateWindowExW(style, wide(class).as_ptr(), wide("GAGA").as_ptr(), WS_POPUP, 0, 0, 1, 1, owner, null_mut(), GetModuleHandleW(null()), null());
                 let dc = CreateCompatibleDC(null_mut());
-                Layer { hwnd, dc, bitmap: null_mut(), px: null_mut(), room: (0, 0), hug: Hug::default(), shown: None, seen: Rect::default(), look: 0.0, last: ((0, 0), 0), sieve: Sieve::default() }
+                Layer { hwnd, dc, bitmap: null_mut(), px: null_mut(), room: (0, 0), view: View::default(), sieve: Sieve::default() }
             }
         }
 
-        /// `x`, `y`: where the picture belongs on the desktop; `spare` cuts the window to what it may cover there.
+        /// Makes a picture ready. `x`, `y`: where it belongs on the desktop; `spare` cuts the window to what it may cover there.
         /// `strength`: 1 as drawn, 0 not to be seen. `new`: the block of it that may be another one than in the last picture
-        /// (see `Frame::parts`). Windows is only bothered if anything is different, and then only with that part. Returns
-        /// whether it was.
-        pub fn show(&mut self, t: f64, c: &Canvas, new: Block, x: i32, y: i32, strength: f32, spare: impl Fn(Rect) -> Rect) -> bool {
+        /// (see `Frame::parts`). None: nothing is different. Else the rest is `give`'s.
+        pub fn ready(&mut self, t: f64, c: &Canvas, new: Block, x: i32, y: i32, strength: f32, spare: impl Fn(Rect) -> Rect) -> Option<Ready> {
             // (Better one pixel too few than no duck at all.)
             let new = [0, 1, 2, 3].map(|i| new[i].min([c.w, c.h][i % 2]));
-            if new[2] - new[0] == c.w && new[3] - new[1] == c.h || t >= self.look {
-                (self.seen, self.look) = (seen(c, [0, 0, c.w, c.h]), t + 1.0);
-            } else {
-                self.seen = self.seen.join(&seen(c, new));
-            }
-            let part = self.hug.fit(t, self.seen, (c.w, c.h));
-            let at = spare(Rect::new(x + part.l, y + part.t, x + part.r, y + part.b));
+            let at = self.view.place(t, c, new, (x, y), spare);
             if at.is_empty() || !self.make_room(at.w() as usize, at.h() as usize) {
                 // The next picture will be another one than what the window has.
-                self.last.1 = u32::MAX;
-                return false;
+                self.view.last.1 = u32::MAX;
+                return None;
             }
-            let from = (at.l - x, at.t - y);
             // Windows offers to do this part for us. But Wine, when asked to, shows only the lower half of the duck.
-            let k = (strength * 256.0) as u32;
-            let mut differs = Rect::default();
-            let whole = self.shown != Some(at) || self.last != (from, k);
-            self.last = (from, k);
-            // Columns and rows of the window in which it may be another one than there is.
-            let part = |lo: usize, hi: usize, from: i32, size: i32| if whole { 0..size } else { (lo as i32 - from).clamp(0, size)..(hi as i32 - from).clamp(0, size) };
-            let (columns, rows) = (part(new[0], new[2], from.0, at.w()), part(new[1], new[3], from.1, at.h()));
-            for row in if columns.is_empty() { 0..0 } else { rows } {
-                let i = (from.1 + row) as usize * c.w + (from.0 + columns.start) as usize;
-                let of = &c.px[i..i + columns.len()];
-                let to = unsafe { std::slice::from_raw_parts_mut(self.px.add(row as usize * self.room.0 + columns.start as usize), of.len()) };
-                if let Some((l, r)) = renew(to, of, k) {
-                    differs = differs.join(&Rect::new(columns.start + l as i32, row, columns.start + r as i32, row + 1));
-                }
-            }
+            let px = unsafe { std::slice::from_raw_parts_mut(self.px, self.room.0 * self.room.1) };
+            let differs = self.view.fill(px, self.room.0, at, c, new, (x, y), (strength * 256.0) as u32);
             // Asked anew every time: Windows moves windows when a screen goes, and some programs like to arrange them.
             // The duck would be seen where nobody can take hold of it.
             let is = unsafe {
@@ -186,37 +258,33 @@ mod layer {
                 GetWindowRect(self.hwnd, &mut r);
                 Rect::from(r)
             };
-            let up = self.shown.is_some();
-            if up && differs.is_empty() && is == at {
-                return false;
-            }
+            let up = self.view.shown.is_some();
             // Told a place only when it has moved: games may lose hold of the mouse when windows move.
             let moved = (is.l, is.t) != (at.l, at.t);
+            (!up || differs || is != at).then_some(Ready { at, moved })
+        }
+
+        /// Hands to Windows what is ready. Returns whether there was anything, and Windows took it.
+        ///
+        /// Always the whole window, although it could be told which part of it has changed. For Windows often shows a new
+        /// picture while it still goes by what it was told about the last one: whatever shoots out of that part, like the
+        /// number that leaps up over the duck's head, is cut off for a frame. (Tried on Windows 21H2 and 24H2 with a block
+        /// that goes up and down: up to one picture in three was cut, and none when it got all of it. That takes a few
+        /// hundredths of a millisecond more.)
+        pub fn give(&mut self, r: Option<Ready>) -> bool {
+            let Some(Ready { at, moved }) = r else { return false };
+            let up = self.view.shown.is_some();
             let (place, corner, size) = (POINT { x: at.l, y: at.t }, POINT { x: 0, y: 0 }, SIZE { cx: at.w(), cy: at.h() });
-            // A window of another size starts empty: then it needs everything.
-            let part = differs.into();
-            let all = !up || differs.is_empty() || (is.w(), is.h()) != (at.w(), at.h());
             let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
-            let what = UPDATELAYEREDWINDOWINFO {
-                cbSize: size_of::<UPDATELAYEREDWINDOWINFO>() as u32,
-                hdcDst: null_mut(),
-                pptDst: if moved { &place } else { null() },
-                psize: &size,
-                hdcSrc: self.dc,
-                pptSrc: &corner,
-                crKey: 0,
-                pblend: &blend,
-                dwFlags: ULW_ALPHA,
-                prcDirty: if all { null() } else { &part },
-            };
-            let give = |what| unsafe { UpdateLayeredWindowIndirect(self.hwnd, what) != 0 };
+            let place = if moved { &place as *const POINT } else { null() };
+            let take = || unsafe { UpdateLayeredWindow(self.hwnd, null_mut(), place, &size, self.dc, &corner, 0, &blend, ULW_ALPHA) != 0 };
             unsafe { GdiFlush() };
-            if !give(&what) && !(self.recover() && give(&UPDATELAYEREDWINDOWINFO { prcDirty: null(), ..what })) {
-                // The screen is being rebuilt. The next picture tries again, with everything.
-                self.shown = None;
+            if !take() && !(self.recover() && take()) {
+                // The screen is being rebuilt. The next picture tries again.
+                self.view.shown = None;
                 return false;
             }
-            self.shown = Some(at);
+            self.view.shown = Some(at);
             if !up {
                 self.raise();
                 unsafe { ShowWindow(self.hwnd, SW_SHOWNOACTIVATE) };
@@ -240,12 +308,12 @@ mod layer {
         /// Do others lie over all of it, and over `duck` as well? (It may have walked on since it was last drawn.) None: it
         /// has no picture. There was nothing to show, or Windows did not take it.
         pub fn is_buried(&self, duck: &Rect) -> Option<bool> {
-            self.shown.map(|at| is_buried(self.hwnd, &at.join(duck)))
+            self.view.shown.map(|at| is_buried(self.hwnd, &at.join(duck)))
         }
 
         /// (Not only when it has a picture: after Windows has refused the last one, that before it is still to be seen.)
         pub fn hide(&mut self) {
-            self.shown = None;
+            (self.view.shown, self.view.hug) = (None, Hug::default());
             unsafe {
                 if IsWindowVisible(self.hwnd) != 0 {
                     ShowWindow(self.hwnd, SW_HIDE);
@@ -311,19 +379,16 @@ mod tests {
     }
 
     #[test]
-    fn hands_on_only_what_is_different() {
+    fn knows_whether_anything_is_different() {
         let of: Vec<Px> = (0..40).map(|i| [i, 2 * i, 3 * i, 200]).collect();
         let mut to = vec![0; 40];
-        assert_eq!(renew(&mut to, &of, 256), Some((0, 40)));
-        assert_eq!(to[5], 0xC805_0A0F);
-        assert_eq!(renew(&mut to, &of, 256), None);
+        assert!(renew(&mut to, &of, 256) && to[5] == 0xC805_0A0F);
+        assert!(!renew(&mut to, &of, 256));
         let mut next = of.clone();
-        (next[7], next[30]) = ([1, 1, 1, 1], [0; 4]);
-        assert_eq!(renew(&mut to, &next, 256), Some((7, 31)));
-        assert_eq!(renew(&mut to, &next, 256), None);
-        assert_eq!(renew(&mut to, &of, 256), Some((7, 31)));
+        next[30] = [0; 4];
+        assert!(renew(&mut to, &next, 256) && to[30] == 0 && !renew(&mut to, &next, 256));
         // Fading changes all of it.
-        assert_eq!(renew(&mut to, &of, 128), Some((0, 40)));
+        assert!(renew(&mut to, &next, 128) && to[5] == 0x6402_0507);
     }
 
     #[test]
@@ -343,23 +408,196 @@ mod tests {
     }
 
     #[test]
+    fn wipes_what_no_picture_covers() {
+        let mut to = [0, 0, 7, 0, 9, 0];
+        assert_eq!((wipe(&mut to), to, wipe(&mut to), wipe(&mut [])), (true, [0; 6], false, false));
+    }
+
+    #[test]
     fn hugs_without_fidgeting() {
         let mut h = Hug::default();
-        let size = (350, 320);
+        let (size, at) = ((350, 320), (1000, 600));
         let small = Rect::new(80, 70, 270, 290);
-        let fit = Rect::new(80, 64, 272, 304);
-        assert_eq!(h.fit(0.0, small, size), fit);
+        let fit = h.fit(0.0, small, size, at);
+        // In steps, and never by more than one of them too large.
+        assert!(fit.l <= 1080 && fit.t <= 670 && fit.r >= 1270 && fit.b >= 890 && fit.w() < 190 + 32 && fit.h() < 220 + 32, "{fit:?}");
+        // It breathes: nothing.
+        assert_eq!(h.fit(0.05, Rect::new(81, 71, 269, 290), size, at), fit);
         // A wing goes out: at once. It comes back in: not before a second has gone by, and not later than two.
         let wide = Rect { l: 40, ..small };
-        assert_eq!(h.fit(0.1, wide, size).l, 32);
-        let back = (2..40).map(|i| i as f64 * 0.1).find(|t| h.fit(*t, small, size).l == 80).unwrap();
+        assert!(h.fit(0.1, wide, size, at).l <= 1040);
+        let back = (2..40).map(|i| i as f64 * 0.1).find(|t| h.fit(*t, small, size, at) == fit).unwrap();
         assert!((1.0..2.2).contains(&back), "{back}");
-        assert_eq!(h.fit(4.1, small, size), fit);
-        // Never larger than the picture, never nothing.
-        assert_eq!(h.fit(9.0, Rect::new(0, 0, 350, 320), size), Rect::new(0, 0, 350, 320));
-        assert!(!Hug::default().fit(0.0, Rect::default(), size).is_empty());
-        // Another picture: what was seen in the last one means nothing.
-        assert_eq!(h.fit(9.1, Rect::new(16, 16, 32, 32), (100, 100)), Rect::new(16, 16, 32, 32));
+        // Another act has a larger picture. The duck in it stands where it stood, and so does the window.
+        assert_eq!(h.fit(4.1, Rect::new(105, 105, 295, 325), (400, 385), (975, 565)), fit);
+        // It walks: the window goes along.
+        assert_eq!(h.fit(4.2, Rect::new(105, 105, 295, 325), (400, 385), (978, 564)), fit.moved(3, -1));
+        // It is somewhere else: nothing of the old place is kept. Nor is it when a large thing goes.
+        let there = h.fit(4.3, small, size, (0, 0));
+        assert!(there.r <= 270 + 16 && there.w() < 190 + 32, "{there:?}");
+        assert!(h.fit(4.4, Rect::new(0, 0, 350, 320), size, (0, 0)).w() >= 350);
+        assert!(h.fit(4.5, Rect::new(160, 280, 200, 300), size, (0, 0)).w() < 40 + 32);
+        // Never nothing.
+        assert!(!Hug::default().fit(0.0, Rect::default(), size, at).is_empty());
+    }
+
+    /// Another corner and the same size: that would be seen in two halves.
+    #[test]
+    fn a_window_with_another_corner_has_another_size() {
+        let free = |r: Rect| r;
+        let (mut h, size, a) = (Hug::default(), (350, 320), Rect::new(80, 64, 272, 304));
+        let show = |h: &mut Hug, need: Rect, at, spare: &dyn Fn(Rect) -> Rect| {
+            let r = h.fit(0.0, need, size, at);
+            h.in_one_go(spare(r), spare)
+        };
+        let first = show(&mut h, a, (0, 0), &free);
+        // It walks: nothing moves in its window.
+        assert_eq!(show(&mut h, a, (5, 0), &free), first.moved(5, 0));
+        // It has gone elsewhere, with a window that would be as large as before.
+        let mut there = h.clone();
+        let next = show(&mut there, a.moved(208, 0), (5, 0), &free);
+        assert_eq!((next.w(), next.h(), next.l), (first.w() + 1, first.h(), first.l + 213));
+        // From then on it stays so.
+        assert_eq!(show(&mut there, a.moved(208, 0), (5, 0), &free), next);
+        assert_eq!(show(&mut there, a.moved(208, 0), (6, 1), &free), next.moved(1, 1));
+        // On the right a hidden taskbar waits: then it grows to the left.
+        let edge = first.r + 213;
+        let next = show(&mut h, a.moved(208, 0), (5, 0), &|r| Rect { r: r.r.min(edge), ..r });
+        assert_eq!((next.w(), next.r), (first.w() + 1, edge));
+    }
+
+    /// What Windows does with a window: it has a picture of its own, and gets ours only when we say that there is something new.
+    #[derive(Default)]
+    struct Screen {
+        view: View,
+        room: (usize, usize),
+        ours: Vec<u32>,
+        at: Rect,
+        its: Vec<u32>,
+    }
+    impl Screen {
+        /// Shows a picture as `Layer` does. Whatever people see of it afterwards must be that picture, and in its place.
+        fn show(&mut self, t: f64, c: &Canvas, new: Block, (x, y): (i32, i32)) {
+            let at = self.view.place(t, c, new, (x, y), |r| r);
+            if let Some(r) = room(self.room, (at.w() as usize, at.h() as usize)) {
+                (self.room, self.ours) = (r, vec![0; r.0 * r.1]);
+            }
+            let differs = self.view.fill(&mut self.ours, self.room.0, at, c, new, (x, y), 256);
+            let w = at.w() as usize;
+            if differs || self.view.shown != Some(at) {
+                self.its = self.ours.chunks_exact(self.room.0).take(at.h() as usize).flat_map(|row| &row[..w]).copied().collect();
+            }
+            (self.at, self.view.shown) = (at, Some(at));
+            let what = format!("{t:.3} s: window {at:?}, picture at {x},{y} of {} x {}", c.w, c.h);
+            let all = seen(c, [0, 0, c.w, c.h]).moved(x, y);
+            assert!(all.is_empty() || at.join(&all) == at, "{what}: of {all:?} something is cut off");
+            for (i, row) in self.its.chunks_exact(w).enumerate() {
+                let y = at.t + i as i32 - y;
+                let of = if (0..c.h as i32).contains(&y) { &c.px[y as usize * c.w..][..c.w] } else { &[] };
+                let there = |column: usize| usize::try_from(at.l + column as i32 - x).ok().and_then(|i| of.get(i)).map_or(0, |p| u32::from_le_bytes([p[2], p[1], p[0], p[3]]));
+                assert!((0..w).all(|column| row[column] == there(column)), "{what}: row {y} is not what was drawn");
+            }
+        }
+    }
+
+    /// The next picture is smaller, and the window does not follow at once: what the last one had beyond it is gone all the same.
+    #[test]
+    fn nothing_stays_behind_beside_a_smaller_picture() {
+        let (mut s, mut large, mut small) = (Screen::default(), Canvas::new(64, 64), Canvas::new(40, 64));
+        for (c, w, at) in [(&mut large, 64, vec![5, 44]), (&mut small, 40, vec![5])] {
+            at.into_iter().for_each(|x| c.px[10 * w + x] = [9, 9, 9, 255]);
+        }
+        s.show(0.0, &large, [0, 0, 64, 64], (100, 100));
+        let was = s.at;
+        s.show(0.1, &small, [0, 0, 40, 64], (100, 100));
+        assert_eq!(s.at, was);
+    }
+
+    /// A real duck that people press, feed, carry, play with and send to bed. Whatever is drawn is on the screen, all of it and
+    /// where it belongs; and while the duck stays in its place, no window ever moves without another size.
+    #[test]
+    fn people_see_what_is_drawn_where_it_is_drawn() {
+        use gaga_core::glam::Vec2;
+        use gaga_core::menu::id;
+        use gaga_core::pet::{Area, Pet, Pointer, World};
+        use gaga_core::synth::Sound;
+        use gaga_core::util::{Now, Rng};
+        let mut now = Now { unix: 1_800_234_000.0, hour: 9, minute: 0, month: 1, day: 18, weekday: 1 };
+        let (mut p, mut rng) = (Pet::new(7, now), Rng::new(3));
+        p.areas = vec![Area { x: 0.0, y: 0.0, w: 1200.0, h: 700.0, scale: 1.0 }];
+        (p.spot, p.world, p.memory.born) = (Vec2::new(800.0, 640.0), World { quiet: 1.0, typing: false, hush: false }, now.unix - 1e6);
+        p.home = p.spot;
+        p.begin();
+        let (mut t, mut both, mut stood, mut due) = (0.0, [Screen::default(), Screen::default()], Vec2::ZERO, vec![]);
+        let click = |p: &mut Pet| {
+            let a = p.spot + Vec2::new(0.4, -0.5) * p.unit();
+            p.pointer(Pointer::Down(a));
+            p.pointer(Pointer::Up(a));
+        };
+        // How often a window got another corner, and another size.
+        let (mut jumps, mut sizes) = (0, 0);
+        let mut run = |p: &mut Pet, secs: f64| {
+            let end = t + secs;
+            while t < end {
+                // No picture takes as long as the last one.
+                let dt = rng.range(0.012, 0.042);
+                t += dt as f64;
+                now = now.later(dt as f64);
+                // It jumps the rope as people do: when the chicks peep.
+                for _ in due.extract_if(.., |d| *d <= t) {
+                    click(p);
+                }
+                p.tick(dt, now);
+                p.asks();
+                for c in p.cues() {
+                    if c.sound == Sound::Peep && [0.72, 0.36].iter().any(|g| (c.gain - g).abs() < 1e-3) {
+                        due.push(t + c.delay as f64 + 0.03);
+                    }
+                }
+                let (spot, area) = (p.spot, p.area());
+                let f = p.frame();
+                for (s, (c, new)) in both.iter_mut().zip([f.body, f.air].into_iter().zip(f.parts)) {
+                    let was = s.at;
+                    s.show(t, c, new, (f.x, f.y));
+                    let (corner, size) = ((s.at.l, s.at.t) != (was.l, was.t), (s.at.w(), s.at.h()) != (was.w(), was.h()));
+                    if stood == spot && (c.w as f32) < area.w {
+                        assert!(!corner || size, "{t:.3} s: moved from {was:?} to {:?}", s.at);
+                        jumps += corner as u32;
+                    }
+                    sizes += size as u32;
+                }
+                stood = spot;
+            }
+        };
+        run(&mut p, 1.0);
+        for wish in [0, id::EAT, id::SIGN, id::ROPE, id::CATCH, id::BED] {
+            if wish > 0 {
+                p.command(wish);
+                run(&mut p, 6.0);
+            }
+            if wish == id::ROPE {
+                // The first press begins the game.
+                click(&mut p);
+                run(&mut p, 16.0);
+            }
+            if wish == id::ROPE || wish == id::CATCH {
+                continue;
+            }
+            // The belly, a cheek, the crown, a foot; held for a while, drawn aside, let go.
+            for (x, y) in [(0.0, 0.6), (0.4, 1.3), (0.0, 1.9), (0.3, 0.05)] {
+                let a = p.spot + Vec2::new(x, -y) * p.unit();
+                p.pointer(Pointer::Move(a));
+                run(&mut p, 0.1);
+                p.pointer(Pointer::Down(a));
+                run(&mut p, 0.2);
+                p.pointer(Pointer::Move(a + Vec2::new(60.0, -28.0)));
+                run(&mut p, 0.3);
+                p.pointer(Pointer::Up(a + Vec2::new(60.0, -28.0)));
+                run(&mut p, 0.8);
+            }
+        }
+        assert!(p.memory.jumps > 4, "jumped the rope {} times", p.memory.jumps);
+        println!("{t:.0} s: {jumps} times another corner, {sizes} times another size; jumped the rope {} times", p.memory.jumps);
     }
 
     /// The wheel is turned while the reeds sink: neither of the two takes away what the other one still needs, and Windows is

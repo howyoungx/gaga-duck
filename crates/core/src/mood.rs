@@ -467,7 +467,7 @@ impl Mood {
         p.tail.x *= 1.0 + 0.8 * glad * k;
         // It has only one belly. If a meal has made it round before (see pet.rs), a game adds half as much to that; and the
         // wings, which no longer hang down straight beside it, go up by what is really to be seen.
-        p.belly = self.belly * (1.0 - 0.5 * self.plump());
+        p.belly = p.belly.max(self.belly * (1.0 - 0.5 * self.plump()));
         for w in &mut p.wing {
             w.raise += 0.40 * p.belly * smooth(0.9, 0.2, w.raise);
         }

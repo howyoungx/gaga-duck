@@ -291,7 +291,9 @@ export async function gaga(stage, { program = fetch(new URL('gaga.wasm', import.
     const [x, y] = spot(e)
     // Above its roof a press is meant for the page, whatever comes by there.
     if (y < 0) return null
-    const [hit, tx, ty] = numbers(Float32Array, w.aim(x, y, (finger ? 16 : 0) * fine), 3)
+    // (But a finger on a button means that, even close to the duck: nobody would get to press it as long as that stands there.)
+    const thick = finger && !e.target.closest?.('a, button, input, select, label') ? 16 : 0
+    const [hit, tx, ty] = numbers(Float32Array, w.aim(x, y, thick * fine), 3)
     return hit ? { x, y, tx, ty } : null
   }
   const far = () => { if (!held && !gone) w.pointer(0, -1e5, -1e5) }
@@ -561,9 +563,10 @@ export async function gaga(stage, { program = fetch(new URL('gaga.wasm', import.
       hurry()
       return new Promise(comes => { waits = comes })
     },
-    /// The game is over, as if they had pressed its cross. Or it is one that they still wait for: then it does not begin.
+    /// The game, or what they do together, is over, as if they had pressed its cross. Or it is one that they still wait for:
+    /// then it does not begin.
     stop() {
-      if (gone || !(state.plays || act === 'balk')) return
+      if (gone || !(state.plays || state.both || act === 'balk')) return
       care()
       w.stop()
       live(performance.now())

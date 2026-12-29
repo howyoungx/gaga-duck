@@ -502,7 +502,10 @@ impl App {
         let spare = |r: Rect| on.as_ref().map_or(r, |s| s.spare(r));
         let f = self.pet.frame();
         let drawn = began.elapsed();
-        let sent = self.body.show(t, f.body, f.parts[0], f.x, f.y, self.strength, spare) | self.air.show(t, f.air, f.parts[1], f.x, f.y, self.strength, spare);
+        let body = self.body.ready(t, f.body, f.parts[0], f.x, f.y, self.strength, spare);
+        let air = self.air.ready(t, f.air, f.parts[1], f.x, f.y, self.strength, spare);
+        // One right after the other: the shadow is cut out around the body, and nobody is to see the one without the other.
+        let sent = self.body.give(body) | self.air.give(air);
         let all = began.elapsed();
         self.cost += (all.as_secs_f32() - self.cost) * 0.1;
         if let Some(m) = &mut self.meter {

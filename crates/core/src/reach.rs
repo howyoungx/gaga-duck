@@ -242,11 +242,13 @@ mod films {
 
     /// Everything in which a wing reaches for something: which act, how, at what hour, and how long.
     const REACHES: &[(&str, &str, u8, f32)] = &[
+        ("do", "gym", 15, 34.0), ("do", "gym/alone", 15, 11.0), ("balk", "gym.ears,gym", 15, 2.4), ("balk", "gym.nap,gym", 15, 2.5),
         ("sign", "0", 15, 3.0), ("sign", "0:4", 15, 6.0), ("sign", "0:5", 15, 6.0), ("sign", "0:6", 15, 6.0), ("sign", "0:7", 15, 6.0), ("sign", "turn:1", 15, 4.0),
         ("sign", "stow", 15, 4.2), ("sign", "report", 15, 5.0), ("sign", "score:0", 15, 1.4), ("sign", "score:1", 15, 1.4), ("sign", "score:2", 15, 1.4),
         ("sign", "hold:0:arms", 15, 4.0), ("sign", "hold:0:peep", 15, 4.4), ("sign", "hold:0:slip", 15, 4.2), ("sign", "hold:0:read", 15, 4.4),
         ("sign", "hold:0:wipe", 15, 3.6), ("sign", "hold:0:start", 15, 2.0), ("sign", "hold:0:doze", 15, 5.0),
         ("big", "cocoa", 12, 17.0), ("big", "tophat", 12, 22.0), ("big", "flower", 12, 17.0), ("big", "corn", 12, 22.0), ("big", "window", 12, 16.0),
+        ("do", "read,umbrella+hat", 15, 34.0), ("do", "read,umbrella+rise", 15, 34.0), ("do", "read/next", 12, 3.3), ("do", "read/along", 12, 4.0), ("balk", "read.out,read", 12, 2.6),
         ("sleep", "asleep day morning", 8, 7.0), ("sleep", "asleep day groggy", 5, 7.0), ("sleep", "kicks night", 23, 8.0),
     ];
 

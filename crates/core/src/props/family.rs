@@ -1,8 +1,10 @@
 //! Are they one family? Everything it owns is drawn by itself and measured: the line around it can be seen on a white
 //! desktop, no colour is stronger than that of its beak, and what is meant to be round has no corners, however large.
+use super::board::{Board, Side, Stuff};
 use super::bundle::{self, Card, Shine};
 use super::chick::Chick;
-use super::{food, rope, souvenir};
+use super::tub::{Tub, SKIRT, TUB};
+use super::{foam, food, rope, souvenir};
 use crate::acts::catch::treats::Treats;
 use crate::canvas::Px;
 use crate::pose::Pose;
@@ -139,7 +141,7 @@ fn beak(unit: f32) -> f32 {
 fn lies() -> Affine3A {
     Affine3A::from_quat(Quat::from_rotation_x(0.30))
 }
-const ROOM: [f32; 4] = [0.9, 0.9, 1.3, 0.5];
+const ROOM: [f32; 4] = [1.1, 1.1, 1.3, 1.1];
 
 /// All that is small: its name, and how it is drawn.
 fn things() -> Vec<(String, Box<dyn Fn(&mut Rig, &Cam)>)> {
@@ -160,6 +162,12 @@ fn things() -> Vec<(String, Box<dyn Fn(&mut Rig, &Cam)>)> {
     put("boat", Box::new(|r, c| bundle::boat(r, &lies(), c, by)));
     put("plane", Box::new(|r, c| bundle::plane(r, &lies(), c, by)));
     put("ladybird", Box::new(|r, c| bundle::ladybird(r, &lies(), c, by)));
+    put("tub", Box::new(|r, c| Tub::new(TUB).draw(r, &Affine3A::IDENTITY, false, c)));
+    put("tub upside down", Box::new(|r, c| Tub::new(TUB).draw(r, &Affine3A::from_rotation_x(PI), false, c)));
+    put("tub that tumbles", Box::new(|r, c| Tub::new(TUB).draw(r, &(Affine3A::from_rotation_x(0.9) * Affine3A::from_rotation_z(0.5)), true, c)));
+    put("skirt", Box::new(|r, c| Tub::new(SKIRT).draw(r, &Affine3A::from_rotation_z(0.09), true, c)));
+    put("board", Box::new(|r, c| Board::new(Vec2::new(1.16, 0.46), 0.0, Stuff::Paper).draw(r, &lies(), Side::Words("正在上班", 0.22), Side::Bare, c)));
+    put("foam", Box::new(|r, c| foam::show("")(r, c, 2.0)));
     for (k, name) in food::NAMES.into_iter().enumerate() {
         put(name, Box::new(move |r, c| food::Food::new(k).draw(r, &Affine3A::IDENTITY, 0.0, c)));
     }

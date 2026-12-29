@@ -15,7 +15,7 @@ const still = window.matchMedia('(prefers-reduced-motion: reduce)')
 const touch = window.matchMedia('(hover: none)')
 
 /// Numbers of the menu, see crates/core/src/menu.rs.
-const DO = { hide: 1, show: 4, up: 7, rope: 8, mute: 24, loud: 26, hours: 100, days: 101, evening: 102, morning: 103, now: 104, home: 105, eve: 106 }
+const DO = { hide: 1, show: 4, up: 7, rope: 8, snacks: 9, mute: 24, loud: 26, hours: 100, days: 101, evening: 102, morning: 103, now: 104, home: 105, eve: 106, deeds: 160 }
 
 const store = {
   get(k) { try { return localStorage.getItem(k) ?? '' } catch { return '' } },
@@ -147,7 +147,7 @@ const come = () => new Promise(there => {
 const doc = $('.doc'), time = $('time'), sound = $('.sound'), peek = $('.peek'), more = $('.more'), coach = $('.coach'), back = $('.return')
 let shown = ''
 const mirror = s => {
-  const is = [s.hour, s.minute, s.away >= 0, s.asleep, s.ahead !== 0, s.volume > 0, s.hidden].join()
+  const is = [s.hour, s.minute, s.away >= 0, s.asleep, s.ahead !== 0, s.volume > 0, s.hidden, s.both].join()
   if (is === shown) return
   shown = is
   clock(s.hour, s.minute)
@@ -155,14 +155,19 @@ const mirror = s => {
   root.classList.toggle('is-away', s.away >= 0)
   root.classList.toggle('is-asleep', !!s.asleep)
   root.classList.toggle('is-ahead', s.ahead !== 0)
+  root.classList.toggle('is-both', !!s.both)
   sound.setAttribute('aria-pressed', s.volume > 0)
   sound.lastElementChild.textContent = s.volume > 0 ? '有声' : '静音'
   peek.setAttribute('aria-pressed', !s.hidden)
   peek.lastElementChild.textContent = s.hidden ? '叫它出来' : '藏起来'
 }
 
+/// A year is seen out only as long as it is nearly over: from New Year's Day on that button would only take room.
+const eve = $('.eve'), late = () => { eve.hidden = new Date().getMonth() < 11 }
+late()
 /// Where no duck lives, not yet or not any more, the time is the real one.
 setInterval(() => {
+  late()
   if (duck && back.hidden && !root.classList.contains('broken')) return
   shown = time.title = ''
   real()
@@ -257,9 +262,9 @@ const see = async does => {
 const excuse = () => duck.state.held ? say('它在你手里呢。') : say(`它出门了。${duck.how()}。`, '它该到家了', () => act(DO.home))
 
 /// The button or the card on which somebody has begun to skip with the keyboard: there the space bar would only begin it again.
-/// So it is left alone until the game is over.
+/// So it is left alone until the game is over. (`does`: the act that a card shows. It may talk back first, and skip then.)
 let starter = null
-const starts = (b, id, e) => { starter = !e.detail && id === DO.rope ? b : null }
+const starts = (b, id, e, does = '') => { starter = !e.detail && (id === DO.rope || does.endsWith(',rope')) ? b : null }
 const play = on => {
   // (Where the buttons are out of sight nothing can stand on them. Then it is as if people had scrolled back.)
   playing = on ? inView() ? window.scrollY : 0 : null
@@ -270,9 +275,13 @@ const play = on => {
   if (document.activeElement === duck.canvas) starter?.focus({ preventScroll: true })
   starter = null
 }
+/// What they do together: whoever clicks twice on that wants to do it once.
+const together = id => id === DO.rope || id === DO.snacks || id >= DO.deeds
 for (const b of $$('.chips button')) b.addEventListener('click', e => {
-  starts(b, +b.dataset.do, e)
-  if (duck) act(+b.dataset.do)
+  const id = +b.dataset.do
+  if (e.detail > 1 && together(id)) return
+  starts(b, id, e)
+  if (duck) act(id)
 })
 sound.addEventListener('click', () => {
   if (!duck) return
@@ -316,7 +325,8 @@ const beside = s => {
   // While it is out, fingers find a letter, a snack and a lamp for it only here: then the button is beside its nest, over the
   // place of the lamp. (A letter that is open keeps away from there: `clear` in acts/away.rs knows the same numbers.)
   const out = duck.here && duck.act === 'away' && touch.matches
-  more.hidden = !on && !out
+  // (Where the duck is small, the cross of what they do together is right beside that button: then only the cross is there.)
+  more.hidden = !on && !out || s.both && u < 95
   if (on) more.style.transform = `translate(${clamp(s.x + 0.62 * u, 8, window.innerWidth - 52)}px, ${Math.max(s.roof + 8, s.y - 2.05 * u - 12)}px)`
   if (out) {
     // (The nest and all around it move in from an edge that is too near, and up from the ground: `fit` in away/camp.rs.)
@@ -504,7 +514,9 @@ const show = async v => {
   for (const [t, sound, pitch, gain, pull] of cues) if (t >= late) duck?.sound(sound, { pitch, gain, pull, delay: t - late })
 }
 for (const li of $$('[data-clip]')) {
-  const { act: does, do: id, feel } = li.dataset
+  const { act: scenes = '', do: id, feel } = li.dataset
+  // Of several scenes the next one comes with every press.
+  const acts = scenes.split('|')
   const b = document.createElement('button')
   b.type = 'button'
   b.setAttribute('aria-label', `${$('h3, h4', li).textContent}：做一次看看`)
@@ -513,12 +525,15 @@ for (const li of $$('[data-clip]')) {
   b.addEventListener('click', e => {
     const v = $('video', li)
     if (!duck || root.classList.contains('broken')) return v && show(v)
-    starts(b, +id, e)
+    if (e.detail > 1 && li.closest('.deeds')) return
+    const does = acts.shift()
+    acts.push(does)
+    starts(b, +id, e, does)
     if (li.parentNode.className === 'day') return next(() => day(+id, +feel, does))
-    // (A meal, or a game.)
+    // (A meal, or something to do together.)
     if (id) return next(() => duck.state.away >= 0 ? excuse() : duck.command(+id))
-    // Where the duck is out of sight, the clip does it. (The snapshots are worth a way back up to it.)
-    if (!v || along.matches || li.parentNode.className === 'shots') return next(() => see(does))
+    // Where the duck is out of sight, the clip shows what a pinch does. (All the others are worth a way back up to it.)
+    if (!v || along.matches || !li.closest('#play')) return next(() => see(does))
     // The stage of a game is in sight wherever they are: that is rolled up first.
     presses++
     if (playing !== null) duck.perform('idle')

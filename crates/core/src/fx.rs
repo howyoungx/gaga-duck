@@ -143,6 +143,11 @@ impl Fx {
             s.low = low;
         }
     }
+    /// A breath that is blown somewhere: it leaves `at` so fast that way (duck units a second, y up; it slows down as every breath), and is
+    /// gone after so many seconds.
+    pub fn blow(&mut self, at: Vec2, v: Vec2, len: f32, rng: &mut Rng) {
+        self.add(Speck { v, len, ..Speck::new(Bit::Breath, at, rng) });
+    }
     /// How far from all other hearts and notes it is going to stay, measured by their sizes.
     fn apart(&self, s: &Speck) -> f32 {
         let near = |o: &Speck, dt: f32| Some(s.ahead(dt)?.distance(o.ahead(dt)?) / (s.size + o.size));
@@ -991,6 +996,9 @@ mod tests {
             (Bit::Feather, Vec2::new(0.55, 1.39)), (Bit::Feather, Vec2::new(-0.55, 1.39)), (Bit::Feather, Vec2::new(0.05, 1.87)),
         ] {
             let (mut p, now) = pet();
+            // (It has been here for a while, and nothing big is due: it stands there.)
+            p.memory.born = 1.0;
+            p.begin();
             let (mut seen, mut hit) = (0, 0);
             for seed in 0..12 {
                 p.fx = Fx::default();

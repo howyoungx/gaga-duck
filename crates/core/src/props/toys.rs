@@ -6,11 +6,13 @@
 use crate::canvas::{self, ink, Canvas};
 use crate::look;
 use crate::mesh::Mesh;
+use crate::props::line::Line;
 use crate::raster::hex;
 use crate::rig::{shaded, Cam, Paint, Rig};
 use crate::shape::{ellipsoid, smax, smin};
 use crate::util::{lerp, part, smooth};
 use glam::{vec2, vec3, Affine3A, Quat, Vec2, Vec3};
+use std::cell::{OnceCell, RefCell};
 use std::f32::consts::{PI, TAU};
 use std::rc::Rc;
 
@@ -32,7 +34,7 @@ macro_rules! dyed {
 }
 
 /// Triangles whose corners have different colours stay together.
-fn by_colour(m: &Mesh) -> Vec<Mesh> {
+pub(super) fn by_colour(m: &Mesh) -> Vec<Mesh> {
     let dye = |t: &[u32]| {
         let [a, b, c] = [0, 1, 2].map(|k| m.col[t[k] as usize]);
         (a == b && b == c).then_some(a)
@@ -60,11 +62,12 @@ fn by_colour(m: &Mesh) -> Vec<Mesh> {
     dyes.into_iter().map(part).collect()
 }
 
-fn add(rig: &mut Rig, parts: &[Mesh], place: &Affine3A, paint: Paint, cam: &Cam) {
+pub(super) fn add(rig: &mut Rig, parts: &[Mesh], place: &Affine3A, paint: Paint, cam: &Cam) {
     parts.iter().for_each(|m| rig.add(m, place, paint.clone(), cam));
 }
 
 /// Somewhere in a thing's own axes: moved, turned, stretched.
+#[inline(never)]
 pub fn at(place: &Affine3A, p: Vec3, turn: Quat, size: Vec3) -> Affine3A {
     *place * Affine3A::from_scale_rotation_translation(size, turn, p)
 }
@@ -72,7 +75,7 @@ pub fn at(place: &Affine3A, p: Vec3, turn: Quat, size: Vec3) -> Affine3A {
 // ---- tools ----
 
 /// Turned on a wheel around the y axis. `line`: radius and height, up the outside (and down the inside, if it is hollow).
-fn lathe(line: &[Vec2], sides: usize, colour: &dyn Fn(usize) -> Vec3) -> Mesh {
+pub(super) fn lathe(line: &[Vec2], sides: usize, colour: &dyn Fn(usize) -> Vec3) -> Mesh {
     let (n, mut m) = (line.len(), Mesh::default());
     for (i, p) in line.iter().enumerate() {
         let (a, b) = ((*p - line[i.max(1) - 1]).normalize_or_zero(), (line[(i + 1).min(n - 1)] - *p).normalize_or_zero());
@@ -101,7 +104,7 @@ fn lathe(line: &[Vec2], sides: usize, colour: &dyn Fn(usize) -> Vec3) -> Mesh {
 }
 
 /// A sheet with two sides. `at` and `colour` take 0 to 1 along and across; `u`: where along it has corners.
-fn sheet(u: &[f32], nv: usize, at: &dyn Fn(f32, f32) -> Vec3, colour: &dyn Fn(f32, f32) -> Vec3) -> Mesh {
+pub(super) fn sheet(u: &[f32], nv: usize, at: &dyn Fn(f32, f32) -> Vec3, colour: &dyn Fn(f32, f32) -> Vec3) -> Mesh {
     let (mut m, w, e) = (Mesh::default(), u.len() as u32, 0.01);
     for front in [1.0, -1.0] {
         let base = m.pos.len() as u32;
@@ -125,7 +128,15 @@ fn sheet(u: &[f32], nv: usize, at: &dyn Fn(f32, f32) -> Vec3, colour: &dyn Fn(f3
 }
 
 /// A plate with a soft edge, cut along `line` (against the clock, seen from the front); `half` its thickness.
-fn plate(line: &[Vec2], half: f32, soft: f32, colour: Vec3) -> Mesh {
+pub(super) fn plate(line: &[Vec2], half: f32, soft: f32, colour: Vec3) -> Mesh {
+    plate_around(middle(line), line, half, soft, colour)
+}
+fn middle(line: &[Vec2]) -> Vec2 {
+    line.iter().sum::<Vec2>() / line.len() as f32
+}
+/// The same, filled from this place on: from there all of the outline has to be seen.
+#[optimize(size)]
+fn plate_around(mid: Vec2, line: &[Vec2], half: f32, soft: f32, colour: Vec3) -> Mesh {
     let (n, mut m) = (line.len(), Mesh::default());
     let out = |i: usize| {
         let d = (line[(i + 1) % n] - line[(i + n - 1) % n]).normalize_or(Vec2::X);
@@ -145,7 +156,6 @@ fn plate(line: &[Vec2], half: f32, soft: f32, colour: Vec3) -> Mesh {
             m.idx.extend([a, a + k, b + k, a, b + k, b]);
         }
     }
-    let mid = line.iter().sum::<Vec2>() / n as f32;
     for (ring, z) in [(0, half), (3 * k, -half)] {
         let c = m.pos.len() as u32;
         m.pos.push(mid.extend(z));
@@ -159,7 +169,7 @@ fn plate(line: &[Vec2], half: f32, soft: f32, colour: Vec3) -> Mesh {
     m
 }
 
-fn round_rect(half: Vec2, r: f32, each: usize) -> Vec<Vec2> {
+pub(super) fn round_rect(half: Vec2, r: f32, each: usize) -> Vec<Vec2> {
     let mut o = Vec::new();
     for (q, s) in [vec2(1.0, -1.0), vec2(1.0, 1.0), vec2(-1.0, 1.0), vec2(-1.0, -1.0)].into_iter().enumerate() {
         for i in 0..=each {
@@ -170,26 +180,26 @@ fn round_rect(half: Vec2, r: f32, each: usize) -> Vec<Vec2> {
     o
 }
 
-fn disc(r: f32, n: usize) -> Vec<Vec2> {
+pub(super) fn disc(r: f32, n: usize) -> Vec<Vec2> {
     (0..n).map(|i| Vec2::from_angle(i as f32 / n as f32 * TAU) * r).collect()
 }
 
 /// The same thing somewhere else.
-fn moved(mut m: Mesh, p: Vec3, turn: Quat) -> Mesh {
+pub(super) fn moved(mut m: Mesh, p: Vec3, turn: Quat) -> Mesh {
     m.pos.iter_mut().for_each(|q| *q = turn * *q + p);
     m.nrm.iter_mut().for_each(|n| *n = turn * *n);
     m
 }
 
 /// As in a mirror: right becomes left.
-fn mirrored(m: &Mesh) -> Mesh {
+pub(super) fn mirrored(m: &Mesh) -> Mesh {
     let mut o = m.clone();
     o.pos.iter_mut().chain(&mut o.nrm).for_each(|p| p.x = -p.x);
     o.idx.chunks_exact_mut(3).for_each(|t| t.swap(1, 2));
     o
 }
 
-fn join(parts: Vec<Mesh>) -> Mesh {
+pub(super) fn join(parts: Vec<Mesh>) -> Mesh {
     let mut m = Mesh::default();
     parts.iter().for_each(|p| m.append(p));
     m
@@ -201,7 +211,7 @@ fn egg(c: Vec3, r: Vec3, n: usize, colour: Vec3) -> Mesh {
 }
 
 /// A bent stick through some points: `n` corners between two of them.
-fn bent(line: &[Vec3], n: usize) -> Vec<Vec3> {
+pub(super) fn bent(line: &[Vec3], n: usize) -> Vec<Vec3> {
     let p = |i: i32| line[i.clamp(0, line.len() as i32 - 1) as usize];
     let mut o = Vec::new();
     for i in 0..line.len() as i32 - 1 {
@@ -216,7 +226,7 @@ fn bent(line: &[Vec3], n: usize) -> Vec<Vec3> {
 }
 
 /// The same around a loop, for `plate`.
-fn closed(line: &[Vec2], n: usize) -> Vec<Vec2> {
+pub(super) fn closed(line: &[Vec2], n: usize) -> Vec<Vec2> {
     let k = line.len();
     let round: Vec<Vec3> = (0..k + 3).map(|i| line[(i + k - 1) % k].extend(0.0)).collect();
     bent(&round, n)[n..n * (k + 1)].iter().map(|p| p.truncate()).collect()
@@ -291,38 +301,107 @@ pub fn butterfly(rig: &mut Rig, place: &Affine3A, flap: f32, cam: &Cam) {
 /// Half its height, and how wide each cover is.
 pub const BOOK: Vec2 = vec2(0.43, 0.28);
 
+/// Whenever the two of them have read in it together (acts/together/read) one more bite is missing at the same corner of it: the lower
+/// right one, for those who read. With the sixth it is all eaten up, and there is a new book, of another colour.
+pub const BITES: u32 = 6;
+/// The cover, the ears, the spine, the lids of the owl. The first book is the one it has always had.
+const VOLUMES: [[u32; 4]; 5] = [
+    [0x7FB9EE, 0xB9DDFA, 0x5E9BD6, 0x9CCBF5],
+    [0x98C79A, 0xC9E4C5, 0x73A877, 0xB2D8B0],
+    [0xEDA89E, 0xF8D2CA, 0xD1847B, 0xF4BFB6],
+    [0xB5A8DD, 0xDAD0F1, 0x9486C4, 0xC9BDE9],
+    [0xE6BE78, 0xF5DEAE, 0xC59A55, 0xEFCF95],
+];
+/// Of a cover that is not bitten: how large a bite is, and how far from one to the next.
+const BITE: f32 = 0.048;
+const NEXT: f32 = 0.082;
+
+/// One of its books: its two halves, the right one first (as seen from the covers), its spine, and the lid of an owl's eye.
+struct Volume {
+    halves: [Vec<Mesh>; 2],
+    lines: OnceCell<([Line; 2], Mesh)>,
+    spine: Mesh,
+    lid: Vec<Mesh>,
+}
+
+/// The book that it has after they have read together so many times.
+#[optimize(size)]
+fn volume(times: u32) -> Rc<Volume> {
+    thread_local!(static SHELF: RefCell<Option<(u32, Rc<Volume>)>> = const { RefCell::new(None) });
+    let key = times % (BITES * VOLUMES.len() as u32);
+    SHELF.with_borrow_mut(|shelf| {
+        if let Some((_, v)) = shelf.as_ref().filter(|s| s.0 == key) {
+            return v.clone();
+        }
+        let dyes = VOLUMES[(key / BITES) as usize];
+        let v = Rc::new(Volume {
+            halves: [by_colour(&half_book(dyes, 0)), by_colour(&mirrored(&half_book(dyes, key % BITES)))],
+            lines: OnceCell::new(),
+            spine: Mesh::tube(&[vec3(0.0, -BOOK.y, 0.0), vec3(0.0, BOOK.y, 0.0)], &|_| 0.030, 8, &|_| hex(dyes[2])),
+            // Down it is a round lid with a line that laughs.
+            lid: by_colour(&{
+                let cap = lathe(&[(0.128, -0.004), (0.122, 0.018), (0.080, 0.040), (0.0, 0.048)].map(|p| vec2(p.0, p.1)), 16, &|_| hex(dyes[3]));
+                let line = bent(&[vec3(-0.084, -0.020, 0.038), vec3(0.0, 0.030, 0.052), vec3(0.084, -0.020, 0.038)], 3);
+                join(vec![moved(cap, Vec3::ZERO, Quat::from_rotation_x(PI * 0.5)), Mesh::tube(&line, &|_| 0.013, 6, &|_| hex(0x3A2A24))])
+            }),
+        });
+        *shelf = Some((key, v.clone()));
+        v
+    })
+}
+
 /// Its spine stands along y; its covers are towards +z: the face of an owl, all but the beak. `open`: how far each
-/// cover is folded back (0 lies flat, 1.57 is shut). `look`: where the owl looks, to the right and up, -1 to 1; `shut`: its
-/// eyes, the one on the right first. (An owl on paper does neither, as everybody knows.)
-pub fn book(rig: &mut Rig, place: &Affine3A, open: f32, look: Vec2, shut: [f32; 2], cam: &Cam) {
-    let right = dyed!(half_book());
-    let left = dyed!(mirrored(&half_book()));
-    let spine = once!(Mesh::tube(&[vec3(0.0, -BOOK.y, 0.0), vec3(0.0, BOOK.y, 0.0)], &|_| 0.030, 8, &|_| hex(0x5E9BD6)));
+/// cover is folded back (0 lies flat, 1.57 is shut). `apart`: so far from each other its halves are at the spine; shut all the way they
+/// need `SHUT`, or the pages of one would come through the other. `look`: where the owl looks, to the right and up, -1 to 1; `shut`: its
+/// eyes, the one on the right first (`ON_IT`: the book lies on that one). (An owl on paper does neither, as everybody knows.) `times`: so
+/// often the two of them have read in it together.
+#[optimize(size)]
+pub fn book(rig: &mut Rig, place: &Affine3A, [open, apart]: [f32; 2], look: Vec2, shut: [f32; 2], times: u32, cam: &Cam) {
+    let v = volume(times);
     let eye = dyed!({
         let ball = lathe(&[(0.098, 0.0), (0.096, 0.002), (0.078, 0.018), (0.045, 0.030), (0.0, 0.034)].map(|p| vec2(p.0, p.1)), 14, &|_| hex(0x1A0F0C));
         let glint = lathe(&[(0.030, -0.012), (0.030, 0.002), (0.020, 0.007), (0.0, 0.009)].map(|p| vec2(p.0, p.1)), 9, &|_| Vec3::ONE);
         let glint = moved(glint, vec3(-0.030, 0.036, 0.028), Quat::from_rotation_arc(Vec3::Y, vec3(-0.22, 0.27, 1.0).normalize()));
         join(vec![moved(ball, Vec3::ZERO, Quat::from_rotation_x(PI * 0.5)), glint])
     });
-    // Down it is a round lid with a line that laughs.
-    let lid = dyed!({
-        let cap = lathe(&[(0.128, -0.004), (0.122, 0.018), (0.080, 0.040), (0.0, 0.048)].map(|p| vec2(p.0, p.1)), 16, &|_| hex(0x9CCBF5));
-        let line = bent(&[vec3(-0.084, -0.020, 0.038), vec3(0.0, 0.030, 0.052), vec3(0.084, -0.020, 0.038)], 3);
-        join(vec![moved(cap, Vec3::ZERO, Quat::from_rotation_x(PI * 0.5)), Mesh::tube(&line, &|_| 0.013, 6, &|_| hex(0x3A2A24))])
-    });
-    for (half, s, shut) in [(right, 1.0, shut[0]), (left, -1.0, shut[1])] {
-        let place = at(place, vec3(0.012 * s, 0.0, 0.0), Quat::from_rotation_y(open * s), Vec3::ONE);
-        add(rig, &half, &place, Paint::SOFT, cam);
+    for ((half, s), shut) in v.halves.iter().zip([1.0, -1.0]).zip(shut) {
+        let place = half_place(place, [open, apart], s);
+        add(rig, half, &place, Paint::GENTLE, cam);
         let mid = vec3(OWL.x * s, OWL.y, 0.041);
-        if shut < 0.98 {
+        if (0.0..0.98).contains(&shut) {
             add(rig, &eye, &at(&place, mid + (look * 0.055).extend(0.0), Quat::IDENTITY, Vec3::ONE), Paint::SOFT, cam);
         }
         if shut > 0.02 {
             // It comes down from above.
-            add(rig, &lid, &at(&place, mid + Vec3::Y * 0.12 * (1.0 - shut), Quat::IDENTITY, vec3(1.0, shut, 1.0)), Paint::SOFT, cam);
+            add(rig, &v.lid, &at(&place, mid + Vec3::Y * 0.12 * (1.0 - shut), Quat::IDENTITY, vec3(1.0, shut, 1.0)), Paint::SOFT, cam);
         }
     }
-    rig.add(&spine, place, Paint::SOFT, cam);
+    if apart <= 0.0 {
+        rig.add(&v.spine, place, Paint::SOFT, cam);
+    }
+}
+/// See `book`.
+pub const SHUT: f32 = 0.050;
+pub const ON_IT: f32 = -1.0;
+/// From the axes of one of its halves (`s`: 1 the right one, -1 the other) to the stage.
+fn half_place(place: &Affine3A, [open, apart]: [f32; 2], s: f32) -> Affine3A {
+    at(place, vec3((0.012 + apart) * s, 0.0, 0.0), Quat::from_rotation_y(open * s), Vec3::ONE)
+}
+/// The line around its covers, for where it stands by itself on the desktop; and between them, where they are apart, its broad back.
+#[optimize(size)]
+pub fn book_line(rig: &mut Rig, place: &Affine3A, [open, apart]: [f32; 2], times: u32, cam: &Cam) {
+    let v = volume(times);
+    let (lines, back) = v.lines.get_or_init(|| {
+        let back = plate(&round_rect(vec2(1.0, BOOK.y), 0.02, 2), 0.013, 0.006, v.spine.col[0]);
+        ([0, 1].map(|i| Line::around(&[&v.halves[i][0]])), back)
+    });
+    for (line, s) in lines.iter().zip([1.0, -1.0]) {
+        line.draw(rig, &half_place(place, [open, apart], s), Vec3::ONE, cam);
+    }
+    if apart > 0.0 {
+        let place = at(place, vec3(0.0, 0.0, 0.004), Quat::IDENTITY, vec3(apart + 0.022, 1.0, 1.0));
+        rig.add(back, &place, Paint::SOFT, cam);
+    }
 }
 /// The middle of the owl's eye on its cover.
 const OWL: Vec2 = vec2(0.215, -0.012);
@@ -330,11 +409,16 @@ const OWL: Vec2 = vec2(0.215, -0.012);
 /// Old paper: darker than the duck, or nobody would see a page turn.
 const PAPER: u32 = 0xFFE9BE;
 
-fn half_book() -> Mesh {
-    let (blue, light, cream) = (hex(0x7FB9EE), hex(0xB9DDFA), hex(0xFFF6E0));
+/// Its right half, in these colours (see `VOLUMES`); so many bites are missing at the lower corner that is far from the spine.
+#[optimize(size)]
+fn half_book([blue, light, ..]: [u32; 4], bites: u32) -> Mesh {
+    let (blue, light, cream) = (hex(blue), hex(light), hex(0xFFF6E0));
     let half = vec2(BOOK.x * 0.5, BOOK.y);
-    let cover = moved(plate(&round_rect(half, 0.05, 3), 0.014, 0.008, blue), vec3(half.x, 0.0, 0.0), Quat::IDENTITY);
-    let pages = moved(plate(&round_rect(half - vec2(0.012, 0.020), 0.03, 2), 0.022, 0.003, hex(PAPER)), vec3(half.x - 0.008, 0.0, -0.035), Quat::IDENTITY);
+    let eaten = |line: Vec<Vec2>, x: f32, half: f32, soft: f32, dye: Vec3| plate_around(middle(&line), &bitten(&line, vec2(x, -BOOK.y), bites), half, soft, dye);
+    let cover = moved(eaten(round_rect(half, 0.05, 3), half.x, 0.014, 0.008, blue), vec3(half.x, 0.0, 0.0), Quat::IDENTITY);
+    // (The middle of the paper is a little nearer to the spine.)
+    let paper = eaten(round_rect(half - vec2(0.012, 0.020), 0.03, 2), half.x + 0.008, 0.022, 0.003, hex(PAPER));
+    let pages = moved(paper, vec3(half.x - 0.008, 0.0, -0.035), Quat::IDENTITY);
     // An owl looks at us: a big round eye (see `book`), and an ear that sticks out at the top.
     let eye = lathe(&[(0.166, 0.0), (0.158, 0.014), (0.098, 0.030), (0.0, 0.030)].map(|p| vec2(p.0, p.1)), 18, &|_| cream);
     let ear = |size: f32, n: usize| {
@@ -348,7 +432,46 @@ fn half_book() -> Mesh {
     m
 }
 
+/// The outline of a plate with so many round bites out of its `corner`: the first one takes that itself, the next ones follow by turns
+/// up the side and along the foot. Seen from the middle of the whole plate no spot of it is behind another one (`plate_around`).
+#[optimize(size)]
+pub(super) fn bitten(line: &[Vec2], corner: Vec2, bites: u32) -> Vec<Vec2> {
+    if bites == 0 {
+        return line.to_vec();
+    }
+    let round = |k: u32| {
+        let far = NEXT * k.div_ceil(2) as f32 + if k > 0 { 0.010 } else { 0.0 };
+        (corner + if k % 2 == 1 { vec2(0.0, far) } else { vec2(-far, 0.0) }, BITE)
+    };
+    let mid = middle(line);
+    let (mut o, n) = (Vec::new(), line.len());
+    for i in 0..n {
+        let (a, b) = (line[i], line[(i + 1) % n]);
+        // Only where there are bites the outline needs more corners.
+        let near = (0..bites).any(|k| {
+            let ((c, r), along) = (round(k), b - a);
+            let t = ((c - a).dot(along) / along.length_squared().max(1e-9)).clamp(0.0, 1.0);
+            (a + along * t).distance(c) < 1.3 * r
+        });
+        let cuts = if near { (a.distance(b) / 0.012).ceil().max(1.0) as usize } else { 1 };
+        for j in 0..cuts {
+            let p = a.lerp(b, j as f32 / cuts as f32);
+            let (far, way) = ((p - mid).length(), (p - mid).normalize_or(Vec2::X));
+            // Where the way there first runs into a bite, it ends.
+            let ends = (0..bites).filter_map(|k| {
+                let (c, r) = round(k);
+                let (t, off) = ((c - mid).dot(way), (c - mid).perp_dot(way));
+                let into = (r * r - off * off).max(0.0).sqrt();
+                (t > 0.0 && into > 0.0 && t - into < far).then_some(t - into)
+            }).fold(far, f32::min);
+            o.push(mid + way * ends);
+        }
+    }
+    o
+}
+
 /// A page of the book on its way over: `turn` from 0 (it lies on the left half, as seen from the covers) to 1.
+#[optimize(size)]
 pub fn page(rig: &mut Rig, place: &Affine3A, open: f32, turn: f32, cam: &Cam) {
     // It is lifted by its edge, and the edge comes down last. Halfway it is rolled up: there is a beak above it.
     // (Too thin and too short-lived to be kept.)
@@ -1068,7 +1191,7 @@ fn draw(what: &str, k: Option<f32>, rig: &mut Rig, place: &Affine3A, t: f32, cam
     let wave = 0.5 - 0.5 * (t * 3.0).cos();
     match what {
         "book" => {
-            book(rig, place, 0.35, vec2((t * 1.7).sin(), 0.0), [k.unwrap_or(0.0), 0.0], cam);
+            book(rig, place, [0.35, 0.0], vec2((t * 1.7).sin(), 0.0), [k.unwrap_or(0.0), 0.0], 0, cam);
             page(rig, place, 0.35, wave, cam);
         }
         "mug" => mug(rig, place, 1.0 - wave, cam),
@@ -1091,5 +1214,56 @@ fn draw(what: &str, k: Option<f32>, rig: &mut Rig, place: &Affine3A, t: f32, cam
         }
         "bloom" => bloom(rig, place, k.unwrap_or(0.0) as usize, wave, cam),
         _ => butterfly(rig, place, wave, cam),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Whoever has never read in it with them sees the book it has always had: the same corners, at the same places, in the same colours.
+    #[test]
+    fn unread_the_book_is_as_it_was() {
+        // This is how it was made before there were any bites.
+        let (blue, light, cream) = (hex(0x7FB9EE), hex(0xB9DDFA), hex(0xFFF6E0));
+        let half = vec2(BOOK.x * 0.5, BOOK.y);
+        let cover = moved(plate(&round_rect(half, 0.05, 3), 0.014, 0.008, blue), vec3(half.x, 0.0, 0.0), Quat::IDENTITY);
+        let pages = moved(plate(&round_rect(half - vec2(0.012, 0.020), 0.03, 2), 0.022, 0.003, hex(PAPER)), vec3(half.x - 0.008, 0.0, -0.035), Quat::IDENTITY);
+        let eye = lathe(&[(0.166, 0.0), (0.158, 0.014), (0.098, 0.030), (0.0, 0.030)].map(|p| vec2(p.0, p.1)), 18, &|_| cream);
+        let ear = |size: f32, n: usize| {
+            let line = [vec2(0.02, 0.0), vec2(0.150, 0.0), vec2(0.168, 0.075), vec2(0.158, 0.148), vec2(0.132, 0.152), vec2(0.060, 0.075)].map(|p| p * size);
+            closed(&line, n)
+        };
+        let ears = [(ear(1.0, 3), 0.013, 0.0, vec2(0.238, BOOK.y - 0.045), blue), (ear(0.55, 2), 0.008, 0.010, vec2(0.304, BOOK.y - 0.004), light)]
+            .map(|(line, half, z, p, dye)| moved(plate(&line, half, 0.006, dye), p.extend(z), Quat::IDENTITY));
+        let mut was = join(vec![cover, pages, moved(eye, OWL.extend(0.012), Quat::from_rotation_x(PI * 0.5))]);
+        ears.iter().for_each(|e| was.append(e));
+        let now = half_book(VOLUMES[0], 0);
+        assert!(was.pos == now.pos && was.nrm == now.nrm && was.col == now.col && was.idx == now.idx);
+        assert_eq!([0x5E9BD6, 0x9CCBF5], [VOLUMES[0][2], VOLUMES[0][3]]);
+    }
+
+    /// Every time there is one bite more, where the last one was not; the rest of it is left alone, and no bite reaches the owl.
+    #[test]
+    fn every_time_one_bite_more() {
+        let (half, corner) = (vec2(BOOK.x * 0.5, BOOK.y), vec2(BOOK.x * 0.5, -BOOK.y));
+        let whole = round_rect(half, 0.05, 3);
+        let holds = |line: &[Vec2], p: Vec2| (0..line.len()).filter(|&i| {
+            let (a, b) = (line[i], line[(i + 1) % line.len()]);
+            (a.y > p.y) != (b.y > p.y) && p.x < a.x + (p.y - a.y) / (b.y - a.y) * (b.x - a.x)
+        }).count() % 2 == 1;
+        // In the middle of each of them, a little way into the cover.
+        let bite = |k: u32| {
+            let far = NEXT * k.div_ceil(2) as f32 + 0.010;
+            corner + match (k, k % 2) { (0, _) => vec2(-0.025, 0.025), (_, 1) => vec2(-0.025, far), _ => vec2(-far, 0.025) }
+        };
+        for n in 0..BITES {
+            let line = bitten(&whole, corner, n);
+            for k in 0..BITES {
+                assert_eq!(holds(&line, bite(k)), k >= n, "bite {k} of {n}");
+            }
+            assert!(line.iter().all(|p| p.x.abs() <= half.x + 1e-5 && p.y.abs() <= half.y + 1e-5), "{n}");
+            assert!(line.iter().all(|p| p.distance(vec2(0.0, OWL.y)) > 0.17), "{n}: the owl is bitten");
+        }
     }
 }

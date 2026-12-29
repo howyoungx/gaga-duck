@@ -39,7 +39,7 @@ body {
 h1, h2, h3, h4, b, dt, summary, .cta, .bar, .title { font-weight: 900 }
 h1, h2, h3 { line-height: 1.18; text-wrap: balance }
 /* Lines end where one breathes, in every browser: at a <wbr>. */
-h2, .board dd { word-break: keep-all }
+h2, .board dd, #deeds p { word-break: keep-all }
 p { text-wrap: pretty }
 button, a { color: inherit; font: inherit; -webkit-tap-highlight-color: transparent }
 button { border: 0; background: none; padding: 0; cursor: pointer }
@@ -94,7 +94,7 @@ ul, ol { list-style: none; padding: 0 }
 /* ---- the icons ---- */
 symbol .a { fill: #ffdc85 } symbol .b { fill: #eeb84a } symbol .d { fill: #8fcdcd } symbol .e { fill: #b8d6ad } symbol .f { fill: #dd5418 } symbol .g { fill: #45301f } symbol .h { fill: #fff6e2 }
 symbol .c { fill: none; stroke: #45301f; stroke-width: 3; stroke-linecap: round } symbol .i { fill: none; stroke: #c94a12; stroke-width: 5; stroke-linecap: round }
-#i-day .b { fill: #5d9a62 }
+symbol .j { fill: #f2b8a2 } #i-day .b { fill: #5d9a62 }
 
 /* ---- the first screen ---- */
 .desk { position: relative; height: 100svh; min-height: 540px; display: grid; grid-template: auto auto 1fr auto / 100%; padding: max(10px, env(safe-area-inset-top)) 20px 0; color: var(--on-sky) }
@@ -120,6 +120,8 @@ symbol .c { fill: none; stroke: #45301f; stroke-width: 3; stroke-linecap: round 
 .chips span { display: flex; align-items: center; gap: 8px }
 .chips em { font-style: normal; opacity: .7; margin-left: 10px; white-space: nowrap }
 .chips .time button { background: none; box-shadow: inset 0 0 0 2px var(--chip) }
+/* On a telephone there is a piece to be seen of what comes behind the first five: the row goes on. */
+@media (max-width: 559px) { .chips button { padding-inline: clamp(10px, 10vw - 27px, 15px) } }
 /* Pressed while it was still in its egg (see index.html). */
 .bar button.heard { background: var(--orange); color: #fff8ec; box-shadow: none; animation: heard .6s ease-in-out infinite alternate }
 @keyframes heard { to { opacity: .7 } }
@@ -163,6 +165,9 @@ h1 .hard { color: var(--hard); cursor: pointer }
 @media (max-width: 389px) and (max-height: 797px), (max-width: 899px) and (max-height: 735px) { .doc { display: none } }
 /* A game wants room: those who play stand where these two are. */
 .doc, .hello .fine { transition: opacity .3s, visibility .3s } .plays .doc, .plays .hello .fine { opacity: 0; visibility: hidden }
+/* What they do together wants it only where the window is narrow: there the duck stands right before the report, the cross beside its
+   head would look like one that shuts the report, and what it says comes up to that line. */
+@media (max-width: 899px) { .is-both .doc:not(.full), .is-both .hello .fine { opacity: 0; visibility: hidden } }
 .doc.full { position: fixed; z-index: 20; inset: 0; align-self: stretch; width: auto !important; height: auto !important; margin: 0; border-radius: 0; display: grid; grid-template-rows: auto 1fr; animation: grow .32s cubic-bezier(.2, .8, .2, 1) }
 .doc.full .paper { width: min(760px, 100%); margin: 0 auto; padding: 5vh 28px; font-size: clamp(18px, 2.4vw, 26px) }
 .doc.full .paper::after { content: "你在全屏，它自己躲开了。"; display: block; margin-top: 2.2em; padding-top: 1.1em; border-top: 2px dashed var(--line); font-weight: 900; color: var(--beak) }
@@ -262,8 +267,8 @@ h3 { font-size: 23px }
 .tiles li, .day li { position: relative; overflow: hidden; border-radius: 20px; isolation: isolate; cursor: pointer }
 .tiles li { min-height: 246px; padding: 16px 16px 0; background: var(--sage) }
 .tiles p { margin-top: 3px; font-size: 15px; line-height: 1.5 }
-.tiles .cheek, .tiles .lift, .tiles .rope, .tiles .catch, .tiles .edge, .tiles .feed { grid-column: 1 / -1 }
-.tiles .cheek { min-height: 390px } .tiles .lift { min-height: 470px } .tiles .feed { min-height: 368px } .tiles .rope { min-height: 344px } .tiles .catch { min-height: 286px } .tiles .edge { min-height: 370px }
+.tiles .cheek, .tiles .lift, .tiles .edge, .tiles .feed { grid-column: 1 / -1 }
+.tiles .cheek { min-height: 390px } .tiles .lift { min-height: 470px } .tiles .feed { min-height: 368px } .tiles .edge { min-height: 370px }
 .tiles .lift, .tiles .foot { background: var(--pond) } .tiles .beak, .tiles .catch { background: var(--blush) } .tiles .belly { background: var(--air) } .tiles .wing, .tiles .rope { background: var(--sand) } .tiles .edge { background: var(--air) }
 .tiles button, .day button { position: absolute; z-index: 2; inset: 0; border-radius: inherit }
 .tiles button:focus-visible, .day button:focus-visible { outline-offset: -5px }
@@ -277,6 +282,17 @@ video { position: absolute; z-index: -1; left: 50%; bottom: 0; translate: -50% 0
 .tiles .lift video { width: auto; height: 430px }
 /* Where this card ends, its screen ends: nothing is blurred there. */
 .tiles .edge video { left: auto; right: 0; translate: none; max-width: 380px; -webkit-mask-image: linear-gradient(#0000, #000 9%), linear-gradient(90deg, #0000, #000 9%); mask-image: linear-gradient(#0000, #000 9%), linear-gradient(90deg, #0000, #000 9%) }
+
+/* What they do together: the first six have a row each, and those behind them stand two in a row, as they all do where there is room for
+   it. The last one has a row to itself where nobody is left to share it. Every card is as high as its words and its clip. */
+.deeds li:where(:nth-child(-n + 6), :last-child:nth-child(odd)) { grid-column: 1 / -1 }
+@media (min-width: 560px) and (max-width: 899px) { .deeds li:not(:last-child:nth-child(odd)) { grid-column: auto } }
+.deeds li:nth-child(n) { min-height: 0; padding-bottom: calc(min(100% / (var(--shape, 560 / 500)), 315px) + 10px) }
+.tiles .gym, .tiles .read { --shape: 800 / 560 } .tiles .balk { --shape: 800 / 520 }
+.tiles .gym { background: var(--sage) } .tiles .read { background: var(--air) } .tiles .stuck { background: var(--pond) } .tiles .balk { background: var(--sand) }
+.tiles .gym video, .tiles .read video { max-width: 450px } .tiles .balk video { max-width: 480px }
+/* (What is said in one breath stays in one line, unless the card is narrower than that.) */
+.deeds p { overflow-wrap: anywhere }
 
 /* No clip: the portrait stands where it would play. */
 .bare::before { content: ""; position: absolute; z-index: -1; left: 50%; bottom: 2px; width: min(100%, var(--wide, 230px)); aspect-ratio: 1; translate: -50% 0; background: url(img/portrait.webp) 50% / contain no-repeat }
@@ -378,6 +394,8 @@ details p { padding: 0 2em 18px 0; color: var(--soft) }
   }
   .start { font-size: 20px }
   .chips { flex: 1; margin: 0; padding: 0 0 0 4px; border-radius: 0; background: none }
+  /* What matters least makes room for the others. */
+  .is-ahead .eve { display: none }
   .chips button { min-height: 38px }
   .tray { margin-left: auto; gap: 8px }
   .tray button { background: none; padding: 6px 10px }
@@ -415,11 +433,17 @@ details p { padding: 0 2em 18px 0; color: var(--soft) }
   .tiles h3 { font-size: 30px } .tiles p { font-size: 16px; margin-top: 6px }
   .tiles .cheek { grid-column: 1 / 5; min-height: 404px } .tiles .lift { grid-column: 5 / 7; grid-row: 1 / 3 }
   .tiles .beak, .tiles .belly, .tiles .wing, .tiles .foot, .tiles .feed { grid-column: span 2; min-height: 0 }
-  .tiles .rope, .tiles .catch { grid-column: span 3; min-height: 420px }
   .tiles .cheek p { max-width: 11em }
   .tiles video { max-width: 290px } .tiles .cheek video { max-width: 450px; left: 66% } .tiles .lift video { max-width: none; width: 100%; height: auto }
   .tiles .edge { grid-column: 1 / -1; min-height: 404px }
   .tiles .edge p { max-width: 17em } .tiles .edge video { width: auto; max-width: none; height: 390px }
+
+  /* What they do together: the first six are big, two in a row; those behind them are small and share one row, as many as there are.
+     Their clips are as high as the words leave them room. */
+  .deeds { grid-template-columns: repeat(12, 1fr); --small: span 12 }
+  .deeds:has(li:nth-child(8)) { --small: span 6 } .deeds:has(li:nth-child(9)) { --small: span 4 } .deeds:has(li:nth-child(10)) { --small: span 3 }
+  .deeds li:nth-child(n) { grid-column: span 6; min-height: 420px; padding-bottom: 0 } .deeds li:nth-child(n + 7) { grid-column: var(--small); min-height: 344px }
+  .deeds li:nth-child(n + 5) video { width: auto; max-width: 100%; height: calc(100% - 104px); object-position: 50% 100% }
 
   .tiles { --wide: 240px } .tiles .cheek { --wide: 370px } .cheek.bare::before { left: 66% } .tiles .lift { --wide: 340px } .lift.bare::before { bottom: 150px }
   .day .bare::before { --wide: 190px; left: 50%; bottom: 20px }
@@ -479,11 +503,13 @@ details p { padding: 0 2em 18px 0; color: var(--soft) }
 /* On a small computer the duck stands close to the button: the line beside it goes below it. */
 @media (min-width: 900px) and (max-width: 1365px) and (min-height: 680px), (min-width: 900px) and (max-width: 1099px) and (min-height: 600px) { .hello .fine { flex-basis: 100% } }
 
-/* All of its buttons fit on the bar of a small computer, also those that only come while its clock is turned on. */
+/* All of its buttons fit on the bar of a small computer, also those that only come while its clock is turned on. A smaller one goes
+   without the one for New Year's Eve. */
+@media (min-width: 900px) and (max-width: 1279px) { .eve { display: none } }
 @media (min-width: 900px) and (max-width: 1399px) {
   .bar { gap: 12px }
   .chips, .chips span { gap: 6px }
-  .chips button { padding: 6px 10px }
+  .chips button { padding: 6px 9px }
   .chips em { margin-left: 4px }
 }
 
@@ -517,7 +543,10 @@ details p { padding: 0 2em 18px 0; color: var(--soft) }
   h1 .soft i { margin-right: -.3em }
   .on-phone, .fine { display: none }
 }
-@media (min-width: 900px) and (max-height: 599px) { .desk, .stage { min-height: 0 } }
+@media (min-width: 900px) and (max-height: 599px) {
+  .desk, .stage { min-height: 0 }
+  .icons { top: 18px; gap: 2px } .icons svg { width: 36px; height: 36px }
+}
 @media (min-width: 900px) and (max-height: 499px) {
   .icons, .doc { display: none }
   .hello { left: max(40px, env(safe-area-inset-left)); top: 6svh }

@@ -107,6 +107,7 @@ impl Mien {
         m
     }
     /// Looks there instead: right and up in the picture, -1 to 1.
+    #[inline(never)]
     pub fn looking(mut self, right: f32, up: f32) -> Mien {
         self.face.look = [right, up];
         self

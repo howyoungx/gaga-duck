@@ -34,6 +34,9 @@ impl Rect {
             Rect::new(self.l.min(o.l), self.t.min(o.t), self.r.max(o.r), self.b.max(o.b))
         }
     }
+    pub fn moved(&self, x: i32, y: i32) -> Rect {
+        Rect::new(self.l + x, self.t + y, self.r + x, self.b + y)
+    }
     pub fn meets(&self, o: &Rect) -> bool {
         self.l < o.r && o.l < self.r && self.t < o.b && o.t < self.b
     }

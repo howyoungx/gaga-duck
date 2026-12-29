@@ -1,8 +1,8 @@
 # GAGA · 一只住在桌面上的白胖鸭
 
-Windows 桌面宠物，用 Rust 从头写的：下载 2.4 MB，不用安装，不联网。网页里也能玩。
+Windows 桌面宠物，用 Rust 从头写的：下载 2.5 MB，不用安装，不联网。网页里也能玩。
 
-浑身都软，就嘴硬。捏脸、捏肚子会 duang duang 弹；捏翅膀扇两下，捏嘴巴嘎嘎叫；能喂、能揉、能一起玩；叫它玩，它先说不去，其实脚已经去了。几天没人理，它会难过，会背上小包袱去芦苇塘待一阵；晚上自己上床睡觉。
+浑身都软，就嘴硬。捏脸、捏肚子会 duang duang 弹；捏翅膀扇两下，捏嘴巴嘎嘎叫；能喂、能揉、能一起玩，陪它健身（举一下，偷咬一口杠铃）、读书（你翻页，它念，全念错）；叫它玩，它先说不去，其实脚已经去了。几天没人理，它会难过，会背上小包袱去芦苇塘待一阵；晚上自己上床睡觉。
 
 <p align="center">
   <img src="docs/img/cheek.webp" width="26%" alt="捏脸：往外拉，像麻薯一样长">
@@ -14,13 +14,17 @@ Windows 桌面宠物，用 Rust 从头写的：下载 2.4 MB，不用安装，�
   <img src="docs/img/rope.webp" width="40.5%" alt="跳绳：两只小鸡摇绳，你点一下它跳一下">
   <img src="docs/img/catch.webp" width="53.5%" alt="接零食：天上掉吃的，手往哪边，它往哪边跑">
 </p>
+<p align="center">
+  <img src="docs/img/gym.webp" width="47%" alt="陪它健身：杠铃两头是西瓜，举一下，偷咬一口">
+  <img src="docs/img/read.webp" width="47%" alt="陪它读书：你翻页，它念，全念错了">
+</p>
 
 **先玩一下**：<https://nm-technology.com/gaga/>（网页版，电脑和手机都行）　·　**下载 Windows 版**：[Releases](../../releases/latest)　·　[English](#english)
 
 ## 启动、使用、退出
 
 1. **启动**：下载 `GAGA-windows.zip`，解压，双击 `GAGA.exe`。不用安装；Windows 10、11 都行。跳出蓝框就点「更多信息 → 仍要运行」（程序没有签名，电脑不认识它）。
-2. **使用**：按住身上哪儿都能捏，拉远就整只拎起来，放哪儿它就住哪儿（放到屏幕最左边或最右边，它会躲出去只露半张脸，点一下就回来）；右键是菜单：喂它、一起玩、哄它睡、换大小、关声音、改作息、嘴硬不嘴硬。
+2. **使用**：按住身上哪儿都能捏，拉远就整只拎起来，放哪儿它就住哪儿（放到屏幕最左边或最右边，它会躲出去只露半张脸，点一下就回来）；右键是菜单：喂它、一起玩、健身（按住杠铃往下压，松手，它举一下）、读书（你翻页，它念）、哄它睡、换大小、关声音、改作息、嘴硬不嘴硬。
 3. **隐藏**：右键 → 隐藏；点右下角的鸭子头，或再双击一次 `GAGA.exe`，它就回来。
 4. **退出**：右键 → 退出，说声再见就走（不到一秒），后台不留东西。
 
@@ -69,7 +73,7 @@ cargo run --profile quick -p studio -- looks        # 把所有表情画成一�
 
 ## 正在做
 
-- 能一起做的事多六样：健身、读书、画肚皮、捉迷藏、上班、洗澡。`acts/together/` 里已经有它们的壳子，做完一样放进菜单一样。
+- 能一起做的事再多四样：画肚皮、捉迷藏、上班、洗澡。`acts/together/` 里已经有它们的壳子，做完一样放进菜单一样。
 
 ## 想改它
 
@@ -95,9 +99,9 @@ cargo run --profile quick -p studio -- looks        # 把所有表情画成一�
 
 ## English
 
-**GAGA is a soft, round, white duck that lives on your Windows desktop.** Pull its cheek and it stretches like mochi and wobbles back; pinch a wing and it flaps twice; pinch its beak and it quacks. Feed it, rub it, play with it. Ask it to play and it may talk back first, while its feet are already on their way. Leave it alone for days and it gets gloomy, packs a bundle and goes to the reeds for a while. At half past ten it climbs into its own little bed.
+**GAGA is a soft, round, white duck that lives on your Windows desktop.** Pull its cheek and it stretches like mochi and wobbles back; pinch a wing and it flaps twice; pinch its beak and it quacks. Feed it, rub it, play with it. Lift weights with it (every lift costs the barbell a bite), or turn the pages while it reads to you and gets all of it wrong. Ask it to play and it may talk back first, while its feet are already on their way. Leave it alone for days and it gets gloomy, packs a bundle and goes to the reeds for a while. At half past ten it climbs into its own little bed.
 
-- **Try it in the browser**: <https://nm-technology.com/gaga/> · **Download**: [latest release](../../releases/latest) (Windows 10/11, a 2.4 MB zip, nothing to install; it is not signed, so Windows asks once: *More info → Run anyway*). It speaks Chinese.
+- **Try it in the browser**: <https://nm-technology.com/gaga/> · **Download**: [latest release](../../releases/latest) (Windows 10/11, a 2.5 MB zip, nothing to install; it is not signed, so Windows asks once: *More info → Run anyway*). It speaks Chinese.
 - **No network, no keyboard hooks, no ads.** The build refuses a program that contains any such system call.
 - **Light**: 1% to 3% of one core and some ten MB of memory when left alone, 20 MB asleep; measure it yourself with `GAGA --measure 60`. No browser engine and no GPU: a small software renderer of its own draws every picture.
 - **One duck, two shells**: `crates/core` is the whole duck in plain Rust without platform code; `crates/win` puts it on a Windows desktop, `crates/web` into a page as WebAssembly.

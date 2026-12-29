@@ -17,11 +17,12 @@ use glam::Vec2;
 
 mod balk;
 mod beside;
+pub mod fit;
 #[allow(dead_code)] // (Until the first deed that needs it.)
 mod grab;
 #[allow(dead_code)]
 mod heft;
-mod huff;
+pub mod huff;
 #[allow(dead_code)]
 mod ink;
 mod mark;
@@ -120,7 +121,7 @@ const ALL: &[Deed] = &[
     work::DEED,
     bath::DEED,
 ];
-const READY: usize = 0;
+const READY: usize = 2;
 // (The unit tests know them all: they borrow one to try what all have in common.)
 pub const DEEDS: &[Deed] = ALL.split_at(if cfg!(test) { ALL.len() } else { READY }).0;
 const _: () = assert!(DEEDS.len() <= SLOTS);

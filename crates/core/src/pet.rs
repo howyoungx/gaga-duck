@@ -279,7 +279,7 @@ pub(crate) fn full(settings: &Settings, area: &Area) -> f32 {
     UNITS[settings.size.min(2) as usize] * area.scale
 }
 /// So many breaths fill its belly after a meal: that makes it 1.06 times as wide as an empty one.
-const ROUND: f32 = 8.3;
+pub(crate) const ROUND: f32 = 8.3;
 /// So many seconds after the last touch it does not make a sound any more; in the middle of something of its own, and on
 /// its egg, as soon as the touch has been answered.
 const ALONE: f32 = 90.0;

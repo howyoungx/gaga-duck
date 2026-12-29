@@ -45,6 +45,9 @@ pub struct Line {
     /// So much further behind its thing it lies: with `DEEP` a sheaf of blades has one line around it, and not every blade
     /// its own.
     pub back: f32,
+    /// Of its far side only what is near the rim: for large things of many corners, which hide the rest of it. That would be as much
+    /// work as the thing itself.
+    pub rim: bool,
 }
 
 impl Line {
@@ -95,15 +98,27 @@ impl Line {
             m.pos.clear();
             m.col.clear();
             m.idx.clone_from(&self.far.idx);
+            let mut inner = Vec::with_capacity(if self.rim { self.far.pos.len() } else { 0 });
             for ((p, n), tone) in self.far.pos.iter().zip(&self.far.nrm).zip(&self.far.col) {
                 let (at, near) = see(*p);
-                let way = see(*p + *n * STEP).0 - at;
+                let (to, nearer) = see(*p + *n * STEP);
+                let way = to - at;
                 let long = way.length();
                 let out = way / long.max(1e-6);
                 let (c, wide) = ink(out, *tone);
                 // What looks at us, or away from us, is no rim.
                 m.pos.push(cam.place(at + out * wide * (4.0 * long / (STEP * cam.unit)).min(1.0), near - self.back));
                 m.col.push(c);
+                if self.rim {
+                    inner.push(long < (nearer - near).abs() * cam.unit);
+                }
+            }
+            if self.rim {
+                // (As triangles without a size they are still there: there have to be equally many in every picture.)
+                for t in m.idx.chunks_exact_mut(3).filter(|t| t.iter().all(|i| inner[*i as usize])) {
+                    t[1] = t[0];
+                    t[2] = t[0];
+                }
             }
             let mut from = 0;
             for &to in &self.ends {

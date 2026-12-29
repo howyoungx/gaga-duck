@@ -21,6 +21,7 @@ pub mod big;
 pub mod brood;
 pub mod carry;
 pub mod catch;
+pub mod daily;
 pub mod edge;
 pub mod feed;
 pub mod follow;
@@ -220,10 +221,12 @@ impl Ctx<'_> {
     pub fn mutter(&mut self, words: &str, side: f32) {
         self.bubble.mutter(words, crate::bubble::beside(words, side, self.area, self.spot, self.unit, self.letters));
     }
+    #[inline(never)]
     pub fn sound(&mut self, sound: Sound, pitch: f32, gain: f32) {
         self.cues.push(Cue::new(sound, pitch, gain));
     }
     /// What is heard in a film, and when: seconds, sound, pitch, gain. The film was at `before`, and is at `now`.
+    #[inline(never)]
     pub fn score(&mut self, before: f32, now: f32, notes: &[(f32, Sound, f32, f32)]) {
         for &(at, sound, pitch, gain) in notes {
             if now >= at && before < at {
@@ -473,6 +476,7 @@ pub fn by_name(name: &str, with: &str) -> Option<Box<dyn Act>> {
         "catch" if with == "itself" => Box::new(catch::Catch::by_itself()),
         "catch" => Box::new(catch::Catch::new()),
         "do" => return together::by_name(with),
+        "daily" => return daily::by_name(with),
         together::BALK => return together::balks(with),
         "brood" => Box::new(brood::Brood::lasting(with)),
         "gloom" => Box::new(gloom::Gloom::new()),
@@ -486,7 +490,11 @@ pub fn by_name(name: &str, with: &str) -> Option<Box<dyn Act>> {
         "madeup" => Box::new(trip::MadeUp::new()),
         "egg" => Box::new(meet::Egg::new()),
         "sign" => return sign::by_name(with),
+        // Both are for looking at things in the studio. The page can have any act by its name, and would carry them along for nobody.
+        #[cfg(not(target_arch = "wasm32"))]
         "show" => return show::Show::new(with).map(|s| Box::new(s) as Box<dyn Act>),
+        #[cfg(not(target_arch = "wasm32"))]
+        "fit" => return together::fit::Fit::new(with).map(|f| Box::new(f) as Box<dyn Act>),
         "hello" if !with.is_empty() => return meet::Hello::by_name(with).map(|h| Box::new(h) as Box<dyn Act>),
         "hello" => Box::new(meet::Hello::new()),
         "here" => Box::new(here::Here),

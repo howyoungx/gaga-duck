@@ -77,6 +77,9 @@ occasions! {
     Balk, Deaf, Deflates, Yields, Two, Mouth, Bargain, Feet,
     /// It has read along in its menu all the time, and now that is shut and nothing was chosen (reads.rs).
     Passed,
+    /// Little contrary scenes of its days (acts/daily): its head has stayed at their hand; it has backed up until its bottom was there; it
+    /// was not hungry, and has eaten that all the same; it has gone flat while they were away; it has not waited for them.
+    Stuck, Backs, So, Melts, Waits,
     /// Without having been asked: in high spirits; about this and that (many of them); something nice about people.
     Happy, Chat, Praise,
     /// In high spirits it has found something it likes, and gives it to people: any of props/souvenir.rs.
@@ -710,6 +713,36 @@ pub fn lines(s: Say) -> &'static [Line] {
             ("别误会，我只是路过。", ""),
             ("谁要去啊。……我到了。", ""),
             ("不行，除非现在就开始。", ""),
+        ],
+        Say::Stuck => &[
+            ("头自己过去的。", ""),
+            ("够了够了。", ""),
+            ("在量脖子有多长。", ""),
+            ("是风吹的。", ""),
+        ],
+        Say::Backs => &[
+            ("倒车，请注意。", ""),
+            ("路过你的手。", ""),
+            ("尾巴先到的。", ""),
+            ("倒着走，看得远。", ""),
+        ],
+        Say::So => &[
+            ("也就那样。", ""),
+            ("嘴自己开的。", ""),
+            ("帮你尝一下。", ""),
+            ("一般。再来一口。", ""),
+        ],
+        Say::Melts => &[
+            ("我一直坐着的。", ""),
+            ("刚才在练平。", ""),
+            ("这不叫躺平，叫坐得低。", ""),
+            ("地板有点想我。", ""),
+        ],
+        Say::Waits => &[
+            ("没等，刚好朝这边。", ""),
+            ("在看风景。", ""),
+            ("尾巴痒，才摇的。", ""),
+            ("我也刚回来。", ""),
         ],
         Say::Passed => &[
             ("没看，路过菜单。", ""),

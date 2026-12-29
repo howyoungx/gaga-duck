@@ -1,6 +1,6 @@
 //! Decides what it does next. Acts end by themselves (`next`) or are cut short when something more important
 //! comes up (`urge`): something people asked for, bedtime, no heart left. The rules are in docs/design.md.
-use crate::acts::{away, big, brood::Brood, catch::Catch, edge, feed::Feed, gesture, gloom::{self, Gloom, Sat, Sit}, idle::Idle, meet, rope::Rope, sign, sleep::Sleep, together, trip, walk, year, Act, Touch};
+use crate::acts::{away, big, brood::Brood, catch::Catch, daily, edge, feed::Feed, gesture, gloom::{self, Gloom, Sat, Sit}, idle::Idle, meet, rope::Rope, sign, sleep::Sleep, together, trip, walk, year, Act, Touch};
 use crate::lines::{festival, lines, Say};
 use crate::memory::Memory;
 use crate::mood::{today, Band, Care};
@@ -139,6 +139,8 @@ pub struct Brain {
     pub(crate) film: &'static str,
     /// How often it has worked beside people, and on which day.
     beside: (u32, u32),
+    /// What it has shown them of its little contrary scenes (acts/daily).
+    pub(crate) daily: daily::Account,
 }
 
 impl Brain {
@@ -166,6 +168,7 @@ impl Brain {
         if let Some(t) = &mut self.full {
             *t += secs;
         }
+        self.daily.shift(secs);
     }
 }
 
@@ -341,6 +344,9 @@ pub fn next(p: &mut Pet) -> Box<dyn Act> {
         return if p.doing() == "idle" { gesture::by_name("yawn") } else { None }.unwrap_or_else(|| Box::new(Idle::new(long)));
     }
     let young = p.young();
+    if let Some(a) = if young { None } else { daily::next(p) } {
+        return a;
+    }
     // Sad, it does not get up between one while at its puddle and the next.
     let mopes = p.doing() == "low" && gloom::mopes(&p.mood);
     if p.doing() != "idle" && !mopes {
@@ -568,7 +574,7 @@ pub fn urge(p: &mut Pet) -> Option<Box<dyn Act>> {
         p.brain.absent = 0.0;
     } else if quiet >= 5.0 {
         p.brain.away(quiet, t);
-    } else if p.brain.absent <= 600.0 || t - p.brain.back > 600.0 || p.hidden || p.asleep() || p.gone().is_some() || p.doing() == "edge" {
+    } else if p.brain.absent <= 600.0 || t - p.brain.back > 600.0 || p.hidden || p.asleep() || p.gone().is_some() || p.doing() == "edge" || daily::greets(p) {
         // (Where people have hidden it, there it stays.)
         p.brain.absent = 0.0;
     }
@@ -685,6 +691,9 @@ pub fn urge(p: &mut Pet) -> Option<Box<dyn Act>> {
     if let Some(secs) = p.sign.as_ref().and_then(|s| s.stood_in(quiet)).filter(|_| !p.world.typing) {
         p.brain.absent = 0.0;
         return Some(Box::new(sign::Play::report(secs)));
+    }
+    if let Some(a) = daily::urge(p) {
+        return Some(a);
     }
     let mute = t - p.brain.spoke < silence(p.mood.band()) * MINUTE;
     if quiet < 5.0 && p.brain.absent > 600.0 && !p.world.typing && p.doing() != "gloom" {
@@ -987,7 +996,7 @@ fn grant(p: &mut Pet, w: Wish) -> Option<Box<dyn Act>> {
         Wish::Eat(food) => {
             let n = food::NAMES.len();
             let food = if (food as usize) < n { food as usize } else { p.bags.draw("food", n, &mut p.rng) };
-            Some(Box::new(Feed::new(food as u8)))
+            Some(Box::new(Feed::new(food as u8).cool(daily::cool(p))))
         }
         Wish::Sign(k) => {
             // Not to bed right after it.

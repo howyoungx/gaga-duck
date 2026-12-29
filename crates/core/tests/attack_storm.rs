@@ -59,7 +59,7 @@ fn patience(doing: &str, hidden: bool) -> f64 {
         // It has waved, and is not there.
         "bye" if hidden => f64::MAX,
         // As long as it takes, as long as fingers hold it, or until somebody finds it.
-        "idle" | "nap" | "sleep" | "gloom" | "away" | "held" | "carry" | "egg" | "brood" | "edge" | "sign" => f64::MAX,
+        "idle" | "nap" | "sleep" | "gloom" | "away" | "held" | "carry" | "egg" | "brood" | "edge" | "sign" | "melts" | "waits" => f64::MAX,
         // Sad, it sits down at its puddle again and again, until somebody is kind.
         "low" => f64::MAX,
         // Games wait for people, but not for ever; and a storm may press now and then.

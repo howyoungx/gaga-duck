@@ -463,6 +463,7 @@ fn it_greets_whoever_comes_back_after_a_while() {
 #[test]
 fn it_does_not_greet_somebody_who_types() {
     let mut l = Life::new(at(0, 11, 50));
+    l.p.settings.sass = 0;
     for i in 0..600 {
         l.p.world = there(i as f32 * 2.0);
         l.step(2.0);

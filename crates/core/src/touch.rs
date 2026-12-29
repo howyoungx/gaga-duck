@@ -1,5 +1,5 @@
 //! Fingers on GAGA: what a press takes hold of, what a pull does, what letting go sets off.
-use crate::acts::{carry::Carry, edge, react::{Amid, Held, React, Tease}, Touch};
+use crate::acts::{carry::Carry, daily, edge, react::{Amid, Held, React, Tease}, Touch};
 use crate::fx::Bit;
 use crate::hand::{give, protest, Hold, AROUND, TEASED};
 use crate::look;
@@ -59,7 +59,13 @@ impl Pet {
     /// after the springs have moved, so that nothing slips.
     pub(crate) fn fingers(&mut self, pose: &Pose, dt: f32) -> bool {
         self.soft.curl = self.rig.curl;
-        let Some(h) = self.hand.hold else { return false };
+        let Some(h) = self.hand.hold else {
+            // (Its head may stick to a hand that has let go. What cuts in there does not take that along.)
+            if self.act.name() != daily::STUCK {
+                self.soft.let_go(Vec3::ZERO);
+            }
+            return false;
+        };
         if pose.size < 0.05 {
             // It has shrunk to nothing between them: goodbye.
             self.release();
@@ -461,6 +467,7 @@ impl Pet {
         let (v, drawn, dough) = self.soft.held().map_or((Vec3::ZERO, Vec3::ZERO, false), |p| (p.pull.v, p.pull.x, p.dough));
         let force = self.soft.let_go((v * 0.6).clamp_length_max(10.0));
         self.memory.pinch(self.now);
+        self.brain.daily.pinch(self.now.unix, h.to);
         self.mood.care(Care::Pinch, self.now);
         if dough {
             // It fills up again slowly, without a sound but its breath.
@@ -488,6 +495,8 @@ impl Pet {
                 self.hand.amid = Amid::new(h, quiet, self.act.mute(), self.pose.wing, &mut self.cues);
             }
             self.poke = Some((h.region, force));
+        } else if let Some(a) = daily::let_go(self, &h) {
+            self.play(a, 0.08);
         } else {
             let (yaw, bags, rng) = (self.plain.yaw, &mut self.bags, &mut self.rng);
             let a = if self.hand.streak.enough() {

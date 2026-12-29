@@ -56,7 +56,7 @@ document.addEventListener('click', hear)
 <script>
 // The numbers on this page, all in this one place. null: not measured yet, and whatever needs it stays hidden.
 const FACTS = {
-  zip: 2.5,       // MB: GAGA-windows.zip
+  zip: 2.6,       // MB: GAGA-windows.zip
   memory: 9,      // MB: private memory of GAGA.exe on the desktop, on a real Windows (tools/real.py, step `idle`); in bed `asleep`
 }
 const facts = () => document.querySelectorAll('[data-fact]').forEach(e => {
@@ -91,6 +91,7 @@ const facts = () => document.querySelectorAll('[data-fact]').forEach(e => {
 
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <symbol id="i-play" viewBox="0 0 48 48"><rect class="d" x="5" y="5" width="38" height="38" rx="9"/><path class="h" d="M20 13c7 0 10 4 12 7 2 2 5 2 7 4-3 2-5 4-6 7-2 4-6 6-13 6-8 0-12-5-12-12s4-12 12-12Z"/><circle class="g" cx="16.500" cy="23" r="1.800"/><circle class="g" cx="25.500" cy="23" r="1.800"/><path class="f" d="M18 29c2-2 5-2 7 0-1 2-6 2-7 0Z"/></symbol>
+  <symbol id="i-deeds" viewBox="0 0 48 48"><rect class="j" x="5" y="5" width="38" height="38" rx="9"/><path class="h" d="M24 19c7 0 11.500 4 11.500 10S31 39.500 24 39.500 12.500 35 12.500 29 17 19 24 19Z"/><circle class="g" cx="19.500" cy="28" r="1.800"/><circle class="g" cx="28.500" cy="28" r="1.800"/><path class="f" d="M20 32.500c2.500-2.500 5.500-2.500 8 0-1.500 2.500-6.500 2.500-8 0Z"/><path class="c" d="M13 13.500h22"/><rect class="f" x="9" y="8.500" width="6" height="10" rx="2.500"/><rect class="f" x="33" y="8.500" width="6" height="10" rx="2.500"/></symbol>
   <symbol id="i-day" viewBox="0 0 48 48"><rect class="d" x="5" y="5" width="38" height="38" rx="9"/><circle class="a" cx="19" cy="20" r="7"/><path class="b" d="M5 32c8-6 16-5 22-1s11 3 16 0v3a9 9 0 0 1-9 9H14a9 9 0 0 1-9-9Z"/></symbol>
   <symbol id="i-look" viewBox="0 0 48 48"><rect class="e" x="5" y="5" width="38" height="38" rx="9"/><path class="h" d="M24 11c7 0 12 5 12 12 0 8-5 14-12 14s-12-6-12-14c0-7 5-12 12-12Z"/><path class="f" d="M18 27c3-3 9-3 12 0-2 4-10 4-12 0Z"/><circle class="g" cx="18.500" cy="21" r="1.800"/><circle class="g" cx="29.500" cy="21" r="1.800"/></symbol>
   <symbol id="i-how" viewBox="0 0 48 48"><path class="a" d="M8 9a4 4 0 0 1 4-4h24a4 4 0 0 1 4 4v22L30 43H12a4 4 0 0 1-4-4Z"/><path class="b" d="M40 31H33a3 3 0 0 0-3 3v9Z"/><path class="c" d="M15 16h18M15 23h18M15 30h9"/></symbol>
@@ -101,6 +102,7 @@ const facts = () => document.querySelectorAll('[data-fact]').forEach(e => {
 <header class="desk" id="top">
   <nav class="icons" aria-label="这一页上有什么">
     <a href="#how"><svg aria-hidden="true"><use href="#i-how"/></svg>怎么用</a>
+    <a href="#deeds"><svg aria-hidden="true"><use href="#i-deeds"/></svg>一起做</a>
     <a href="#day"><svg aria-hidden="true"><use href="#i-day"/></svg>它的一天</a>
     <a href="#look"><svg aria-hidden="true"><use href="#i-look"/></svg>长相说明</a>
     <a href="#faq"><svg aria-hidden="true"><use href="#i-faq"/></svg>问答</a>
@@ -140,6 +142,8 @@ const facts = () => document.querySelectorAll('[data-fact]').forEach(e => {
     <div class="chips">
       <span class="when-home">
         <button type="button" data-do="40">喂玉米</button>
+        <button type="button" data-do="160">健身</button>
+        <button type="button" data-do="161">读书</button>
         <button type="button" data-do="8">跳绳</button>
         <button type="button" data-do="9">接零食</button>
       </span>
@@ -152,7 +156,7 @@ const facts = () => document.querySelectorAll('[data-fact]').forEach(e => {
         <button type="button" class="when-away" data-do="105">它该到家了</button>
         <button type="button" data-do="102">天黑了</button>
         <button type="button" data-do="103">天亮了</button>
-        <button type="button" class="when-home" data-do="106">要跨年了</button>
+        <button type="button" class="when-home eve" data-do="106">要跨年了</button>
         <button type="button" class="when-ahead" data-do="104">回到现在</button>
       </span>
     </div>
@@ -178,9 +182,23 @@ const facts = () => document.querySelectorAll('[data-fact]').forEach(e => {
       <li class="wing" data-clip="wing" data-act="react wing"><h3>翅膀</h3><p>扇两下，身子跟着一颠。</p></li>
       <li class="foot" data-clip="foot" data-act="react foot"><h3>脚丫</h3><p>脚趾张开，啪嗒两下。</p></li>
       <li class="feed" data-clip="feed" data-do="40"><h3>喂它</h3><p>六样吃的，六种吃法。<br>哪样第一好吃，它吃到才说。</p></li>
-      <li class="rope" data-clip="rope" data-do="8"><h3>跳绳</h3><p>邻居家两只小鸡摇绳。你点一下，它跳一下。</p></li>
-      <li class="catch" data-clip="catch" data-do="9"><h3>接零食</h3><p>天上掉吃的。<span class="mouse">鼠标</span><span class="hand">手</span>往哪边，它往哪边跑。</p></li>
       <li class="edge" data-clip="edge" data-act="edge right"><h3>屏幕边上</h3><p>往边上一放，哧溜躲出去，只露一只眼睛和半截嘴。连着吓它三回试试。</p></li>
+    </ul>
+  </section>
+
+  <section class="window" id="deeds" aria-labelledby="deeds-h">
+    <div class="title"><svg aria-hidden="true"><use href="#i-deeds"/></svg><span>一起做</span></div>
+    <h2 id="deeds-h">嘴上说不去，<wbr>脚已经到了。</h2>
+    <p class="lead">点一张，<wbr>它马上来陪你。<wbr>它说是顺路。</p>
+    <!-- The first six are big, those behind them small, as many as there are (see the style sheet). Where several scenes stand in one
+         card, with a bar between them, they take turns. -->
+    <ul class="tiles deeds">
+      <li class="gym" data-clip="gym" data-do="160"><h3>健身</h3><p>举一下，<wbr>偷咬一口。<wbr>越练越轻。</p></li>
+      <li class="read" data-clip="read" data-do="161"><h3>读书</h3><p>你翻页，<wbr>它念。<wbr>念得一本正经，<wbr>全念错了。</p></li>
+      <li class="rope" data-clip="rope" data-do="8"><h3>跳绳</h3><p>邻居家两只小鸡摇绳。<wbr>你点一下，<wbr>它跳一下。</p></li>
+      <li class="catch" data-clip="catch" data-do="9"><h3>接零食</h3><p>天上掉吃的。<wbr><span class="mouse">鼠标</span><span class="hand">手</span>往哪边，<wbr>它往哪边跑。</p></li>
+      <li class="stuck" data-clip="stuck" data-act="daily stuck,falls|daily so|daily waits|daily stuck,pops"><h3>平时的小别扭</h3><p>嘴上说不要，<wbr>头还粘在你手上。</p></li>
+      <li class="balk" data-clip="balk" data-act="balk peeks,rope|balk gym.ears,gym|balk read.out,read|balk deflates,catch"><h3>顶嘴</h3><p>叫它跳绳，<wbr>它说不去。<wbr>尾巴先答应了。</p></li>
     </ul>
   </section>
 
@@ -256,7 +274,7 @@ const facts = () => document.querySelectorAll('[data-fact]').forEach(e => {
       </article>
       <article id="fingers">
         <h3>玩</h3>
-        <dl><dt class="mouse">左键</dt><dd class="mouse">捏、<wbr>揉、<wbr>拉，<wbr>拉远就拎起来。</dd><dt class="mouse">右键</dt><dd class="mouse">喂它、<wbr>玩游戏、<wbr>改大小、<wbr>关声音，<wbr>都在这里面。</dd><dt class="hand">点</dt><dd class="hand">捏它一下，<wbr>点哪儿都不一样。</dd><dt class="hand">按住</dt><dd class="hand">揉它，<wbr>往外拉，<wbr>拉远就拎起来。</dd><dt class="hand">「⋯」</dt><dd class="hand">喂它、<wbr>玩游戏、<wbr>改大小、<wbr>关声音，<wbr>都在这里面。</dd><dt>跳绳</dt><dd>点一下，<wbr>跳一下。</dd><dt>接零食</dt><dd><span class="mouse">鼠标</span><span class="hand">手</span>往哪边，<wbr>它往哪边跑。</dd></dl>
+        <dl><dt class="mouse">左键</dt><dd class="mouse">捏、<wbr>揉、<wbr>拉，<wbr>拉远就拎起来。</dd><dt class="mouse">右键</dt><dd class="mouse">喂它、<wbr>玩游戏、<wbr>改大小、<wbr>关声音，<wbr>都在这里面。</dd><dt class="hand">点</dt><dd class="hand">捏它一下，<wbr>点哪儿都不一样。</dd><dt class="hand">按住</dt><dd class="hand">揉它，<wbr>往外拉，<wbr>拉远就拎起来。</dd><dt class="hand">「⋯」</dt><dd class="hand">喂它、<wbr>玩游戏、<wbr>改大小、<wbr>关声音，<wbr>都在这里面。</dd><dt>健身</dt><dd>按住杠铃，<wbr>往下压，<wbr>松手。</dd><dt>读书</dt><dd>点右半边，<wbr>往后翻。<wbr>左半边，<wbr>往前翻。</dd><dt>跳绳</dt><dd>点一下，<wbr>跳一下。</dd><dt>接零食</dt><dd><span class="mouse">鼠标</span><span class="hand">手</span>往哪边，<wbr>它往哪边跑。</dd></dl>
       </article>
       <article>
         <h3>藏起来</h3>
@@ -296,6 +314,8 @@ const facts = () => document.querySelectorAll('[data-fact]').forEach(e => {
     <h2 id="faq-h">还有什么想问的。</h2>
     <details><summary>它会死吗？</summary><p>不会，也不会怪你忙。最多出门散散心，一小时之内回来。</p></details>
     <details><summary>叫它玩，它怎么说不去？</summary><p>就是嘴硬，脚已经去了。等不及，再点它一下。不爱听，在它的菜单里找「设置」，把「嘴硬」改成「从不」。</p></details>
+    <details><summary>它有没有在等我？</summary><p>没有。刚好坐在这儿，刚好朝着你走的那边，尾巴刚好痒。它自己是这么说的。</p></details>
+    <details><summary>杠铃怎么越举越轻？</summary><p>它说是自己强了。你可以看看它的腮帮子。</p></details>
     <details><summary>网页里这只，和下载的一样吗？</summary><p>同一只，用的是同一份代码。网页里的住在这个浏览器里，下载的才住进你的桌面。</p></details>
     <details><summary>不是 Windows 怎么办？</summary><p>桌面版目前只有 Windows。别的电脑和手机，先在网页里捏。</p></details>
     <details><summary>收钱吗？</summary><p>不收。没有广告，没有等级，没有每日任务，也没有抽卡。</p></details>

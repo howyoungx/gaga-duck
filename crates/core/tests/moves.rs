@@ -654,6 +654,44 @@ fn a_scroll_bar_is_no_game() {
     }
 }
 
+/// They have dragged that scroll bar, and now they do mean it: the pointer is on its face all at once (a finger on a touch pad, a
+/// pen), and a sixteenth of a second later they click. It comes out, whatever it was just about to do.
+#[test]
+fn after_a_scroll_bar_a_click_on_its_face_counts() {
+    let mut l = Life::new(at(0, 15, 0));
+    let mut r = Rng::new(5);
+    let mut missed = vec![];
+    for i in 0..120u64 {
+        let (side, size) = (if i % 2 == 0 { 1.0 } else { -1.0 }, (i / 2 % 3) as u8);
+        hidden(&mut l, side, size, i);
+        let (x, u) = (if side > 0.0 { DESK.w - 6.0 } else { 6.0 }, l.p.unit());
+        for _ in 0..3 {
+            let (a, b) = (l.p.spot.y - 2.9 * u, l.p.spot.y + 0.6 * u);
+            l.p.pointer(Pointer::Move(Vec2::new(x, a)));
+            l.go(0.4);
+            hand(&mut l, Vec2::new(x, a), Vec2::new(x, b), 0.8);
+            l.p.pointer(Pointer::Move(Vec2::new(960.0, 1068.0)));
+            l.go(3.0 * r.range(0.3, 1.2) as f64);
+        }
+        let q = Vec2::new((if side > 0.0 { DESK.w } else { 0.0 }) - side * 0.33 * u, l.p.spot.y - 1.15 * u);
+        l.p.pointer(Pointer::Move(q));
+        for _ in 0..4 {
+            l.step(FRAME);
+        }
+        l.p.frame();
+        let took = l.p.pointer(Pointer::Down(q));
+        for _ in 0..4 {
+            l.step(FRAME);
+        }
+        l.p.pointer(Pointer::Up(q));
+        l.go(2.5);
+        if !took || l.p.memory.edge != 0 || l.p.keep(l.p.spot).distance(l.p.spot) > 1.0 {
+            missed.push((i, took, l.p.memory.edge, l.p.doing()));
+        }
+    }
+    assert!(missed.is_empty(), "{} of 120 clicks do not get it out: {missed:?}", missed.len());
+}
+
 /// Pulled hard enough it comes along, out of its hiding place.
 #[test]
 fn it_can_be_pulled_out() {

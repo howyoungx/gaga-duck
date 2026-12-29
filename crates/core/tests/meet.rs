@@ -560,6 +560,8 @@ fn after_more_than_a_day_it_always_has_something_to_say() {
 fn somebody_back_at_the_computer_is_greeted_without_a_sound() {
     for minutes in [12.0, 40.0, 200.0] {
         let mut s = Stage::duck(31, at(10));
+        // (Contrary as it is, it has not waited for them, now and then: tests/daily.rs.)
+        s.p.settings.sass = 0;
         s.go(6.0);
         s.p.world.quiet = 60.0 * minutes;
         s.go(0.1);
@@ -578,7 +580,7 @@ fn somebody_back_at_the_computer_is_greeted_without_a_sound() {
 #[test]
 fn a_hello_has_no_words_if_it_has_only_just_spoken() {
     let mut s = Stage::duck(33, three());
-    s.p.settings.roam = false;
+    (s.p.settings.roam, s.p.settings.sass) = (false, 0);
     s.go(6.0);
     assert_eq!(s.said.len(), 1, "the first hello of a new duck has words");
     let mut words = vec![];
@@ -632,6 +634,7 @@ fn of_spring(words: &str) -> bool {
 }
 /// Somebody is away from the computer for so many minutes, and is greeted.
 fn back_after(s: &mut Stage, minutes: usize) {
+    s.p.settings.sass = 0;
     for i in 0..minutes * 60 {
         s.t += 1.0;
         s.p.world.quiet = i as f32;

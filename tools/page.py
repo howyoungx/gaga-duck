@@ -10,10 +10,11 @@ The hints go on when people have done what they say. Hidden, it leaves word besi
 window gets another size meanwhile. On a telephone the report is there only where it lies over nothing, and where people
 choose how it feels, everything can be read and pressed from the first moment on, with the whole duck below. On a small computer no button of
 the bar is cut off, and neither a game nor what the page tells lies over the line about the download. No line of the notes ends
-in the middle of a word. In its menu whatever is chosen has its tick, and no menu covers the face that reads along in it.
+in the middle of a word. In its menu whatever is chosen has its tick, and no menu covers the face that reads along in it. Whatever
+people ask it to do together with them begins at once and is all in the window, and there is a way out of it.
 
-   python3 tools/page.py [low] [hint] [steps] [hides] [home] [away] [cards] [day] [games] [small] [first] [keys] [words] [report]
-                         [pick] [tabs] [menu] [site=FOLDER] [shots=FOLDER]
+   python3 tools/page.py [low] [hint] [steps] [hides] [home] [away] [cards] [day] [games] [deeds] [small] [first] [keys] [words]
+                         [report] [pick] [tabs] [menu] [site=FOLDER] [shots=FOLDER]
                          all, on site/, unless told otherwise; `cards` with all=1: every card there is
 
 Needs gaga.wasm in the folder of the page and Playwright for Python (Chromium; `report` also asks WebKit, if that is there)."""
@@ -26,7 +27,7 @@ WORDS = [a for a in sys.argv[1:] if '=' not in a]
 GIVEN = dict(a.split('=', 1) for a in sys.argv[1:] if '=' in a)
 SITE = Path(GIVEN.get('site') or Path(__file__).resolve().parent.parent / 'site').resolve()
 SHOTS = GIVEN.get('shots')
-PARTS = WORDS or ['low', 'hint', 'steps', 'hides', 'home', 'away', 'cards', 'day', 'games', 'small', 'first', 'keys', 'words', 'report', 'pick', 'tabs', 'menu']
+PARTS = WORDS or ['low', 'hint', 'steps', 'hides', 'home', 'away', 'cards', 'day', 'games', 'deeds', 'small', 'first', 'keys', 'words', 'report', 'pick', 'tabs', 'menu']
 SIZE, MEAL = 20, 41     # menu.rs
 
 # Width, height, and whether it is a telephone.
@@ -464,7 +465,7 @@ PHONE = dict(viewport=dict(width=390, height=844), is_mobile=True, has_touch=Tru
 # Every card of the page, and what the duck does then. Those of `TILES` are too far down for a telephone to see it: there the
 # clip in the card does it.
 TILES = dict(cheek='react', lift='react', beak='react', belly='react', wing='react', foot='react', edge='edge')
-CARDS = {**TILES, 'feed': 'feed', 'morning': 'wingsup', 'noon': 'toes', 'low': 'wilt', 'leave': 'gloom', 'back': 'back', 'night': 'sleep', 'flower': 'flower', 'bubbles': 'bubbles',
+CARDS = {**TILES, 'feed': 'feed', 'morning': 'wingsup', 'noon': 'toes', 'low': 'wilt', 'leave': 'gloom', 'back': 'back', 'night': 'sleep', 'gym': 'gym', 'read': 'read', 'stuck': 'stuck', 'balk': 'balk', 'flower': 'flower', 'bubbles': 'bubbles',
          'snow': 'snow', 'cocoa': 'cocoa', 'butterfly': 'butterfly', 'book': 'book', 'upend': 'upend'}
 NOTES = """() => {
   window.did = []
@@ -502,7 +503,7 @@ def ready(b, url, n, kind, more=''):
 
 def cards(b, url):
     """A game is on, or it sleeps, or it eats: whatever card people press then, they see that, and not the game any more."""
-    few = ('beak', 'edge', 'noon', 'low', 'flower', 'book')
+    few = ('beak', 'edge', 'noon', 'low', 'gym', 'balk', 'flower', 'book')
     for name, kind in (('desk', DESK), ('phone', PHONE)):
         for state in ('rope', 'catch', 'feed', 'sleep'):
             some = [c for c in CARDS if c in few or state == 'rope' and kind is DESK and GIVEN.get('all')]
@@ -698,7 +699,18 @@ OVER = '''boxes => {
 
 
 def games(b, url):
-    """On a telephone a game stands on the buttons, whichever way it was begun, and on nothing that is to be read or pressed."""
+    """On a telephone a game stands on the buttons, whichever way it was begun, and on nothing that is to be read or pressed. Whoever clicks
+    twice on the button of something they do together begins it once."""
+    does = {8: 'rope', 9: 'catch', 160: 'gym', 161: 'read'}
+    pages = ready(b, url, len(does), DESK)
+    for page, button in zip(pages, does):
+        page.evaluate('did.length = 0')
+        page.dblclick(f'.chips [data-do="{button}"]')
+    page.wait_for_timeout(3000)
+    for page, what in zip(pages, does.values()):
+        did = page.evaluate('did')
+        check(f'desk, the button for {what} clicked twice: it begins once', did == [what] and not page.complaints, f'{did} {page.complaints[:3]}')
+        page.context.close()
     for w, h in ((390, 844), (360, 740), (393, 659), (375, 667), (375, 629), (360, 640), (320, 568)):
         for game, button in (('rope', 8), ('catch', 9)):
             low = {}
@@ -720,14 +732,164 @@ def games(b, url):
             check(f'{w} by {h}, {game}: the card puts it where the button does', low['card'] == low['button'], f'{low}')
 
 
+# Every scene of the cards for what they do together, one press after another, and what it does then.
+DEEDS = {'gym': ['gym'], 'read': ['read'], 'rope': ['rope'], 'catch': ['catch'], 'stuck': ['stuck', 'feed', 'waits', 'stuck'], 'balk': ['rope', 'gym', 'read', 'catch']}
+# From now on: how long after the press there is something to be seen of it, more than of a duck that only breathes; and for how long
+# something solid was cut off by an edge of the window, once the page stands still.
+WATCH = '''() => {
+  const c = document.querySelector('canvas.duck'), stage = document.querySelector('.stage'), small = document.createElement('canvas')
+  const draw = small.getContext('2d', { willReadFrequently: true })
+  small.width = innerWidth >> 2
+  small.height = innerHeight >> 2
+  // All of its desktop, a point for every four pixels.
+  const look = () => {
+    const at = c.getBoundingClientRect(), s = stage.getBoundingClientRect()
+    draw.clearRect(0, 0, small.width, small.height)
+    draw.drawImage(c, (at.left - s.left) / 4, (at.top - s.top) / 4, at.width / 4, at.height / 4)
+    return draw.getImageData(0, 0, small.width, small.height).data
+  }
+  const was = look(), all = was.filter((v, i) => i % 4 === 3 && v > 100).length
+  clearInterval(window.watch?.timer)
+  window.watch = { moved: null, cut: { left: 0, top: 0, right: 0 } }
+  let pressed = null, last = 0
+  addEventListener('click', () => { pressed ??= last = performance.now() }, { capture: true })
+  watch.timer = setInterval(() => {
+    if (pressed === null) return
+    const is = look(), now = performance.now(), past = now - last
+    last = now
+    let n = 0
+    for (let i = 0; i < is.length; i += 4) n += [0, 1, 2, 3].some(k => Math.abs(is[i + k] - was[i + k]) > 60)
+    if (n > 0.1 * all) watch.moved ??= Math.round(now - pressed)
+    const at = c.getBoundingClientRect(), k = c.width / at.width
+    if (stage.getBoundingClientRect().top < -1) return
+    const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data, solid = (x, y) => d[(y * c.width + x) * 4 + 3] > 150
+    const l = Math.max(0, Math.ceil(-at.left * k)), t = Math.max(0, Math.ceil(-at.top * k)), r = Math.min(c.width, Math.floor((innerWidth - at.left) * k)) - 1
+    const over = { left: 0, top: 0, right: 0 }
+    for (let y = 0; y < c.height; y++) { over.left += solid(l, y); over.right += solid(r, y) }
+    for (let x = 0; x < c.width; x++) over.top += solid(x, t)
+    for (const e in over) if (over[e] > 4 * k) watch.cut[e] += Math.round(past)
+  }, 80)
+}'''
+# The middle of the small round cross, if it is to be seen and nothing else touches it: found by its shape, as people do.
+CROSS = '''() => {
+  const c = document.querySelector('canvas.duck'), at = c.getBoundingClientRect(), { width: w, height: h } = c, k = w / at.width, u = gaga.state.unit * k
+  const d = c.getContext('2d').getImageData(0, 0, w, h).data, seen = new Uint8Array(w * h), solid = i => !seen[i] && d[i * 4 + 3] > 150
+  for (let i = 0; i < seen.length; i++) if (solid(i)) {
+    let [l, t, r, b, n] = [w, h, 0, 0, 0]
+    const all = [i]
+    for (seen[i] = 1; all.length;) {
+      const j = all.pop(), x = j % w, y = (j - x) / w
+      n++
+      l = Math.min(l, x); t = Math.min(t, y); r = Math.max(r, x + 1); b = Math.max(b, y + 1)
+      for (const m of [x && j - 1, x < w - 1 && j + 1, y && j - w, y < h - 1 && j + w]) if (m && solid(m)) { seen[m] = 1; all.push(m) }
+    }
+    const wide = r - l, high = b - t, middle = d[((t + b >> 1) * w + (l + r >> 1)) * 4]
+    if (wide > 0.24 * u && wide < 0.7 * u && Math.abs(wide - high) < 0.04 * u && Math.abs(n / wide / high - Math.PI / 4) < 0.05 && middle < 170) return [at.left + (l + r) / 2 / k, at.top + (t + b) / 2 / k]
+  }
+  return null
+}'''
+
+
+def deeds(b, url):
+    """What they do together, every scene of every card: before two seconds are over there is something to be seen of it, all of it is in the
+    window, its cross ends it, and left alone it stands where it stood. Where people click or tap twice it is the same."""
+    where = lambda page: page.evaluate('[gaga.state.x, gaga.state.y, gaga.state.unit]')
+    homes = []
+    for name, kind, again in (('desk', DESK, 0), ('phone', PHONE, 0), ('desk, clicked twice', DESK, 1), ('phone, tapped twice', PHONE, 220)):
+        pages = dict(zip(DEEDS, ready(b, url, len(DEEDS), kind)))
+        tap = lambda page, at: (page.touchscreen.tap if kind is PHONE else page.mouse.click)(*at)
+        for turn in range(1 if again else 4):
+            now = {card: (page, DEEDS[card][turn]) for card, page in pages.items() if turn < len(DEEDS[card])}
+            for card, (page, _) in now.items():
+                page.locator(f'[data-clip="{card}"] > button').evaluate('b => b.scrollIntoView({ block: "center", behavior: "instant" })')
+            page.wait_for_timeout(1000)
+            for card, (page, _) in now.items():
+                if not turn and not again:
+                    homes.append((name, card, page, where(page)))
+                page.evaluate('did.length = 0')
+                page.evaluate(WATCH)
+                at = page.locator(f'[data-clip="{card}"] > button').evaluate('b => (r => [r.left + r.width / 2, r.top + r.height / 2])(b.getBoundingClientRect())')
+                if again and kind is DESK:
+                    page.mouse.dblclick(*at)
+                    continue
+                tap(page, at)
+                if again:
+                    page.wait_for_timeout(again)
+                    tap(page, at)
+            page.wait_for_timeout(2100)
+            bad, crosses = {card: [] for card in now}, {}
+            for card, (page, does) in now.items():
+                shot(page, f'deeds-{name.replace(", ", "-").replace(" ", "-")}-{card}-{turn}')
+                if not shown(page, does, 12):
+                    bad[card].append(f'it does not do that, but {page.evaluate("gaga.act")}')
+            page.wait_for_timeout(2000)
+            for card, (page, does) in now.items():
+                if does in ('gym', 'read', 'rope', 'catch') and not bad[card]:
+                    if kind is PHONE and page.evaluate('getComputedStyle(document.querySelector(".doc")).visibility') != 'hidden':
+                        bad[card].append('the report lies behind it')
+                    if kind is DESK:
+                        page.mouse.move(*page.evaluate('[gaga.state.x + 0.7 * gaga.state.unit, gaga.state.y - 1.9 * gaga.state.unit]'))
+                    for _ in range(30):
+                        page.wait_for_timeout(100)
+                        if cross := page.evaluate(CROSS):
+                            break
+                    shot(page, f'deeds-{name.replace(", ", "-").replace(" ", "-")}-{card}-{turn}-cross')
+                    crosses[card] = cross and [*map(round, cross)]
+                    # (The chicks still roll up their rope.)
+                    try:
+                        tap(page, cross or (1, 1))
+                        page.wait_for_function('!gaga.state.plays && !gaga.state.both', timeout=6000)
+                    except Error:
+                        bad[card].append('its cross does not end it')
+                    if kind is DESK:
+                        page.mouse.move(400, 300)
+                moved, cut, did = page.evaluate('[watch.moved, watch.cut, did]')
+                if moved is None or moved > 2000:
+                    bad[card].append('for two seconds there is nothing to be seen of it')
+                # (An end of the barbell may swing past the edge.)
+                if max(cut.values()) > 600:
+                    bad[card].append('it is cut off')
+                if other := {*DEEDS[card]} - {does} & {*did}:
+                    bad[card].append(f'another scene has come as well: {other}')
+                bad[card] += page.complaints[:3]
+                check(f'{name}, {card}, {does}: soon to be seen, all in the window, and with a way out', not bad[card], f'after {moved} ms; cut off for {cut} ms; cross {crosses.get(card)}; {did} {bad[card] or ""}')
+        if again:
+            for page in pages.values():
+                page.context.close()
+    # (It takes its time, and one step to the side is not worth the way.)
+    for name, card, page, (x, y, unit) in homes:
+        try:
+            page.wait_for_function(f'gaga.act === "idle" && Math.hypot(gaga.state.x - {x}, gaga.state.y - {y}) < 0.15 * {unit}', timeout=100000)
+        except Error:
+            pass
+        at = where(page)
+        check(f'{name}, {card}: left alone it stands where it stood', max(abs(x - at[0]), abs(y - at[1])) < 0.15 * unit, f'{x:.0f}, {y:.0f} -> {at[0]:.0f}, {at[1]:.0f}')
+        page.context.close()
+    # Only the clips in the window play, and none for people who want less motion. Every card has a name, and the clip in it none.
+    for name, kind, calm in (('desk', DESK, 'no-preference'), ('phone', PHONE, 'no-preference'), ('desk, less motion', DESK, 'reduce')):
+        page = visit(seeded(b, kept(70, 'talk 0\n'), reduced_motion=calm, **kind), url)
+        page.locator('#deeds').evaluate('e => e.scrollIntoView({ behavior: "instant" })')
+        page.wait_for_timeout(2500)
+        plays, near, names = page.evaluate("""() => {
+          const all = [...document.querySelectorAll('video')], name = v => v.dataset.clip
+          const near = v => (r => r.bottom > -80 && r.top < innerHeight + 80)(v.getBoundingClientRect())
+          const hidden = v => v.getAttribute('aria-hidden') === 'true' && v.poster
+          return [all.filter(v => !v.paused).map(name), all.filter(near).map(name), all.every(hidden) && [...document.querySelectorAll('.deeds li')].map(e => e.querySelector('button').getAttribute('aria-label'))]
+        }""")
+        check(f'{name}: of the clips only those play that are in the window, and none for people who want less motion', near and plays == ([] if calm == 'reduce' else near), f'{plays} of {near}')
+        check(f'{name}: every card has a name of its own', names and len(set(names)) == len(DEEDS) and all(n.endswith('：做一次看看') for n in names), f'{names}')
+        page.context.close()
+
+
 def small(b, url):
-    """The bar of a small computer has room for all of its buttons, whatever it says there; and a game leaves the line about the
-    download alone, as does what the page tells in a low window."""
+    """The bar of a small computer has room for all of its buttons, whatever it says there, and no word on it is squeezed in a window of
+    any size; the one for New Year's Eve is there in December only; and a game leaves the line about the download alone, as does what the
+    page tells in a low window."""
     fits = """() => {
       const row = document.querySelector('.chips'), all = [...row.querySelectorAll('button')].filter(b => b.offsetWidth)
       return [all.at(-1).textContent, Math.round(row.getBoundingClientRect().right - all.at(-1).getBoundingClientRect().right)]
     }"""
-    for w, h in ((1280, 800), (1280, 720), (1366, 768)):
+    for w, h in ((1280, 800), (1280, 720), (1366, 768), (1440, 900), (1920, 1080)):
         page = ready(b, url, 1, dict(viewport=dict(width=w, height=h)))[0]
         room = {}
         for state, does, there in (('up', None, 'true'), ('hidden', 1, 'gaga.state.hidden'), ('later', 100, '!gaga.state.hidden && gaga.state.ahead'), ('later and hidden', 1, 'gaga.state.hidden'), ('asleep', 102, 'gaga.state.asleep')):
@@ -742,6 +904,26 @@ def small(b, url):
             shot(page, f'small-{w}x{h}-{state.replace(" ", "-")}')
         check(f'{w} by {h}: the last button of the bar is whole, whatever stands there', all(r >= 0 for _, r in room.values()), f'{room}')
         page.context.close()
+    # Where there is not enough room the row goes on to the side, up to its last button, and the page does not.
+    page = ready(b, url, 1, DESK)[0]
+    for w, h in ((900, 600), (1024, 768), (1099, 800), (1100, 800), (1280, 800), (1366, 768), (1440, 900), (1920, 1080), (390, 844), (320, 568), (844, 390)):
+        page.set_viewport_size(dict(width=w, height=h))
+        page.wait_for_timeout(300)
+        high, last, right, out = page.evaluate("""() => {
+          const row = document.querySelector('.chips'), all = [...row.querySelectorAll('button, em')].filter(b => b.offsetWidth)
+          row.scrollLeft = 1e5
+          const s = [all.map(b => b.offsetHeight), all.at(-1).getBoundingClientRect().right, row.getBoundingClientRect().right, document.documentElement.scrollWidth - innerWidth]
+          row.scrollLeft = 0
+          return s
+        }""")
+        check(f'{w} by {h}: every button of the bar is one line high and can be reached, and the page does not scroll sideways', max(high) <= 44 and last <= right + 1 and out <= 0, f'{sorted(set(high))} {last:.0f} of {right:.0f} {out}')
+    there = []
+    for day in ('2027-11-29', '2027-12-02', '2027-12-30', '2028-01-02'):
+        page.clock.set_fixed_time(f'{day}T12:00')
+        page.reload()
+        there.append(page.evaluate('!document.querySelector(".eve").hidden'))
+    check('the button for New Year\'s Eve is there in December only', there == [False, True, True, False], f'{there}')
+    page.context.close()
     for w, h in ((1280, 720), (1366, 650), (1440, 780), (1440, 900), (1535, 730), (1600, 900)):
         page = ready(b, url, 1, dict(viewport=dict(width=w, height=h)))[0]
         page.click('.chips [data-do="9"]')
@@ -892,6 +1074,36 @@ def keys(b, url):
     check('keys: the rope from its card: the space bar jumps, and does not press the card again', at[0] == 1 and at[1] and at[2] and back, f'{at} {back}')
     page.context.close()
 
+    # The cards for what they do together come one after another. In one it talks back first: also then the space bar jumps, once there
+    # is a rope. And Esc puts the barbell away.
+    page = ready(b, url, 1, DESK)[0]
+    on = lambda: page.evaluate('document.activeElement.parentNode.dataset.clip')
+    page.locator('[data-clip="edge"] > button').evaluate('b => b.focus()')
+    way = []
+    for _ in range(6):
+        page.keyboard.press('Tab')
+        way.append(on())
+    check('keys: Tab goes through all the cards for what they do together', way == ['gym', 'read', 'rope', 'catch', 'stuck', 'balk'], f'{way}')
+    page.keyboard.press('Enter')
+    page.wait_for_function('gaga.state.plays', timeout=20000)
+    page.wait_for_timeout(1500)
+    page.keyboard.press('Space')
+    page.wait_for_timeout(300)
+    at = page.evaluate('[did, gaga.act, document.activeElement === gaga.canvas]')
+    page.keyboard.press('Escape')
+    page.wait_for_function('gaga.act === "idle"', timeout=20000)
+    page.wait_for_timeout(300)
+    check('keys: it talks back, and then the space bar jumps; Esc, and they are back on the card', 'balk' in at[0] and at[1:] == ['rope', True] and on() == 'balk', f'{at} {on()}')
+    page.locator('[data-clip="gym"] > button').evaluate('b => b.focus()')
+    page.keyboard.press('Enter')
+    page.wait_for_function('gaga.state.both', timeout=20000)
+    page.wait_for_timeout(1500)
+    page.keyboard.press('Escape')
+    page.wait_for_timeout(1000)
+    at = page.evaluate('[gaga.act, gaga.state.both]')
+    check('keys: Esc puts the barbell away', at == ['idle', 0] and on() == 'gym' and not page.complaints, f'{at} {on()} {page.complaints[:3]}')
+    page.context.close()
+
     page = ready(b, url, 1, DESK)[0]
     page.click('.chips [data-do="9"]')
     page.wait_for_function('gaga.state.plays', timeout=20000)
@@ -940,6 +1152,8 @@ def words(b, url):
         text = page.evaluate('document.body.innerText')
         check(f'{name}: the licence of the fonts is no gibberish', '©' in text and 'Â' not in text, text[:40])
         c.close()
+    # Those of these texts in which a row ends in the middle of what is said in one breath.
+    cut = lambda texts: [rows for rows in texts if not all(s.strip().endswith(('，', '、', '。')) for s in rows[:-1])]
     for browser in both(b):
         for name, kind, wide in (('desk', DESK, (900, 1024, 1280, 1440)), ('phone', PHONE, (320, 344, 360, 375, 390, 412))):
             c = browser.new_context(**kind)
@@ -950,9 +1164,10 @@ def words(b, url):
                 page.set_viewport_size(dict(width=w, height=800))
                 page.wait_for_timeout(300)
                 rows = [e.evaluate(ROWS) for e in page.locator('#fingers dd').all() if e.is_visible()]
-                cut = [r for r in rows if not all(s.strip().endswith(('，', '、')) for s in r[:-1])]
                 l, r = page.locator('#fingers').evaluate('e => (r => [r.left, r.right].map(Math.round))(e.getBoundingClientRect())')
-                check(f'{browser.browser_type.name}, {w} wide: the lines of the note about playing end where one breathes, and it is no wider than the window', len(rows) == (4 if name == 'desk' else 5) and not cut and 0 <= l and r <= w, f'{cut or ""} {l}..{r}')
+                check(f'{browser.browser_type.name}, {w} wide: the lines of the note about playing end where one breathes, and it is no wider than the window', len(rows) == (6 if name == 'desk' else 7) and not cut(rows) and 0 <= l and r <= w, f'{cut(rows) or ""} {l}..{r}')
+                rows = [e.evaluate(ROWS) for e in page.locator('#deeds p').all()]
+                check(f'{browser.browser_type.name}, {w} wide: and so do those about what they do together', len(rows) > 6 and not cut(rows), f'{cut(rows) or ""}')
             c.close()
         if browser is not b:
             browser.close()
@@ -1315,7 +1530,7 @@ threading.Thread(target=server.serve_forever, daemon=True).start()
 with sync_playwright() as p:
     b = browser(p.chromium)
     for part in PARTS:
-        {'low': low, 'hint': hint, 'steps': steps, 'hides': hides, 'home': home, 'away': away, 'cards': cards, 'day': day, 'games': games, 'small': small, 'first': first, 'keys': keys, 'words': words, 'report': report, 'pick': pick,
+        {'low': low, 'hint': hint, 'steps': steps, 'hides': hides, 'home': home, 'away': away, 'cards': cards, 'day': day, 'games': games, 'deeds': deeds, 'small': small, 'first': first, 'keys': keys, 'words': words, 'report': report, 'pick': pick,
          'tabs': tabs, 'menu': menu}[part](b, f'http://127.0.0.1:{server.server_port}/index.html')
     b.close()
 server.shutdown()

@@ -97,6 +97,7 @@ user32 CloseClipboard I
 user32 GetClipboardData H U
 user32 RegisterClipboardFormatW U T
 user32 SetLayeredWindowAttributes I H U U U
+user32 SystemParametersInfoW I U U H U
 user32 GetDisplayConfigBufferSizes I U H H
 user32 QueryDisplayConfig I U H H H H H
 user32 DisplayConfigGetDeviceInfo I H
@@ -468,13 +469,14 @@ class Film:
 
     def sheet(self, name, words, times, zero=0.0, cols=6, scale=1.0):
         """Some of them on one page, each with its time after `zero`."""
-        cw, ch = round(self.box.w * scale) + 4, round(self.box.h * scale) + 4
+        head = 20
+        cw, ch = round(self.box.w * scale) + 4, round(self.box.h * scale) + 4 + head
         nearest = {id(s): s for s in (min(self.shots, key=lambda s: abs(s[1] - t)) for t in times)}
         page = Pic(cw * cols, ch * -(-len(nearest) // cols)).fill((40, 44, 52))
         for i, s in enumerate(nearest.values()):
             x, y = i % cols * cw, i // cols * ch
-            page.put(Pic(self.box.w, self.box.h, s[2]), x + 2, y + 2, scale)
-            page.text(x + 5, y + 4, f"{(s[1] - zero) * 1000:+.0f} ms")
+            page.put(Pic(self.box.w, self.box.h, s[2]), x + 2, y + 2 + head, scale)
+            page.text(x + 5, y + 2, f"{(s[1] - zero) * 1000:+.0f} ms")
         page.save(name, words)
 
     def answer(self, press):
@@ -799,6 +801,7 @@ def front(h):
 # ---------------------------------------------------------------------------------------------------- the duck, from outside
 ORANGE = (205, 80, 0), (255, 195, 132)
 WOOD = (212, 160, 96), (244, 206, 152)
+YELLOW = (236, 180, 30), (255, 228, 110)
 STAGE = (58, 110, 165)
 GROUND = tuple(v - 4 for v in STAGE), tuple(v + 4 for v in STAGE)
 
@@ -849,6 +852,30 @@ def standing(px, box):
         return None
     return SimpleNamespace(x=x, y=y, u=u, beak=(nose, box.t + round((beak[0] + beak[1]) / 2)), feet=toes,
                            spot=lambda dx, dy: (round(x + dx * u), round(y - dy * u)))
+
+
+class Letters(C.Structure):
+    _fields_ = [("size", C.c_long * 5), ("kind", C.c_byte * 8), ("face", C.c_wchar * 32)]
+
+
+class Looks(C.Structure):
+    """How the frames, bars and menus of Windows look (NONCLIENTMETRICSW)."""
+
+    _fields_ = [("size", W.UINT), ("a", C.c_int * 5), ("caption", Letters), ("b", C.c_int * 2), ("small", Letters), ("c", C.c_int * 2),
+                ("menu", Letters), ("status", Letters), ("words", Letters), ("d", C.c_int)]
+
+
+def dress():
+    """English Windows puts Chinese words together from two sets of letters. A computer that is thrown away after this gets the one
+    that Chinese Windows has: then the pictures show what people there will see."""
+    if not os.environ.get("GITHUB_ACTIONS") or not (Path(os.environ["SystemRoot"]) / "Fonts" / "msyh.ttc").exists():
+        return False
+    v = Looks(size=C.sizeof(Looks))
+    if not w.SystemParametersInfoW(0x29, v.size, C.byref(v), 0):
+        return False
+    for l in (v.menu, v.status, v.words, v.caption):
+        l.face = "Microsoft YaHei UI"
+    return bool(w.SystemParametersInfoW(0x2A, v.size, C.byref(v), 2))
 
 
 class Duck:
@@ -1050,9 +1077,10 @@ class Meter(threading.Thread):
         book.check(more[0] <= 90 and max(more[1:]) <= 16, f"{words}，之后多占着的：句柄 {more[0]:+}，GDI {more[1]:+}，USER {more[2]:+}（第一次用到时装一次，要 90、16、16 以内；反复用涨不涨看「反复」那一步）")
 
 
-def around(f, left=2.0, right=2.0, up=2.6, down=0.35):
-    """The part of the screen around the duck, in duck units."""
-    return Rect(*f.spot(-left, up), *f.spot(right, -down)).within(screen())
+def around(f, left=2.0, right=2.0, up=3.5, down=0.35):
+    """The part of the screen around the duck, in duck units: those of the program. What is measured here comes out a little
+    smaller. (What it says reaches up to 3.3 above its feet when it leaps, and on its own up to 2.8.)"""
+    return Rect(*f.spot(-left * 1.05, up * 1.05), *f.spot(right * 1.05, -down * 1.05)).within(screen())
 
 
 class Pad:
@@ -1090,7 +1118,7 @@ class Pad:
 # away some are others (see `Duck.how`).
 # What they can do together: those with a line of their own, and whether there are others behind "一起做". (As the core has it:
 # acts/together/mod.rs, `READY`.)
-DEEDS, MORE = [], False
+DEEDS, MORE = ["健身", "读书"], False
 
 
 class Deed(namedtuple("Deed", "name words cross")):
@@ -1098,7 +1126,7 @@ class Deed(namedtuple("Deed", "name words cross")):
     its size, from the middle between its feet: right, up)."""
 
 
-TOGETHER = [Deed("gym", "健身", (1.2, 1.9)), Deed("read", "读书", (1.2, 1.9)), Deed("belly", "画肚皮", (1.2, 1.9)), Deed("hide", "捉迷藏", (1.2, 1.9)),
+TOGETHER = [Deed("gym", "健身", (1.35, 2.05)), Deed("read", "读书", (1.30, 1.95)), Deed("belly", "画肚皮", (1.2, 1.9)), Deed("hide", "捉迷藏", (1.2, 1.9)),
             Deed("work", "上班", (1.2, 1.9)), Deed("bath", "洗澡", (1.2, 1.9))][: len(DEEDS) + 4 * MORE]
 ROWS = {
     "": (["心情", "感觉", "", "喂它", "一起玩", *DEEDS, *["一起做"] * MORE, "举个牌", "哄它睡"], ["退出", "隐藏", "", "怎么玩", "设置"]),
@@ -1510,6 +1538,8 @@ def machine():
     book.check(sounds == 0 or None, "这台机器没有声卡，正好看它会不会出错" if sounds == 0 else f"有 {sounds} 个声音设备，没有声卡的情形测不了")
     book.note(f"{told()}；远程桌面：{'是' if w.GetSystemMetrics(0x1000) else '不是'}；最前面的是{name_of(w.GetForegroundWindow())}")
     shoot(screen()).save("desktop", "开始之前的桌面")
+    if dress():
+        book.note("系统的菜单和对话框换成了中文 Windows 用的微软雅黑")
     # What lies about goes down to the taskbar: it would be in the pictures.
     others = [a for a in windows() if a.shows and a.title and not a.ex & 0x80 and a.at.w > 1 and a.kind not in ("Progman", "WorkerW", "Shell_TrayWnd", "real.py")]
     for a in others:
@@ -1695,6 +1725,9 @@ def styles():
     book.check(not any(b.upper().startswith("GAGA") for b in buttons) if buttons else None,
                f"任务栏上的按钮：{'、'.join(buttons[:20]) or '没读到名字，看图'}", names=[n[:2] for n in all_])
     large(shoot(rect_of(w.FindWindowW("Shell_TrayWnd", None))), "taskbar", "任务栏", 1)
+    # Beside the place where the windows come up to choose from.
+    s = free()
+    bring(s.l + 200, s.b - 60)
     since = now()
     # Holds Alt and presses Tab, takes a picture, and thinks better of it.
     alt = [Input(type=1) for _ in range(2)]
@@ -1755,7 +1788,7 @@ def carry():
     goal = (round(s.l + s.w * 0.72), round(s.t + s.h * 0.55))
     move(*a)
     time.sleep(0.3)
-    box = around(f, 1.6, 1.6, 2.6, 0.5).join(Rect(goal[0], goal[1], goal[0], goal[1]).grow(round(1.8 * f.u), round(2.4 * f.u))).within(s)
+    box = around(f, 1.6, 1.6, 3.5, 0.5).join(Rect(goal[0], goal[1], goal[0], goal[1]).grow(round(1.9 * f.u), round(3.0 * f.u))).within(s)
     film = Film(box, 3.0, [(0.2, down), *way(0.3, 0.8, a, goal), (1.6, up)], 0.03)
     film.sheet("carry", "拎着肚子搬到别处，1400 毫秒时松手", [0.2 + i * 0.12 for i in range(20)], 0.2, 5, min(0.5, 420 / box.w))
     aside()
@@ -1769,7 +1802,7 @@ def carry():
     a = f.spot(0.56, 1.08)
     move(*a)
     time.sleep(0.3)
-    film = Film(around(f, 1.5, 3.2, 2.6, 1.8), 2.7, [(0.4, down), *way(0.5, 0.35, a, (a[0] + 100, a[1])), (1.35, up)])
+    film = Film(around(f, 1.6, 3.3, 3.5, 1.8), 2.7, [(0.4, down), *way(0.5, 0.35, a, (a[0] + 100, a[1])), (1.35, up)])
     film.sheet("lift", "捏住脸颊拉到 100 像素：拉到头就不再变长，整只被拎过去；950 毫秒时松手",
                [0.4 + i * 0.075 for i in range(18)] + [1.8 + i * 0.13 for i in range(6)], 0.4, 6, 0.6)
     aside()
@@ -1787,10 +1820,12 @@ GRIPS = {
 }
 
 
-@step("pinch", "捏：脸颊、肚子、翅膀、嘴、脚", 26)
+@step("pinch", "捏：脸颊、肚子、翅膀、嘴、脚", 38)
 def pinch():
     for name, (words, at, pull) in GRIPS.items():
         f = duck.look()
+        # What it has said to the last one goes first: words that fade would pass for its answer to this one.
+        until(lambda: not seen_at(Rect(*f.spot(-1.9, 3.3), *f.spot(1.9, 2.4)).within(free())), 6, 0.1)
         a = f.beak if name == "beak" else f.feet[1] if name == "foot" else f.spot(*at)
         move(*a)
         time.sleep(0.35)
@@ -1827,6 +1862,43 @@ def pinch():
                        f"{home * 1000:.0f} 毫秒后脸颊缩回原处，最多凹进去 {-min(ringing)} 像素，来回晃 {swings} 次"), outline=[(round((t - press) * 1000), x - rest) for t, x in line])
         time.sleep(0.2)
     book.note(f"精度：每 {film.every():.0f} 毫秒才拍得到一张，所以真的时刻比写的早，最多早这么多；其中一帧是屏幕自己要等的")
+
+
+def hops(film, colour):
+    """All pictures in which what has this colour stands as a whole beside where it stands just before and after: when, and how many
+    pixels to the right and down. (Up and down alone it goes by itself: it leaps for joy, and lands softly. And it may sway.)"""
+    box, ends = film.box, []
+    for s in film.shots:
+        m = mask(s[2], *colour)
+        rows = [y for y in range(box.h) if m.count(1, y * box.w, (y + 1) * box.w) >= 4]
+        columns = [x for x in range(box.w) if m[x :: box.w].count(1) >= 3]
+        ends.append((columns[0], columns[-1], rows[-1]) if rows and columns else None)
+    out = []
+    for i, e in enumerate(ends):
+        near = [v for v in ends[max(0, i - 3) : i + 4] if v]
+        if e and len(near) >= 5:
+            l, r, down = (round(a - statistics.median(v[k] for v in near)) for k, a in enumerate(e))
+            if abs(l - r) <= 2 and abs(l + r) >= 6:
+                out.append((film.shots[i][1], (l + r) // 2, down))
+    return out
+
+
+@step("still", "一下一下按它的肚子：脚有没有哪一帧跳开", 75, when="more")
+def still():
+    """Between two presses it comes to rest: whenever another act begins or ends its picture has another size, and so has its window."""
+    call()
+    f, presses, every = duck.look(), 24, 2.4
+    move(*f.spot(0, 0.5))
+    time.sleep(2.5)
+    # Only its feet: they stay where they are. The smaller the picture, the more of them.
+    film = Film(around(f, 0.9, 0.9, 0.16, 0.14), 0.4 + every * presses, [x for i in range(presses) for x in ((0.4 + every * i, down), (0.7 + every * i, up))], every=0.004)
+    aside()
+    away = hops(film, ORANGE)
+    # In Wine a window that gets another size is seen halfway now and then. That is not what is asked here.
+    book.check(not away or (None if WINE else False), f"按了 {presses} 下，拍了 {len(film.shots)} 张（每 {film.every():.0f} 毫秒一张）：" + (f"脚跳开过 {len(away)} 次，跳了（往右，往下）" + "、".join(f"{x},{y}" for _, x, y in away[:12]) + " 像素" if away else "脚一次也没有跳开"), hops=away)
+    if away:
+        i = next(i for i, s in enumerate(film.shots) if s[1] == away[0][0])
+        film.sheet("still", "脚跳开的那一张，和它前后各三张", [s[1] for s in film.shots[max(0, i - 3) : i + 4]], cols=7)
 
 
 def behind(f):
@@ -1913,11 +1985,11 @@ def typing():
     types("eee", "开关过菜单")
     g = duck.look()
     book.check(near(f, g, 0.3), "打字期间它没有走开")
-    # What it says by itself takes a while. Meanwhile people type on.
+    # It does not speak while people type, but it shows how it feels.
     open_menu()
     choose("设置", "时光机", "假装三小时没理它")
-    film = typed_on("它自己说话", around(g, 2.6, 2.6, 3.3, 0.1), 5.0)
-    film.sheet("talk", "假装三小时没理它，它有话说，同时一直在打字", [0.3 + i * 0.27 for i in range(18)], scale=0.55)
+    film = typed_on("它坐下来叹气", around(g, 2.6, 2.6, 3.5, 0.1), 5.0)
+    film.sheet("sighs", "假装三小时没理它：它坐下来叹气，一句话也不说，因为一直有人在打字", [0.3 + i * 0.27 for i in range(18)], scale=0.55)
 
 
 @step("pointer", "鼠标的样子：一下子移到它身上，再动一点，按住，拎走，移开", 10)
@@ -1997,7 +2069,7 @@ def menu():
         close_menu()
         return book.check(None, "菜单盖住了它，没法点着它关菜单")
     felt, touch = [], [(1.3 + i * 0.02, lambda: felt.append(duck.holds())) for i in range(1, 6)]
-    film = Film(beside(around(f, 1.4, 1.4, 2.4, 0.3), m.at), 2.0, [(0.5, lambda: move(*a)), (1.3, down), *touch, (1.42, up)])
+    film = Film(around(f, 1.4, 1.4, 2.4, 0.3).join(m.at).within(screen()), 2.0, [(0.5, lambda: move(*a)), (1.3, down), *touch, (1.42, up)])
     aside()
     film.sheet("menu-closed", "点着它的身体关菜单，0 毫秒按下", [1.2 + i * 0.07 for i in range(12)], film.done[1.3], scale=0.8)
     book.check(not menus() and not any(felt), f"点着它的身体关菜单：菜单{'还开着' if menus() else '关了'}，{'可是它当成了捏它' if any(felt) else '不算捏它'}")
@@ -2042,7 +2114,7 @@ def reads():
         return book.check(False, f"菜单里少了：{'、'.join(k for k, v in at.items() if not v)}")
     # From line to line as a hand does it; what opens behind a line is on the other side of the menu.
     acts = [(t + i * 0.02, lambda r=at[words], i=i: move(r.x + i - 5, r.y)) for words, t in points for i in range(6)]
-    film = Film(around(f, 1.3, 1.3, 2.7, 0.2), 6.4, [*acts, (5.0, lambda: key(ESC)), (5.05, lambda: key(ESC))], every=0.03)
+    film = Film(around(f, 1.3, 1.3, 2.7, 0.2).join(m.at).within(screen()), 6.4, [*acts, (5.0, lambda: key(ESC)), (5.05, lambda: key(ESC))], every=0.03)
 
     def top(since, till):
         """Where its head begins in these pictures (the middle one of them): the first row in which there is more than its tuft."""
@@ -2184,7 +2256,7 @@ def again():
         return book.check(False, "退出以后没有存档")
     book.check("end" in s and abs(float(s["x"]) - f.x) < 0.5 * f.u, f"存档完整，记下的位置 {float(s['x']):.0f},{float(s['y']):.0f}（刚才站在 {f.x:.0f},{f.y:.0f}）")
     t = duck.start()
-    Film(around(f, 3.0, 3.0, 3.3, 0.4), 4.4, every=0.1).strip("hello", "再打开，它怎么打招呼", 18, scale=0.45)
+    Film(around(f, 3.0, 3.0, 3.6, 0.4), 4.4, every=0.1).strip("hello", "再打开，它怎么打招呼", 18, scale=0.45)
     g = duck.look(8)
     book.check(max(abs(g.x - float(s["x"])), abs(g.y - float(s["y"]))) < 0.12 * g.u,
                f"再打开：{t.up - t.asked:.2f} 秒出来（从进程开始算 {t.up - t.began:.2f} 秒），站在 {g.x:.0f},{g.y:.0f}，就是记下的地方")
@@ -2920,6 +2992,12 @@ def back(f, box, secs, every):
 WIDE = 4.2
 
 
+def company(f):
+    """Have the chicks come? Nothing else about the duck has their colour. (How wide its picture is does not tell it: that is only a
+    little wider while the rope lies on the ground.)"""
+    return mask(shoot(around(f, 2.6, 2.6, 1.2, 0.3)).px(), *YELLOW).count(1) > 0.03 * f.u * f.u
+
+
 def home(f, words):
     """After a game: the chicks, and the wide picture with them, are gone, and it stands where it stood before."""
     aside()
@@ -2952,31 +3030,43 @@ def rope():
 def sass():
     """How long it lets people wait for a game: never with "从不", up to three seconds when it does not feel like it, and with a
     click on it hardly at all."""
+    stood = []
 
-    def waits(words, name, impatient=False, **lines):
+    def waits(words, name, impatient=False, typing=False, **lines):
         duck.quit()
         # (The third thing they ask for it never does at once.)
         remember(**{"mood": 70, "balk.balked": 0, "balk.waits": 0, "balk.told": 0, "balk.meek": 0, **{k.replace("_", "."): v for k, v in lines.items()}})
         duck.start()
+        # First it says hello, with a leap.
+        time.sleep(2.5)
         f = duck.look(8)
-        time.sleep(1.5)
+        stood.append(f)
         open_menu()
         choose("一起玩", "跳绳")
         t = now()
         move(*f.spot(0, 0.6))
-        there = when(lambda: duck.at().w > WIDE * f.u, 9)
-        Film(around(f, 3.3, 3.3, 3.8, 0.8), 5.0, [(0.7, down), (0.76, up)] if impatient else (), every=0.1).strip(name, words, 18, scale=0.4)
-        return (there() or t + 9) - t
+        there, box = when(lambda: company(f), 9), around(f, 3.3, 3.3, 3.8, 0.8)
+        film = typed_on(words, box, 5.0) if typing else Film(box, 5.0, [(0.7, down), (0.76, up)] if impatient else (), every=0.1)
+        film.strip(name, words, 18, scale=0.4)
+        took = (there() or t + 9) - t
+        if typing:
+            # What it says hangs above its tuft, or beside its head where the game wants the room above it, with a white ground of its
+            # own; before it has begun to play there is nothing else. (The film begins a little after `t`.)
+            skies = [Rect(*f.spot(*a), *f.spot(*b)).within(box) for a, b in (((-1.9, 3.3), (1.9, 2.35)), ((-3.3, 2.2), (-1.3, 0.8)), ((1.3, 2.2), (3.3, 0.8)))]
+            most = max(mask(cut(s[2], box, sky), (228, 222, 206), (255, 255, 255)).count(1) for s in film.shots if s[1] < took - 0.4 for sky in skies)
+            book.check(most > 0.2 * f.u * f.u, f"它真的开了口：头顶上或者身边有话框（{most} 个发白的像素）" if most > 0.2 * f.u * f.u else f"没有看见它说话：头顶上和身边发白的像素最多 {most} 个")
+        return took
 
     meek = waits("「嘴硬」选了「从不」：点了就去", "sass-never", sass=0)
-    first = waits("第三回叫它，它先不肯", "sass", sass=1, balk_asked=2)
+    first = waits("第三回叫它，它先不肯", "sass", typing=True, sass=1, balk_asked=2)
     click = waits("它不肯的时候点它一下", "sass-click", True, sass=1, balk_asked=2)
     book.check(meek < 2.5, f"「从不」：点了「跳绳」{meek:.1f} 秒后就开场")
     book.check(meek + 1.0 < first < meek + 3.6, f"第三回：它磨蹭了 {first - meek:.1f} 秒（最长三秒），然后自己去了")
     book.check(click < first - 0.5, f"等不及点它一下：{click:.1f} 秒开场，不点是 {first:.1f} 秒")
     duck.quit()
     duck.start()
-    home(duck.look(8), "玩到一半关掉再开")
+    time.sleep(2.5)
+    home(stood[-1], "玩到一半关掉再开")
 
 
 @step("catch", "接零食：来回跑着接，再点叉收场", 50, when="play")
@@ -3000,7 +3090,7 @@ def snacks():
     cross = on(4.0, 2.24)
     acts += [*way(t, 0.3, ends[1], cross), (t + 0.45, down), (t + 0.52, up)]
     move(*ends[0])
-    film = Film(around(f, 4.4, 4.4, 4.2, 0.8), t + 3, acts, 0.3)
+    film = Film(around(f, 5.0, 5.0, 4.6, 0.8), t + 3, acts, 0.3)
     film.strip("catch", f"接零食：左右各跑几趟，{t + 0.45:.0f} 秒时点右边小鸡头顶上的叉", 24, scale=0.3)
     best = until(lambda: float(saved().get("catch", 0)), 10, 0.2) or 0
     book.check(best >= 1, f"来回接了 {t - 2:.0f} 秒，点叉收场，存档里的成绩是接到 {best:.0f} 个（要至少 1 个）")
@@ -3020,7 +3110,7 @@ def leaves():
         raise RuntimeError("四秒了，还没有开场")
     aside()
     left_ = now()
-    film = Film(around(f, 4.4, 4.4, 4.2, 0.8), 22, (), 0.25, lambda px, box: duck.at().w < WIDE * f.u)
+    film = Film(around(f, 5.0, 5.0, 4.6, 0.8), 22, (), 0.25, lambda px, box: duck.at().w < WIDE * f.u)
     took = now() - left_
     film.strip("leaves", "接零食玩到一半，鼠标移到远处不动：它停下来等，过一会儿自己收摊", 24, scale=0.3)
     book.check(7 < took < 16, f"鼠标移开以后，过了 {took:.0f} 秒收了场（该在十一秒上下）")
@@ -3239,7 +3329,7 @@ def bed():
     call()
     f = duck.look()
     # The bed may land on either side of it.
-    box, meter = around(f, 8.5, 8.5, 3.6, 1.0), Meter()
+    box, meter = around(f, 8.5, 8.5, 4.6, 1.0), Meter()
 
     def to_bed(least, secs, acts=()):
         """Until nothing large has stirred for six seconds: the last it does is to say good night, and to shut its eyes. At the
@@ -3286,7 +3376,7 @@ def bed():
 def trip():
     call()
     f, meter = duck.look(), Meter()
-    box = around(f, 5.0, 5.0, 3.6, 1.0)
+    box = around(f, 5.6, 5.6, 4.3, 1.0)
     open_menu()
     choose("设置", "时光机", "假装三天没理它")
     aside()
@@ -3370,12 +3460,14 @@ def edge():
     hides = lambda: saved().get("edge", "0").strip() == "1"
 
     def put():
-        """People push it against the edge of the screen and let go."""
+        """People push it against the edge of the screen and let go. Gives what is to be seen of it then: of the duck itself, what it
+        says hangs further in, and passes."""
         if not hides():
             bring_to_edge(s.r - 14, y)
             until(hides, 8, 0.1)
         aside()
         time.sleep(4.5)
+        until(lambda: not seen_at(Rect(strip.l, strip.t, s.r - round(1.5 * f.u), strip.b)), 8, 0.2)
         return seen_at(strip)
 
     def bring_to_edge(x, y):
@@ -3633,6 +3725,9 @@ def ready():
         book.note("它没有出来，喊它一声")
         call()
     aside()
+    if saved().get("edge", "0").strip() != "0" and not until(duck.see, 2, 0.2):
+        # It hides behind the edge of the screen. A new start would find it there again: it remembers that.
+        call()
     # Whatever the last step has left it in, a bed or a game: a new start forgets that.
     if not until(duck.see, 4, 0.2):
         book.note("它没有好好站着，重新打开")

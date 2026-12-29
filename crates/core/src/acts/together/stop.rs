@@ -39,8 +39,9 @@ impl Stop {
     pub fn place(&self) -> Option<Vec2> {
         self.at.filter(|_| self.t > WAITS)
     }
+    /// (Also where nobody has seen it yet: Esc on the page presses it, and there is no hand near it.)
     pub fn hit(&self, at: Vec2) -> bool {
-        self.shown > 0.3 && self.at.is_some_and(|q| q.distance(at) < self.near)
+        self.place().is_some_and(|q| q.distance(at) < self.near)
     }
     pub fn draw(&self, c: &mut Canvas, cam: &Cam) {
         let Some(at) = self.at.filter(|_| self.shown > 0.02) else { return };

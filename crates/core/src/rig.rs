@@ -65,6 +65,17 @@ pub struct Dot {
     of: [u32; 3],
     by: Vec3,
 }
+/// So much further than the nearest corner of a triangle the one can begin on which the nearest dot is (`Rig::near`).
+const BESIDE: f32 = 0.06;
+/// The triangles of one of its pieces around a place (`Rig::around`).
+pub struct Around {
+    part: Part,
+    mid: Vec3,
+    wide: f32,
+    /// Their corners among those of the piece, and the triangles, by the places of their corners in that list.
+    corners: Vec<u32>,
+    idx: Vec<[u32; 3]>,
+}
 
 /// Looks at the stage from a little above, through a long lens.
 #[derive(Clone, Copy, Debug)]
@@ -84,7 +95,7 @@ pub struct Cam {
 }
 
 pub const TILT: f32 = 0.10;
-const FAR: f32 = 11.0;
+pub(crate) const FAR: f32 = 11.0;
 
 impl Cam {
     pub fn new(x: f32, y: f32, unit: f32, tilt: f32) -> Self {
@@ -363,6 +374,8 @@ pub struct Rig {
     shades: u32,
     /// The only triangles of the duck that are drawn in this picture (see `veil`).
     seen: Option<Rc<[u32]>>,
+    /// And if those are the ones above some height, that height (see `above`).
+    level: Option<f32>,
 }
 
 /// The foot of the tuft's stalk, above the hem that lies on the skin.
@@ -1199,6 +1212,7 @@ impl Rig {
             lamp: None,
             shades: 0,
             seen: None,
+            level: None,
         };
         rig.hooks = rig.fasteners();
         rig.arms = [rig.arm(Part::WingL), rig.arm(Part::WingR)];
@@ -1478,7 +1492,7 @@ impl Rig {
         self.strip();
         // Who lights it in another way or covers a part of it says so for every picture.
         self.lamp = None;
-        self.seen = None;
+        (self.seen, self.level) = (None, None);
         if self.faded != self.pale {
             self.faded = self.pale;
             let mut first = 0;
@@ -2597,6 +2611,31 @@ impl Rig {
     pub fn veil(&mut self, seen: &Rc<[u32]>) {
         self.seen = Some(seen.clone());
     }
+    /// Draws nothing of the duck that is lower than `y` on the stage as it is bent now (it stands in a tub, say): after `bend`.
+    /// What is put on it afterwards can ask for that height, and stay above it as well.
+    pub fn above(&mut self, y: f32, cam: &Cam) {
+        self.only(cam, &|p| p.y - y);
+        self.level = Some(y);
+    }
+    /// How high the water stands around it in this picture: what `above` has been told.
+    pub fn level(&self) -> Option<f32> {
+        self.level
+    }
+    /// The same for a border of any shape. `far`: how far a place of the stage is on the side that is seen (duck units; below 0: it
+    /// is not). Of a triangle that crosses the border all is drawn: whatever hides the rest has to begin a little before it.
+    pub fn only(&mut self, cam: &Cam, far: &dyn Fn(Vec3) -> f32) {
+        let far: Vec<f32> = self.verts[..self.duck.0].iter().map(|v| far(cam.place(Vec2::new(v.pos[0], v.pos[1]), v.pos[2]))).collect();
+        let was = self.last.seen.take();
+        let mut before = was.iter().flat_map(|w| w.iter()).peekable();
+        let seen: Vec<u32> = (0..).zip(self.idx[..self.duck.1].chunks_exact(3)).filter(|(t, k)| {
+            // What was seen in the last picture stays until it is well behind the border: else a mere breath would change what there is
+            // to draw, and each picture would have to be made anew.
+            let least = if before.next_if(|b| **b == *t).is_some() { -SLACK } else { 0.0 };
+            k.iter().any(|i| far[*i as usize] > least)
+        }).map(|(t, _)| t).collect();
+        self.last.seen = was;
+        self.seen = self.last.seen.clone().filter(|w| w[..] == seen[..]).or_else(|| Some(seen.into()));
+    }
 
     /// Where a hook is on the duck at rest.
     pub fn hook_rest(&self, h: Hook) -> Vec3 {
@@ -2635,7 +2674,53 @@ impl Rig {
     }
     /// Where that dot is on the duck at rest.
     pub fn lies(&self, s: &Dot) -> Vec3 {
-        (0..3).map(|i| self.parts[0].mesh.pos[s.of[i] as usize] * s.by[i]).sum()
+        (0..3).map(|i| Vec3::from_slice(&self.verts[s.of[i] as usize].rest) * s.by[i]).sum()
+    }
+    /// The dot of one of its pieces that is nearest to a place, both at rest: for what sticks there without having been put there by a
+    /// hand.
+    pub fn near(&self, part: Part, rest: Vec3) -> Dot {
+        let least = self.flesh(part).pos.iter().map(|p| p.distance(rest)).fold(f32::MAX, f32::min);
+        self.near_in(&self.around(part, rest, least + BESIDE), rest)
+    }
+    /// All triangles of one of its pieces that come so near to a place, at rest: whoever looks for many dots there need not look at the
+    /// whole duck for each.
+    pub fn around(&self, part: Part, mid: Vec3, wide: f32) -> Around {
+        let m = self.flesh(part);
+        let near: Vec<bool> = m.pos.iter().map(|p| p.distance(mid) < wide).collect();
+        let (mut corners, mut place) = (Vec::new(), vec![u32::MAX; near.len()]);
+        let idx = m.idx.chunks_exact(3).filter(|t| t.iter().any(|i| near[*i as usize])).map(|t| [t[0], t[1], t[2]].map(|i| {
+            let k = &mut place[i as usize];
+            if *k == u32::MAX {
+                *k = corners.len() as u32;
+                corners.push(i);
+            }
+            *k
+        })).collect();
+        Around { part, mid, wide, corners, idx }
+    }
+    /// The same dot as `near` finds.
+    pub fn near_in(&self, here: &Around, rest: Vec3) -> Dot {
+        let from: usize = self.parts[..here.part as usize].iter().map(|b| b.mesh.pos.len()).sum();
+        let m = self.flesh(here.part);
+        let far: Vec<f32> = here.corners.iter().map(|i| m.pos[*i as usize].distance(rest)).collect();
+        let corner = (0..far.len()).min_by(|a, b| far[*a].total_cmp(&far[*b])).unwrap_or(0);
+        // It is on one of the triangles around there: not always on one of those that meet in the nearest corner.
+        let most = far.get(corner).map_or(f32::MAX, |f| f + BESIDE);
+        if rest.distance(here.mid) + most > here.wide {
+            return self.near(here.part, rest);
+        }
+        let corner = here.corners[corner] as usize;
+        let on = here.idx.iter().filter(|t| t.iter().any(|i| far[*i as usize] < most)).map(|t| {
+            let t = t.map(|i| here.corners[i as usize]);
+            let [a, b, c] = t.map(|i| m.pos[i as usize]);
+            let (u, v, w) = (b - a, c - a, rest - a);
+            let n = u.cross(v);
+            let (y, z) = (w.cross(v).dot(n), u.cross(w).dot(n));
+            let by = (Vec3::new(n.length_squared() - y - z, y, z)).max(Vec3::ZERO);
+            let by = by / (by.x + by.y + by.z).max(1e-12);
+            ((a * by.x + b * by.y + c * by.z).distance_squared(rest), Dot { of: t.map(|i| i + from as u32), by })
+        });
+        on.min_by(|a, b| a.0.total_cmp(&b.0)).map_or(Dot { of: [(corner + from) as u32; 3], by: Vec3::X }, |d| d.1)
     }
     /// The colour of the skin there.
     pub fn hue(&self, s: &Dot) -> Vec3 {
@@ -2954,10 +3039,10 @@ fn rooting(p: Vec3, fore: bool) -> f32 {
 }
 
 /// How red a spot of the skin at this height is after something hot: from the belly upwards ever redder, with no line where
-/// it begins. `flush`: see Pose.
+/// it begins. `flush`: see Pose. (The first touch of it comes little by little.)
 fn flushed(y: f32, flush: f32) -> f32 {
     let up = look::NECK.y - 0.10 + 1.45 * flush;
-    0.74 * smooth(up, up - 0.55, y) * smooth(look::NECK.y - 0.60, look::NECK.y + 0.42, y)
+    0.74 * smooth(0.0, 0.05, flush) * smooth(up, up - 0.55, y) * smooth(look::NECK.y - 0.60, look::NECK.y + 0.42, y)
 }
 
 /// So much of the blush goes when all colour goes out of it.
@@ -3210,6 +3295,8 @@ fn lean(verts: &mut [Vert], idx: &[u32], front: &mut Vec<bool>) {
 const HUE: f32 = 25.0;
 /// A `mark` remembers one corner in so many: of everything that moves by itself there are some.
 const SOME: usize = 16;
+/// So far behind a border (duck units) what was seen before it is still drawn (see `only`): farther than a breath moves it.
+const SLACK: f32 = 0.03;
 
 /// How far (pixels) what is painted on the skin has moved from one picture to another, in the order of `Rig::painted`.
 fn twitch(now: &Sight, was: &Sight, blush: f32, unit: f32) -> [f32; 7] {
@@ -3669,6 +3756,73 @@ mod tests {
             let [wing, skin] = [0, 1].map(|k| redder[1][k] - redder[0][k]);
             assert!(wing > 0.5 * skin && skin > 30.0, "wing {i} turned by {yaw}, raised {raise}, gets {wing:.1} redder, and the body {skin:.1}");
         }
+    }
+
+    /// What stands in a tub is drawn down to the water and no further; and while it only breathes there is nothing to do about that.
+    #[test]
+    fn nothing_is_drawn_below_the_water() {
+        let (w, h, unit, y) = (340, 300, 100.0, 0.5);
+        let (mut rig, mut other, cam) = ((Rig::new(), Raster::new(w, h)), (Rig::new(), Raster::new(w, h)), Cam::new(170.0, 280.0, unit, TILT));
+        let mut kept = vec![[0; 4]; w * h];
+        rig.1.still = 0.0;
+        let mut was: Option<Rc<[u32]>> = None;
+        for n in 0..90 {
+            let mut pose = Pose { yaw: 0.2, ..Pose::default() };
+            // First it breathes, then it dives.
+            pose.squash = 1.0 + 0.008 * (n as f32 * 0.1).sin();
+            pose.at.y = -(n as f32 - 40.0).max(0.0) * 0.012;
+            rig.0.bend(&pose, &Soft::default(), &cam);
+            rig.0.above(y, &cam);
+            let seen = rig.0.seen.clone().unwrap();
+            if let (Some(was), true) = (&was, n < 40 && n > 20) {
+                assert!(Rc::ptr_eq(was, &seen), "picture {n}: it only breathes");
+            }
+            // Whatever is drawn reaches above the water, and all that is above is drawn.
+            let at = |i: u32| { let p = rig.0.verts[i as usize].pos; cam.place(Vec2::new(p[0], p[1]), p[2]).y };
+            let mut drawn = seen.iter().peekable();
+            for (t, k) in rig.0.idx[..rig.0.duck.1].chunks_exact(3).enumerate() {
+                let high = k.iter().map(|i| at(*i)).fold(f32::MIN, f32::max);
+                let is = drawn.next_if(|d| **d == t as u32).is_some();
+                assert!(if is { high > y - SLACK } else { high <= y }, "picture {n}: a piece as high as {high:.3}, drawn: {is}");
+            }
+            was = Some(seen);
+            rig.0.renew(&mut rig.1, &mut kept, &[], &pose, true, unit);
+            // The same as if every picture were made anew, and above the water the same as without any.
+            let mut whole = vec![[0; 4]; w * h];
+            other.0.bend(&pose, &Soft::default(), &cam);
+            other.0.draw(&mut other.1, &mut whole, &pose, true, unit);
+            let line = (cam.y - (y + 0.14) * unit) as usize * w;
+            let off = kept[..line].iter().zip(&whole).filter(|(a, b)| (0..4).any(|c| a[c].abs_diff(b[c]) > 12)).count();
+            assert!(off < 12, "picture {n}: {off} pixels above the water are not as they were");
+        }
+        // Whoever does not ask for it has all of it back.
+        let pose = Pose::default();
+        rig.0.bend(&pose, &Soft::default(), &cam);
+        assert!(rig.0.seen.is_none());
+    }
+
+    /// The nearest dot to a place on it is that place.
+    #[test]
+    fn what_sticks_to_it_lies_on_it() {
+        let rig = Rig::new();
+        for part in [Part::Skin, Part::FootL, Part::FootR, Part::WingL] {
+            let m = rig.flesh(part);
+            for k in m.idx.chunks_exact(3).step_by(37) {
+                let [a, b, c] = [k[0], k[1], k[2]].map(|i| m.pos[i as usize]);
+                let at = a * 0.5 + b * 0.3 + c * 0.2;
+                let far = rig.lies(&rig.near(part, at)).distance(at);
+                assert!(far < 0.004, "{far:.4} beside {at}");
+                // Whoever looks only around there finds the same, also when that is not enough.
+                let here = rig.around(part, at, 0.20);
+                for from in [at, at + Vec3::new(0.05, 0.03, 0.08), at + Vec3::new(-0.30, 0.10, 0.02)] {
+                    assert_eq!(rig.near_in(&here, from), rig.near(part, from), "{from}");
+                }
+            }
+        }
+        // And from a little outside it goes straight down.
+        let from = Vec3::new(0.1, 0.45, 1.0);
+        let on = rig.lies(&rig.near(Part::Skin, from));
+        assert!((on - from).length() < look::skin(from) + 0.02 && look::skin(on).abs() < 0.01);
     }
 
     /// Only what has changed is drawn over the last picture. Wings that swing before the body leave nothing behind there, and

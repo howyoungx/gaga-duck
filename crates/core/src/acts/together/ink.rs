@@ -1,10 +1,14 @@
 //! What people draw on its skin. A line is a row of dots of that skin: whatever the flesh does, the line does with it. It goes into the
 //! same picture as the duck, so its beak and its wings are before it, and the same light falls on it.
-use crate::acts::Ctx;
+//!
+//! Two things are not drawn by hand, and always look alike: the print of a stamp, and the face that is on its belly when nobody has drawn
+//! one. They are lines as well: they pale and are rubbed out as those are.
+use crate::acts::{Ctx, Skin};
+use crate::canvas::{capsule, ink, Canvas};
 use crate::mesh::Mesh;
 use crate::raster::hex;
-use crate::rig::{Cam, Dot, Paint, Rig};
-use glam::{Affine3A, Vec2, Vec3};
+use crate::rig::{Cam, Dot, Paint, Part, Region, Rig};
+use glam::{vec2, vec3, Affine3A, Vec2, Vec3};
 use std::f32::consts::TAU;
 
 /// So far from one another are the dots of a line (pixels at 100%).
@@ -121,6 +125,7 @@ impl Ink {
                 let right = Vec3::Y.cross(out).normalize_or(Vec3::X);
                 (at + out * LIFT + right * to.x + out.cross(right) * to.y, out, rig.hue(d).lerp(colour, pen.fresh.min(1.0)))
             }).collect();
+            let row = bent(&row);
             let way = |a: usize, b: usize| (row[b].0 - row[a].0).normalize_or_zero();
             let first = m.pos.len() as u32;
             for (i, &(at, out, col)) in row.iter().enumerate() {
@@ -145,6 +150,170 @@ impl Ink {
             rig.add(&m, &Affine3A::IDENTITY, Paint::SOFT, cam);
         }
     }
+}
+
+// ---- what always looks alike ----
+
+/// Red ink, on paper and on skin.
+pub const STAMP: Pen = Pen { wide: 0.0185, colour: 0xE06A5E, fresh: 1.0 };
+/// How wide and how high the print of a stamp is (duck units).
+pub const PRINT: f32 = 0.26;
+/// The same on its feet: they are orange themselves.
+pub const STAMP_ON_FEET: Pen = Pen { colour: 0xAE3426, ..STAMP };
+/// What a face is drawn with.
+pub const CRAYON: Pen = Pen { wide: 0.05, colour: 0x6B4A33, fresh: 1.0 };
+
+/// The word on the stamp, from the lower left corner (0, 0) to the upper right one (1, 1) of its field, as one writes it.
+const WORD: [&[[f32; 2]]; 10] = [
+    &[[0.06, 0.88], [0.20, 0.72]],
+    &[[0.04, 0.22], [0.23, 0.54]],
+    &[[0.53, 0.99], [0.46, 0.80], [0.33, 0.60]],
+    &[[0.45, 0.74], [0.45, 0.02]],
+    &[[0.67, 0.99], [0.75, 0.84]],
+    &[[0.45, 0.76], [0.97, 0.76]],
+    &[[0.45, 0.52], [0.92, 0.52]],
+    &[[0.45, 0.29], [0.92, 0.29]],
+    &[[0.70, 0.76], [0.70, 0.05]],
+    &[[0.45, 0.05], [1.00, 0.05]],
+];
+
+/// All lines of its print: from its middle, right and up (duck units).
+fn print() -> Vec<Vec<Vec2>> {
+    let half = 0.5 * (PRINT - STAMP.wide);
+    // A frame with round corners, once around and a little further.
+    let frame = (0..=20).map(|i| {
+        let (corner, by) = ((i / 5) % 4, (i % 5) as f32 / 4.0);
+        let mid = [vec2(1.0, 1.0), vec2(-1.0, 1.0), vec2(-1.0, -1.0), vec2(1.0, -1.0)][corner] * (half - 0.035);
+        mid + Vec2::from_angle((corner as f32 + by) * TAU / 4.0) * 0.035
+    });
+    let word = WORD.iter().map(|l| l.iter().map(|p| (vec2(p[0], p[1]) - 0.5) * vec2(0.152, 0.158)).collect());
+    [frame.collect()].into_iter().chain(word).collect()
+}
+
+/// A place on the duck where something can be printed.
+#[derive(Clone, Copy, Debug)]
+pub struct Spot {
+    part: Part,
+    /// Its middle, and the way that is up there, on the duck at rest.
+    at: Vec3,
+    up: Vec3,
+    /// Which way it faces there.
+    out: Vec3,
+}
+
+impl Spot {
+    pub const FOREHEAD: Spot = Spot { part: Part::Skin, at: vec3(0.0, 1.52, 0.52), up: vec3(0.0, 0.88, -0.48), out: vec3(0.0, 0.48, 0.88) };
+    pub const BELLY: Spot = Spot { part: Part::Skin, at: vec3(0.0, 0.44, 0.90), up: Vec3::Y, out: Vec3::Z };
+    /// On top of its foot on the right of the picture (0), or on the left (1).
+    pub const FEET: [Spot; 2] = [foot(Part::FootL, 1.0), foot(Part::FootR, -1.0)];
+    /// And under it: one sees that when it lies on its back.
+    pub const SOLES: [Spot; 2] = [sole(Part::FootL, 1.0), sole(Part::FootR, -1.0)];
+
+    /// What prints there so that one can read it.
+    pub fn pen(&self) -> Pen {
+        if self.part == Part::Skin { STAMP } else { STAMP_ON_FEET }
+    }
+
+    /// Where people have put the stamp down (on the stage). None: beside the duck, or on its beak, its wings or its curl, where no ink stays.
+    pub fn under(skin: &Skin, on: Vec2) -> Option<Self> {
+        let (of, at, out) = skin.rig.pick(skin.cam.x + on.x * skin.cam.unit, skin.cam.y - on.y * skin.cam.unit)?;
+        let part = match of {
+            Region::Beak | Region::WingL | Region::WingR | Region::Tuft => return None,
+            Region::FootL => Part::FootL,
+            Region::FootR => Part::FootR,
+            _ => Part::Skin,
+        };
+        // Upright for whoever looks at it. (On a foot what is further back is higher.)
+        let up = if part == Part::Skin { Vec3::Y } else { -Vec3::Z };
+        Some(Spot { part, at, up: up.reject_from(out).normalize_or(Vec3::Y), out })
+    }
+}
+const fn foot(part: Part, side: f32) -> Spot {
+    Spot { part, at: vec3(0.27 * side, 0.12, 0.24), up: vec3(0.0, 0.30, -0.954), out: vec3(0.0, 0.954, 0.30) }
+}
+const fn sole(part: Part, side: f32) -> Spot {
+    Spot { part, at: vec3(0.278 * side, 0.0, 0.172), up: Vec3::Z, out: vec3(0.0, -1.0, 0.0) }
+}
+
+impl Ink {
+    /// The print of a stamp: a frame with a word in it. `askew`: turned to the left by so many radians, as a hand does it (0.14 at most).
+    pub fn stamp(rig: &Rig, spot: &Spot, askew: f32) -> Self {
+        Ink { lines: print().iter().map(|l| laid(rig, spot, &l.iter().map(|p| Vec2::from_angle(askew).rotate(*p)).collect::<Vec<_>>())).collect(), ..Ink::default() }
+    }
+    /// Two eyes and a mouth on its belly. The mouth is the last of its lines (2).
+    pub fn smile(rig: &Rig) -> Self {
+        let eye = |x: f32| (0..=12).map(|i| vec2(x, 0.15) + Vec2::from_angle(i as f32 / 12.0 * TAU) * 0.022).collect::<Vec<_>>();
+        let mouth = (0..=12).map(|i| {
+            let x = i as f32 / 6.0 - 1.0;
+            vec2(x * 0.20, -0.125 + 0.10 * x * x)
+        });
+        Ink { lines: [eye(-0.20), eye(0.20), mouth.collect()].iter().map(|l| laid(rig, &Spot::BELLY, l)).collect(), ..Ink::default() }
+    }
+}
+
+/// So close to each other lie the dots of such a line (duck units): then it stays on the skin wherever that is round.
+const CLOSE: f32 = 0.03;
+/// A line that is drawn on the plane before a spot, laid down on the duck.
+fn laid(rig: &Rig, spot: &Spot, line: &[Vec2]) -> Vec<Dot> {
+    let right = spot.up.cross(spot.out);
+    let here = rig.around(spot.part, spot.at, line.iter().map(|p| p.length()).fold(0.0, f32::max) + 0.30);
+    let mid = rig.lies(&rig.near_in(&here, spot.at)) + spot.out * 0.02;
+    let on = |p: Vec2| {
+        // Straight down: where it is round the nearest place is a little beside that, and a row of them would have kinks.
+        let at = mid + right * p.x + spot.up * p.y;
+        let (mut from, mut dot) = (at, rig.near_in(&here, at));
+        for _ in 0..3 {
+            from += (at - rig.lies(&dot)).reject_from(spot.out);
+            dot = rig.near_in(&here, from);
+        }
+        dot
+    };
+    let steps = line.windows(2).flat_map(|w| {
+        let n = (w[0].distance(w[1]) / CLOSE).ceil().max(1.0);
+        (0..n as usize).map(move |i| w[0].lerp(w[1], i as f32 / n))
+    });
+    steps.chain(line.last().copied()).map(on).collect()
+}
+
+/// The same print on paper. `mid`: its middle there; `unit`: how many pixels of the paper are a duck unit; `askew` as in `Ink::stamp`.
+pub fn stamp_on(c: &mut Canvas, mid: Vec2, unit: f32, askew: f32) {
+    let half = 0.5 * STAMP.wide * unit;
+    for line in print() {
+        let line: Vec<Vec2> = line.iter().map(|p| mid + Vec2::from_angle(askew).rotate(*p) * vec2(1.0, -1.0) * unit).collect();
+        // (In one go: where two pieces of it meet the ink is no darker.)
+        let (low, high) = line.iter().fold((Vec2::MAX, Vec2::MIN), |(l, h), p| (l.min(*p), h.max(*p)));
+        let to = (low + high) * 0.5;
+        c.shape(to, (high - low).max_element() * 0.5 + half + 1.0, ink(STAMP.colour, STAMP.fresh), |p| {
+            line.windows(2).map(|w| capsule(p + to, w[0], w[1], half)).fold(f32::MAX, f32::min)
+        });
+    }
+}
+
+/// Where a dot is, which way it faces, and its colour.
+type Place = (Vec3, Vec3, Vec3);
+/// A small circle has a few dots only: where a line bends from one to the next, it is bent between them as well. (Where somebody has drawn a
+/// corner, it stays one.)
+fn bent(row: &[Place]) -> Vec<Place> {
+    let last = row.len().saturating_sub(1);
+    let way = |a: usize, b: usize| (row[b].0 - row[a].0).normalize_or_zero();
+    // How far it goes on straight at a dot (1: all the way), and which way it runs there.
+    let straight = |i: usize| if i == 0 || i == last { 1.0 } else { way(i - 1, i).dot(way(i, i + 1)) };
+    let along = |i: usize| (row[i + 1].0 - row[i - 1].0) * 0.5;
+    let mut all = Vec::with_capacity(row.len());
+    for (i, a) in row.iter().enumerate() {
+        all.push(*a);
+        let Some(b) = row.get(i + 1) else { break };
+        let bends = straight(i).min(straight(i + 1));
+        if (0.45..0.98).contains(&bends) {
+            // (At its ends it goes on as it was bent before.)
+            let (from, to) = if i == 0 { ((b.0 - a.0) * 1.5 - along(1) * 0.5, along(1)) } else { (along(i), if i + 1 == last { (b.0 - a.0) * 1.5 - along(i) * 0.5 } else { along(i + 1) }) };
+            for t in [1.0 / 3.0, 2.0 / 3.0] {
+                let mid = a.0.lerp(b.0, t * t * (3.0 - 2.0 * t)) + from * t * (1.0 - t) * (1.0 - t) - to * t * t * (1.0 - t);
+                all.push((mid, a.1.lerp(b.1, t).normalize_or(a.1), a.2.lerp(b.2, t)));
+            }
+        }
+    }
+    all
 }
 
 /// The corners of a disc.
@@ -326,5 +495,108 @@ mod tests {
             draws(&mut s, |k| ring(3.0 * k), 0.5);
         }
         assert!(ink.borrow().full() && ink.borrow().dots() == MOST);
+    }
+
+    /// The smallest circle that people draw has a dozen dots, and is round all the same. A corner stays a corner, and a straight line is
+    /// what it was.
+    #[test]
+    fn a_small_circle_is_round() {
+        let place = |p: Vec2| (p.extend(0.9), Vec3::Z, Vec3::ONE);
+        let turns = |row: &[Place]| row.windows(3).map(|w| (w[1].0 - w[0].0).angle_between(w[2].0 - w[1].0)).fold(0.0, f32::max);
+        for r in [0.06, 0.09, 0.15] {
+            let n = (TAU * r / 0.04).round();
+            let row: Vec<Place> = (0..=n as usize).map(|i| place(Vec2::from_angle(i as f32 / n * TAU) * r)).collect();
+            let round = bent(&row);
+            assert!(turns(&row) > 0.25 && turns(&round) < 0.5 * turns(&row), "{r}: {:.2} and still {:.2}", turns(&row), turns(&round));
+            assert!(round.iter().all(|p| (p.0.truncate().length() - r).abs() < 0.03 * r), "{r}: beside the circle");
+        }
+        let corner = [vec2(0.0, 0.0), vec2(0.04, 0.0), vec2(0.08, 0.0), vec2(0.08, 0.04), vec2(0.08, 0.08)].map(place);
+        assert_eq!(bent(&corner).len(), corner.len());
+        assert!(bent(&[]).is_empty() && bent(&corner[..1]).len() == 1);
+    }
+
+    fn standing() -> (Rig, Cam) {
+        let cam = Cam::new(170.0, 300.0, 100.0, crate::rig::TILT);
+        let mut rig = Rig::new();
+        rig.bend(&crate::pose::Pose::default(), &crate::soft::Soft::default(), &cam);
+        (rig, cam)
+    }
+
+    /// The print of a stamp is as large everywhere, lies on the skin, and has its head where one looks for it.
+    #[test]
+    fn a_print_is_a_print_wherever_it_lands() {
+        let (rig, _) = standing();
+        for (name, spot) in [("forehead", Spot::FOREHEAD), ("belly", Spot::BELLY), ("foot", Spot::FEET[0]), ("other foot", Spot::FEET[1]), ("sole", Spot::SOLES[1])] {
+            for askew in [-0.14, 0.0, 0.14] {
+                let ink = Ink::stamp(&rig, &spot, askew);
+                assert_eq!(ink.lines(), 11, "{name}: a frame and ten strokes");
+                let mid = rig.lies(&rig.near(spot.part, spot.at));
+                let right = spot.up.cross(spot.out);
+                let (mut low, mut high) = (Vec2::MAX, Vec2::MIN);
+                for d in ink.lines.iter().flatten() {
+                    let by = rig.lies(d) - mid;
+                    let on = Vec2::from_angle(-askew).rotate(vec2(by.dot(right), by.dot(spot.up)));
+                    assert!(by.dot(spot.out).abs() < 0.075, "{name}: {:.3} off the plane", by.dot(spot.out));
+                    (low, high) = (low.min(on), high.max(on));
+                }
+                let size = high - low + STAMP.wide;
+                // (A foot is hardly wider than that: there the frame bends down at its sides.)
+                assert!((0.85..1.25).contains(&(size.x / PRINT)) && (0.85..1.10).contains(&(size.y / PRINT)), "{name}: {size}");
+                // The first stroke of the word is at its upper left, the last one along its lower edge.
+                let at = |l: usize, d: usize| { let by = rig.lies(&ink.lines[l][d]) - mid; vec2(by.dot(right), by.dot(spot.up)) };
+                assert!(at(1, 0).x < 0.0 && at(1, 0).y > 0.03 && at(10, 0).y < -0.03, "{name}: {} {}", at(1, 0), at(10, 0));
+            }
+        }
+    }
+
+    /// Whoever looks for the mouth of a face finds this one: the lowest line, at least twice as wide as it is high.
+    #[test]
+    fn its_smile_has_a_mouth() {
+        let (rig, cam) = standing();
+        let ink = Ink::smile(&rig);
+        assert_eq!(ink.lines(), 3);
+        let of = |l: &Vec<Dot>| {
+            let at: Vec<Vec2> = l.iter().map(|d| cam.stage(cam.at(rig.stands(d, &cam).0))).collect();
+            let (low, high) = at.iter().fold((Vec2::MAX, Vec2::MIN), |(l, h), p| (l.min(*p), h.max(*p)));
+            (at.iter().map(|p| p.y).sum::<f32>() / at.len() as f32, high - low, at)
+        };
+        let [left, right, mouth] = [0, 1, 2].map(|i| of(&ink.lines[i]));
+        assert!(mouth.2.len() >= 3 && mouth.1.x > 2.0 * mouth.1.y && mouth.0 < left.0 - 0.1 && mouth.0 < right.0 - 0.1);
+        assert!((left.0 - right.0).abs() < 0.01 && (left.2[0].x + right.2[0].x).abs() < 0.06);
+        // It smiles: its corners are higher than its middle, and it bends evenly.
+        let m = &mouth.2;
+        assert!(m[0].y > m[m.len() / 2].y + 0.05 && m[m.len() - 1].y > m[m.len() / 2].y + 0.05);
+        let turns: Vec<f32> = m.windows(3).map(|w| (w[1] - w[0]).angle_to(w[2] - w[1])).collect();
+        assert!(turns.iter().all(|t| (-0.22..0.32).contains(t)), "it has kinks: {turns:.2?}");
+    }
+
+    /// It pales and is rubbed out as what people draw.
+    #[test]
+    fn a_print_can_be_rubbed_out() {
+        let (rig, _) = standing();
+        let paper = Paper::default();
+        let (ink, rubs) = (paper.ink.clone(), paper.rubs.clone());
+        *ink.borrow_mut() = Ink::stamp(&rig, &Spot::BELLY, 0.1);
+        *rubs.borrow_mut() = true;
+        let mut s = Scene::new(Box::new(paper));
+        s.go(0.3);
+        assert!(ink.borrow().dots() > 60);
+        draws(&mut s, |k| Vec2::new(0.4 * (k * 12.0).sin(), 0.42 + 0.2 * (k - 0.5)), 1.0);
+        assert_eq!(ink.borrow().dots(), 0);
+    }
+
+    /// People put the stamp down where they like: on its skin and its feet it prints, on its beak and its wings it does not.
+    #[test]
+    fn it_prints_where_people_press() {
+        let (rig, cam) = standing();
+        let skin = Skin { rig: &rig, cam };
+        let on = |x: f32, y: f32| Spot::under(&skin, Vec2::new(x, y));
+        let belly = on(0.05, 0.50).expect("on its belly");
+        assert!(belly.part == Part::Skin && belly.out.z > 0.8 && belly.up.y > 0.8);
+        assert!(belly.pen().colour == STAMP.colour && Ink::stamp(&rig, &belly, 0.0).lines() == 11);
+        let foot = on(0.28, 0.06).expect("on its foot");
+        assert!(foot.part == Part::FootL && foot.pen().colour == STAMP_ON_FEET.colour);
+        assert!(on(0.0, 1.02).is_none(), "on its beak");
+        assert!(on(1.4, 0.6).is_none(), "beside it");
     }
 }
