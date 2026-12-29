@@ -21,6 +21,7 @@ pub mod big;
 pub mod brood;
 pub mod carry;
 pub mod catch;
+pub mod ceiling;
 pub mod daily;
 pub mod edge;
 pub mod feed;
@@ -509,6 +510,7 @@ pub fn by_name(name: &str, with: &str) -> Option<Box<dyn Act>> {
         }
         "stroll" => Box::new(walk::Stroll::new(walk::Goal::By(Vec2::new(if with == "left" { -2.4 } else { 2.4 }, 0.0)), walk::CALM, 0)),
         "edge" => Box::new(edge::Edge::new(if with == "left" { -1.0 } else { 1.0 })),
+        ceiling::NAME => Box::new(ceiling::Ceiling::new(None)),
         "follow" => Box::new(follow::Follow::new()),
         "feed" => Box::new(feed::Feed::new(with.parse().unwrap_or(0))),
         "sleep" => Box::new(sleep::Sleep::new(with)),

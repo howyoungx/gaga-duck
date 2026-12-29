@@ -146,6 +146,10 @@ pub struct Hand {
     pub rubbing: bool,
     /// It was let go so close to the outer edge of the screens that it may hide there: 1 the right one, -1 the left.
     pub ledge: Option<f32>,
+    /// It was let go at the upper edge, where it can hang on (acts/ceiling.rs). Since then its curl is a cord: until when (unix
+    /// seconds), and whether that has put it out.
+    pub roof: bool,
+    pub cord: (f64, bool),
     pub streak: Streak,
     /// When it last answered a waving pointer (unix seconds), and when its beak last went on by itself.
     pub teased: f64,

@@ -1076,7 +1076,7 @@ impl Pet {
         let (cam, turned) = (self.desk_cam(), Vec3::new(-1.0, 1.0, 1.0));
         let spots = [BROW, BROW * turned, BEAK, BEAK * turned].map(|q| cam.at(Rig::place(&self.pose, q)));
         let (from, to) = spots.iter().fold((spots[0], spots[0]), |(a, b), q| (a.min(*q), b.max(*q)));
-        Some(if from.cmpge(up).all() && to.cmple(down).all() { area(up, down) } else { area(from - ROOM * u, to + ROOM * u) })
+        Some(if self.pose.roll.cos() > 0.0 && from.cmpge(up).all() && to.cmple(down).all() { area(up, down) } else { area(from - ROOM * u, to + ROOM * u) })
     }
     /// So much further down than on an ordinary day the tip of its beak is, for it hangs its head when it does not feel well (duck units).
     fn droops(&self) -> f32 {
@@ -1341,7 +1341,9 @@ impl Pet {
         let sheet = if self.bubble.reply().is_some() { &mut self.body } else { &mut self.air };
         let from = Cam::new(cam.x + voice * unit, cam.y, unit, tilt);
         if duck && self.bubble.words().is_some() {
-            let beak = self.rig.now(Part::BeakLow, &cam).map(|p| cam.at(p).y).fold(f32::MIN, f32::max);
+            // (Head down, the curl is the lowest of it.)
+            let low = |part| self.rig.now(part, &cam).map(|p| cam.at(p).y).fold(f32::MIN, f32::max);
+            let beak = low(if self.pose.roll.cos() < -0.5 { Part::Tuft } else { Part::BeakLow });
             self.bubble.head(&cam, crown, self.rig.peak(), beak);
         }
         self.bubble.spare = [self.spill[1], self.spill[3]].map(|s| (SPILLS - s) * unit);

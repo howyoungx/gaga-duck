@@ -51,10 +51,31 @@ pub struct Pose {
     pub stand: Stand,
     /// Something hot: red rises from the neck (0) to the top of the head (1).
     pub flush: f32,
+    /// Air that is somewhere else than in its belly (acts/together/pump).
+    pub swell: Swell,
     /// How much the idle life (blinking, breathing, looking at the pointer) may add, 0 to 1.
     pub life: f32,
     /// How much the head and eyes may follow the pointer, 0 to 1.
     pub curious: f32,
+}
+
+/// So much larger than they are its parts are blown up: 0 as they are, 1 twice as large.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Swell {
+    pub foot: [f32; 2],
+    pub wing: [f32; 2],
+    pub tail: f32,
+    pub tuft: f32,
+    /// All of it round as a ball: 1.
+    pub ball: f32,
+}
+
+impl Swell {
+    fn mix(&self, o: &Swell, t: f32) -> Swell {
+        let f = |a: f32, b: f32| a + (b - a) * t;
+        let two = |a: [f32; 2], b: [f32; 2]| [f(a[0], b[0]), f(a[1], b[1])];
+        Swell { foot: two(self.foot, o.foot), wing: two(self.wing, o.wing), tail: f(self.tail, o.tail), tuft: f(self.tuft, o.tuft), ball: f(self.ball, o.ball) }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -138,6 +159,7 @@ impl Default for Pose {
             face: Face::default(),
             stand: Stand::default(),
             flush: 0.0,
+            swell: Swell::default(),
             life: 1.0,
             curious: 1.0,
         }
@@ -177,6 +199,7 @@ impl Pose {
             face: self.face.mix(&o.face, t),
             stand: self.stand.mix(&o.stand, t),
             flush: f(self.flush, o.flush),
+            swell: self.swell.mix(&o.swell, t),
             life: f(self.life, o.life),
             curious: f(self.curious, o.curious),
         }

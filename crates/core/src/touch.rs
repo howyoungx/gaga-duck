@@ -1,5 +1,5 @@
 //! Fingers on GAGA: what a press takes hold of, what a pull does, what letting go sets off.
-use crate::acts::{carry::Carry, daily, edge, react::{Amid, Held, React, Tease}, Touch};
+use crate::acts::{carry::Carry, ceiling, daily, edge, react::{Amid, Held, React, Tease}, Touch};
 use crate::fx::Bit;
 use crate::hand::{give, protest, Hold, AROUND, TEASED};
 use crate::look;
@@ -514,6 +514,11 @@ impl Pet {
         }
         let Some(h) = self.hand.open() else { return true };
         self.hand.ledge = edge::put(self, &h);
+        self.hand.roof = self.hand.ledge.is_none() && ceiling::put(self, &h);
+        let cord = h.region == Region::Tuft && !h.lifted && h.to.distance(h.from) > ceiling::CLICK * self.unit();
+        if cord && self.act.name() == ceiling::NAME {
+            self.hand.cord = (self.now.unix + ceiling::LASTS, false);
+        }
         let (v, drawn, dough) = self.soft.held().map_or((Vec3::ZERO, Vec3::ZERO, false), |p| (p.pull.v, p.pull.x, p.dough));
         let force = self.soft.let_go((v * 0.6).clamp_length_max(10.0));
         self.memory.pinch(self.now);
@@ -545,6 +550,11 @@ impl Pet {
                 self.hand.amid = Amid::new(h, quiet, self.act.mute(), self.pose.wing, &mut self.cues);
             }
             self.poke = Some((h.region, force));
+        } else if cord && h.rubbed < 0.5 && self.now.unix < self.hand.cord.0 {
+            // It has been a lamp a moment ago.
+            let lit = self.hand.cord.1;
+            self.hand.cord.1 = !lit;
+            self.play(Box::new(ceiling::Off::new(lit)), 0.08);
         } else if let Some(a) = daily::let_go(self, &h) {
             self.play(a, 0.08);
         } else {

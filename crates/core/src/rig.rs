@@ -1131,10 +1131,41 @@ impl Bound {
                 v.pos = (f32x4::from(v.pos) + four((p - *rest).into())).to_array();
             }
         }
+        if pose.swell != Default::default() {
+            self.swells(verts, pose);
+        }
         if !fingers.calm() {
             for (v, p) in verts.iter_mut().zip(&self.mesh.pos) {
                 v.pos = (f32x4::from(v.pos) + four(undo * Vec3A::from(fingers.give(*p)))).to_array();
             }
+        }
+    }
+    /// Blown up from where it grows out of the body: a foot from the ground, a wing from its shoulder.
+    #[optimize(size)]
+    fn swells(&self, verts: &mut [Vert], pose: &Pose) {
+        let s = &pose.swell;
+        let m = if matches!(self.part, Part::WingL | Part::FootL) { 1.0 } else { -1.0 };
+        let i = usize::from(m < 0.0);
+        let side = Vec3::new(m, 1.0, 1.0);
+        for (v, (rest, out)) in verts.iter_mut().zip(self.mesh.pos.iter().zip(&self.mesh.nrm)) {
+            let at = Vec3::from_slice(&v.pos);
+            let by = match self.part {
+                // (Rubber gets thick before it gets long.)
+                Part::FootL | Part::FootR => (at - Vec3::new(0.27, 0.0, 0.06) * side) * Vec3::new(0.86, 1.95, 0.86) * s.foot[i] + *out * Vec3::new(1.0, out.y.max(0.0), 1.0) * 0.035 * s.foot[i],
+                Part::WingL | Part::WingR => ((at - look::SHOULDER * side) + *out * 0.05) * s.wing[i],
+                Part::Tuft => (at - look::CURL[2].0) * s.tuft * smooth(1.85, 1.95, rest.y) + *out * 0.055 * s.tuft * smooth(1.86, 2.02, rest.y),
+                Part::Skin => {
+                    let tail = tail(*rest);
+                    let ball = if s.ball > 0.0 {
+                        // The trunk, and that is where the neck was, too.
+                        let q = *rest - Vec3::new(0.0, 0.66, 0.0);
+                        (q.normalize_or_zero() * 0.93 - q) * smooth(1.04, 0.74, rest.y) * s.ball
+                    } else { Vec3::ZERO };
+                    ((*rest - look::TAIL) + *out * 0.10) * s.tail * tail * tail + ball
+                }
+                _ => continue,
+            };
+            v.pos[..3].copy_from_slice(&(at + by).to_array());
         }
     }
 }

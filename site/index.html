@@ -56,7 +56,7 @@ document.addEventListener('click', hear)
 <script>
 // The numbers on this page, all in this one place. null: not measured yet, and whatever needs it stays hidden.
 const FACTS = {
-  zip: 3.1,       // MB: GAGA-windows.zip
+  zip: 3.2,       // MB: GAGA-windows.zip
   memory: 9,      // MB: private memory of GAGA.exe on the desktop, on a real Windows (tools/real.py, step `idle`); in bed `asleep`
 }
 const facts = () => document.querySelectorAll('[data-fact]').forEach(e => {
@@ -156,6 +156,7 @@ const facts = () => document.querySelectorAll('[data-fact]').forEach(e => {
         <button type="button" data-do="168">打年糕</button>
         <button type="button" data-do="9">接零食</button>
         <button type="button" data-do="169">唱歌</button>
+        <button type="button" data-do="170">打气<sup>新</sup></button>
       </span>
       <button type="button" class="when-asleep" data-do="7">叫醒它</button>
       <button type="button" class="when-away" data-do="5">喊它一声</button>
@@ -195,6 +196,7 @@ const facts = () => document.querySelectorAll('[data-fact]').forEach(e => {
       <li class="dress" data-clip="dress" data-do="109"><h3>换装</h3><p>草帽、<wbr>围巾、<wbr>眼镜，<wbr>一共八样。<br>戴上就一直戴着。<wbr>它说不是给你看的。</p></li>
       <li class="edge" data-clip="edge" data-act="edge right"><h3>屏幕边上</h3><p>往边上一放，哧溜躲出去，只露一只眼睛和半截嘴。连着吓它三回试试。</p></li>
       <li class="stare" data-clip="stare" data-act="daily stare"><h3>瞪眼<sup>新</sup></h3><p>鼠标停在它脸上别动，<wbr>它就当在比瞪眼。<br>撑不住了，<wbr>它贴两只纸眼睛接着比。</p></li>
+      <li class="lamp" data-clip="lamp" data-act="lamp"><h3>倒挂<sup>新</sup></h3><p>拎到最上边放手，<wbr>它脚一粘就倒挂。<br>拉一下呆毛，<wbr>咔哒。<wbr>它当自己是吊灯。</p></li>
     </ul>
   </section>
 
@@ -219,6 +221,7 @@ const facts = () => document.querySelectorAll('[data-fact]').forEach(e => {
       <li class="cake" data-clip="cake" data-do="168"><h3>打年糕</h3><p>它用屁股砸，<wbr>你来翻面。<wbr>它说不算坐。</p></li>
       <li class="stuck" data-clip="stuck" data-act="daily stuck,falls,left|daily so|daily waits|daily stuck,pops"><h3>小别扭</h3><p>嘴上说不要，<wbr>头还粘着你。<wbr><span class="whole">再点，<wbr>它换个法子。</span></p></li>
       <li class="sing" data-clip="sing" data-do="169"><h3>唱歌</h3><p>你举多高，<wbr>它长多长。<wbr>放低变张饼。</p></li>
+      <li class="pump" data-clip="pump" data-do="170"><h3>打气<sup>新</sup></h3><p>按一下气泵，<wbr>鼓的是脚。<wbr>它说没鼓。</p></li>
       <li class="balk" data-clip="balk" data-act="balk peeks,rope|balk gym.ears,gym|balk read.out,read|balk deflates,catch"><h3>顶嘴</h3><p>叫它跳绳，<wbr>它说不去。<wbr>尾巴答应了。<wbr><span class="whole">再点，<wbr>它换个法子。</span></p></li>
     </ul>
   </section>

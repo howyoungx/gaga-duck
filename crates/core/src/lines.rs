@@ -84,6 +84,9 @@ occasions! {
     /// Little contrary scenes of its days (acts/daily): its head has stayed at their hand; it has backed up until its bottom was there; it
     /// was not hungry, and has eaten that all the same; it has gone flat while they were away; it has not waited for them.
     Stuck, Backs, So, Melts, Waits,
+    /// It hangs from the upper edge of the screen and is a lamp (acts/ceiling.rs; the last one: its cord has just been drawn for the first
+    /// time); it lights up when it likes; drawn at too often it flickers; they have drawn it off; it has dropped off by itself.
+    Ceiling, LampOwn, LampWild, LampDown, LampFell,
     /// Without having been asked: in high spirits; about this and that (many of them); something nice about people.
     Happy, Chat, Praise,
     /// In high spirits it has found something it likes, and gives it to people: any of props/souvenir.rs.
@@ -766,6 +769,36 @@ pub fn lines(s: Say) -> &'static [Line] {
             ("在看风景。", ""),
             ("尾巴痒，才摇的。", ""),
             ("我也刚回来。", ""),
+        ],
+        Say::Ceiling => &[
+            ("你倒过来了。", ""),
+            ("今天我住楼上。", ""),
+            ("血没倒流，毛倒流了。", ""),
+            ("别拉。……拉都拉了。", ""),
+        ],
+        Say::LampOwn => &[
+            ("开着呢。我自己开的。", ""),
+            ("你拉你的，我亮我的。", ""),
+            ("声控的。听我的声。", ""),
+            ("省电模式，省你的。", ""),
+        ],
+        Say::LampWild => &[
+            ("这灯不听话，像我。", ""),
+            ("灯泡的错，不怪我。", ""),
+            ("嗝。……没电了。", ""),
+            ("拉这么勤，电费你出。", ""),
+        ],
+        Say::LampDown => &[
+            ("天花板先松的手。", ""),
+            ("顶灯改成落地灯了。", ""),
+            ("是我自己要下来的。", ""),
+            ("灯拆了，记得装回去。", ""),
+        ],
+        Say::LampFell => &[
+            ("没掉。地自己上来的。", ""),
+            ("我在试地板，合格。", ""),
+            ("掉下来的是你。", ""),
+            ("我睡到站了，下车。", ""),
         ],
         Say::Passed => &[
             ("没看，路过菜单。", ""),

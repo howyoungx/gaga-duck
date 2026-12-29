@@ -1,6 +1,6 @@
 //! Off the desktop: it hangs from the fingers by whatever they hold, and swings. Let go, it falls, bounces off the edges
 //! of the screens, lands on its feet and wobbles.
-use super::{edge::Edge, sign, Act, Ctx, Flow, Room};
+use super::{ceiling, edge::Edge, sign, Act, Ctx, Flow, Room};
 use crate::face::{Eye, Face};
 use crate::fx::Bit;
 use crate::hand::{protest, wrap, Hold, PROTEST, SPEAKS};
@@ -336,6 +336,8 @@ impl Act for Carry {
         self.t += c.dt;
         let held = c.hand.hold.filter(|h| h.lifted);
         match (self.phase, held) {
+            // At the very top it stays there.
+            (Phase::Hangs, None) if c.hand.roof && self.v.length() < ceiling::SLOW => return Flow::Then(Box::new(ceiling::Ceiling::new(Some(self.roll)))),
             (Phase::Hangs, None) => self.fall(c, c.hand.ledge),
             // Caught again in the air.
             (Phase::Falls { .. } | Phase::Stands, Some(h)) => {
