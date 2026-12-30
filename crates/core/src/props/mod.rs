@@ -17,6 +17,7 @@ pub mod foam;
 pub mod food;
 pub mod headband;
 pub(crate) mod line;
+pub mod nest;
 pub mod popup;
 pub mod rope;
 pub mod sign;

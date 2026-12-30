@@ -620,6 +620,12 @@ fn act(args: &[String]) {
                 &Do::Choose(id) => {
                     println!("  {t:.2}s menu {id}");
                     p.pet.command(id);
+                    if id == gaga_core::menu::id::CARD {
+                        // As a shell does it when it is asked for that picture.
+                        let c = p.pet.portrait(1.0);
+                        std::fs::write(get("card", "shots/card.png"), gaga_core::png::write(&c)).unwrap();
+                        p.pet.copied(gaga_core::portrait::Copied::Clipboard);
+                    }
                     next += 1;
                     continue;
                 }

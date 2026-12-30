@@ -191,7 +191,7 @@ pub struct Pet {
     pub brain: Brain,
     pub hidden: bool,
     /// Seconds nobody had it running when it was started.
-    off: f64,
+    pub(crate) off: f64,
     pub(crate) bags: Bags,
     pub(crate) act: Box<dyn Act>,
     pub(crate) act_t: f32,
@@ -1374,6 +1374,9 @@ impl Pet {
         // (What was cut short has things on the ground until they are put away.)
         acts().for_each(|(a, cam)| a.ground(&mut self.air, &self.body, cam));
         acts().for_each(|(a, cam)| a.air(&mut self.air, cam));
+        if duck {
+            self.looks.care.air(&mut self.air, &self.rig, &self.pose, &self.soft, &cam);
+        }
         self.sky.air(&mut self.air, &self.body, &cam);
         let a = self.area();
         let edge = [a.x - x, a.y - y, a.x + a.w - x];
@@ -1465,6 +1468,7 @@ impl Pet {
                 ("nest", some(self.nest.as_ref().is_some_and(Nest::lively))),
                 ("sign", self.sign.as_ref().map_or(0.0, |s| s.pace(unit))),
                 ("dress", self.dress.pace()),
+                ("care", some(self.looks.care.lively())),
                 ("worn", self.worn.iter().flatten().map(Worn::pace).fold(0.0, f32::max)),
             ],
             words: ("bubble", self.bubble.pace()),

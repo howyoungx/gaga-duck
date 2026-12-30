@@ -1,7 +1,5 @@
-//! The menu, for the time being as macOS makes it. The same one opens from the menu bar and from the duck.
-//!
-//! Three things are known of it outside: `build` puts it together, `popup` shows it beside the duck, and `items` is what stands in it.
-//! Whoever draws one of our own replaces the first two.
+//! What stands in the menu: the same one opens from the menu bar and from the duck. And that menu as macOS makes it, for those who have
+//! the screen read out: that one can be read. All others get the one that we draw ourselves (sheets.rs).
 use crate::desk;
 use crate::hear::Hub;
 use crate::screens::Rect;
@@ -10,14 +8,13 @@ use gaga_core::menu::{id, Item};
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
 use objc2::{sel, MainThreadMarker, MainThreadOnly};
-use objc2_app_kit::{NSControlStateValueOn, NSMenu, NSMenuItem};
+use objc2_app_kit::{NSControlStateValueOn, NSMenu, NSMenuItem, NSWorkspace};
 use objc2_foundation::{ns_string, NSString};
 
 /// 「叫到眼前来」 stands in the menu of the icon only, so the core knows nothing of it. Far above all its numbers.
 pub const COME: u32 = 0xE000;
-/// How the two are told apart.
-pub const TRAY: &str = "GAGA.tray";
-pub const DUCK: &str = "GAGA.duck";
+/// By that the whole menu is told from those behind its lines.
+pub const WHOLE: &str = "GAGA.menu";
 
 /// What stands in it. `trouble`: a line to begin with; `tray`: it opens from the menu bar; `autostart`: this macOS can start the duck
 /// with the computer.
@@ -47,15 +44,14 @@ fn first(items: &[Item]) -> u32 {
     items.iter().find_map(|i| if let Item::Do { id, .. } = i { Some(*id) } else { None }).unwrap_or(0)
 }
 
-/// A menu that is filled when it opens (`Hub`, see `app::fill`).
-pub fn empty(hub: &Hub, name: &str, mtm: MainThreadMarker) -> Retained<NSMenu> {
+fn empty(hub: &Hub, name: &str, mtm: MainThreadMarker) -> Retained<NSMenu> {
     let m = NSMenu::initWithTitle(NSMenu::alloc(mtm), &NSString::from_str(name));
     m.setAutoenablesItems(false);
     m.setDelegate(Some(ProtocolObject::from_ref(hub)));
     m
 }
 
-pub fn build(hub: &Hub, m: &NSMenu, items: &[Item], mtm: MainThreadMarker) {
+fn build(hub: &Hub, m: &NSMenu, items: &[Item], mtm: MainThreadMarker) {
     m.removeAllItems();
     let line = |text: &str| {
         let text = NSString::from_str(text);
@@ -91,9 +87,16 @@ pub fn build(hub: &Hub, m: &NSMenu, items: &[Item], mtm: MainThreadMarker) {
     }
 }
 
+/// Somebody has the screen read out.
+pub fn read_out() -> bool {
+    NSWorkspace::sharedWorkspace().isVoiceOverEnabled()
+}
+
 /// Shows it with its corner at a place of the desktop, or beside `clear` if it would cover that, and comes back when it is closed.
 /// What was chosen the hub hears.
-pub fn popup(m: &NSMenu, at: Vec2, clear: Option<Rect>, screen: Option<Rect>) {
+pub fn native(hub: &Hub, items: &[Item], mtm: MainThreadMarker, at: Vec2, clear: Option<Rect>, screen: Option<Rect>) {
+    let m = empty(hub, WHOLE, mtm);
+    build(hub, &m, items, mtm);
     let (mut at, k) = (at, desk::fine() as f32);
     let size = m.size();
     let (w, h) = (size.width as f32 * k, size.height as f32 * k);

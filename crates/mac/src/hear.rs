@@ -2,6 +2,7 @@
 //! app.rs. Everything in here runs on the main thread, as AppKit wants it.
 use crate::app::{self, note};
 use crate::desk;
+use crate::popup::Key;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol, ProtocolObject};
 use objc2::{define_class, msg_send, sel, DefinedClass, MainThreadMarker, MainThreadOnly};
@@ -38,7 +39,24 @@ define_class!(
         #[unsafe(method(keyDown:))]
         fn key_down(&self, e: &NSEvent) {
             const SPACE: u16 = 49;
-            if e.keyCode() == SPACE && !e.isARepeat() {
+            if app::browses() {
+                // (What the keys are called on any Mac, whatever is printed on them.)
+                let key = match e.keyCode() {
+                    125 => Key::Down,
+                    126 => Key::Up,
+                    123 => Key::Left,
+                    124 => Key::Right,
+                    115 | 116 => Key::First,
+                    119 | 121 => Key::Last,
+                    SPACE | 36 | 76 => Key::Take,
+                    53 => Key::Back,
+                    48 => Key::Away,
+                    _ => return,
+                };
+                if !(e.isARepeat() && matches!(key, Key::Take | Key::Back)) {
+                    app::browse(key);
+                }
+            } else if e.keyCode() == SPACE && !e.isARepeat() {
                 app::key();
             }
         }
@@ -86,7 +104,7 @@ define_class!(
         #[unsafe(method(mouseDown:))]
         fn down(&self, e: &NSEvent) {
             if e.modifierFlags().contains(NSEventModifierFlags::Control) {
-                app::menu(self.mtm(), place(e));
+                app::menu(self.mtm(), Some(place(e)));
             } else {
                 app::press(place(e));
             }
@@ -97,7 +115,7 @@ define_class!(
         }
         #[unsafe(method(rightMouseDown:))]
         fn right(&self, e: &NSEvent) {
-            app::menu(self.mtm(), place(e));
+            app::menu(self.mtm(), Some(place(e)));
         }
         #[unsafe(method(scrollWheel:))]
         fn wheel(&self, e: &NSEvent) {
@@ -119,6 +137,47 @@ impl Skin {
     }
 }
 
+define_class!(
+    // SAFETY: NSView asks nothing special of those that come after it.
+    #[unsafe(super(NSView, NSResponder, NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "GagaSheet"]
+    /// What lies in the windows of the menu. Where the pointer rests, and clicks elsewhere, sheets.rs finds out by itself.
+    pub struct Sheet;
+
+    impl Sheet {
+        #[unsafe(method(acceptsFirstMouse:))]
+        fn first(&self, _e: Option<&NSEvent>) -> bool {
+            true
+        }
+        #[unsafe(method(mouseDown:))]
+        fn down(&self, _e: &NSEvent) {}
+        #[unsafe(method(rightMouseDown:))]
+        fn right(&self, _e: &NSEvent) {}
+        #[unsafe(method(mouseUp:))]
+        fn up(&self, e: &NSEvent) {
+            app::sheet_up(place(e));
+        }
+        #[unsafe(method(rightMouseUp:))]
+        fn right_up(&self, e: &NSEvent) {
+            app::sheet_up(place(e));
+        }
+        #[unsafe(method(scrollWheel:))]
+        fn wheel(&self, e: &NSEvent) {
+            let by = e.scrollingDeltaY() as f32;
+            app::sheet_wheel(place(e), if e.hasPreciseScrollingDeltas() { -by } else { -by.clamp(-4.0, 4.0) * 24.0 });
+        }
+    }
+
+    unsafe impl NSObjectProtocol for Sheet {}
+);
+
+impl Sheet {
+    pub fn new(mtm: MainThreadMarker) -> Retained<Self> {
+        unsafe { msg_send![Self::alloc(mtm), init] }
+    }
+}
+
 /// Where the mouse was when that happened. By now it may be elsewhere, and the window as well.
 fn place(e: &NSEvent) -> gaga_core::glam::Vec2 {
     e.CGEvent().map_or_else(desk::pointer, |c| desk::spot_below(CGEvent::location(Some(&c))))
@@ -135,6 +194,11 @@ define_class!(
         #[unsafe(method(beat:))]
         fn beat(&self, _t: &NSTimer) {
             app::wake();
+        }
+        /// The duck in the menu bar was pressed.
+        #[unsafe(method(tray:))]
+        fn tray(&self, _b: Option<&AnyObject>) {
+            app::menu(self.mtm(), None);
         }
         /// Something was chosen from a menu.
         #[unsafe(method(choose:))]
@@ -189,10 +253,6 @@ define_class!(
     }
 
     unsafe impl NSMenuDelegate for Hub {
-        #[unsafe(method(menuNeedsUpdate:))]
-        fn needs(&self, m: &NSMenu) {
-            app::fill(self, m);
-        }
         #[unsafe(method(menuWillOpen:))]
         fn opens(&self, m: &NSMenu) {
             app::opens(m);

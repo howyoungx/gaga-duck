@@ -102,6 +102,11 @@ impl Default for Dress {
 }
 
 impl Dress {
+    /// Wearing this (`Memory::wear`), and it has for a while: for a picture.
+    pub(crate) fn on(wear: u8) -> Self {
+        let on = (1..=THINGS.len()).contains(&(wear as usize));
+        Dress { what: (wear as usize).saturating_sub(1), on: on as u8 as f32, ..Dress::default() }
+    }
     pub fn draw(&self, rig: &mut Rig, cam: &Cam) {
         if self.on <= 0.0 {
             return;

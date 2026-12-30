@@ -1,13 +1,16 @@
 //! A picture of it to keep and to send: only the duck and what it holds, everything around it transparent.
-use crate::acts::sign;
+use crate::acts::{notebook, sign};
 use crate::acts::year::PAPER;
 use crate::canvas::Canvas;
+use crate::dress::Dress;
 use crate::fx;
+use crate::grow::{body, card};
 use crate::lines::Say;
 use crate::mood::Band;
 use crate::pet::Pet;
+use crate::pose::Pose;
 use crate::raster::Raster;
-use crate::rig::Cam;
+use crate::rig::{Cam, Rig, TILT};
 use crate::soft::Soft;
 use glam::{vec2, Vec2};
 
@@ -39,7 +42,11 @@ pub enum Copied {
 impl Pet {
     /// What it looks like now, with all that it has around it: seen from where people see it, and nothing of that is cut off.
     /// With a sign in its wings it stands still and shows it; and it never blinks.
+    /// (If people have asked for its card it is that, see grow/card.rs.)
     pub fn portrait(&mut self, scale: f32) -> Canvas {
+        if self.desk.card {
+            return card::paint(self, 2.0 * scale);
+        }
         let unit = FINE * scale;
         let sign = self.sign.as_ref().filter(|s| s.stays() && self.act.shows_duck()).map(|s| s.text());
         let mut pose = self.pose;
@@ -109,9 +116,41 @@ impl Pet {
         crop(&c)
     }
 
+    /// It alone, as it was once: so old, with that on (`Memory::wear`), in this pose, its feet at that pixel of a picture of this size.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn still(&mut self, pose: &Pose, stage: u8, wear: u8, [w, h]: [usize; 2], feet: Vec2, unit: f32, things: &dyn Fn(&mut Rig, &Cam)) -> Canvas {
+        let g = &mut self.memory.grow;
+        let was = (g.young, g.stage, g.up);
+        (g.young, g.stage, g.up) = card::aged(stage);
+        let unit = unit * body::size(g);
+        let dress = std::mem::replace(&mut self.dress, Dress::on(wear));
+        let looks = std::mem::take(&mut self.looks);
+        let reach = std::mem::take(&mut self.rig.reach);
+        let (mut pose, still, cam) = (*pose, Soft::default(), Cam::new(feet.x, feet.y, unit, TILT));
+        body::wear(self, &mut pose, 1.0);
+        self.rig.bend(&pose, &still, &cam);
+        self.rig.pin(&pose, &still);
+        things(&mut self.rig, &cam);
+        self.dress.draw(&mut self.rig, &cam);
+        self.looks.body.draw(&mut self.rig, &cam);
+        let mut c = Canvas::new(w, h);
+        self.rig.draw(&mut Raster::new(w, h), &mut c.px, &pose, true, unit);
+        (self.dress, self.looks, self.rig.reach) = (dress, looks, reach);
+        let g = &mut self.memory.grow;
+        (g.young, g.stage, g.up) = was;
+        // (As after a `portrait`.)
+        self.redraw();
+        self.frame();
+        self.shown = None;
+        c
+    }
+
     /// How it went with the picture: it holds still for a flash and says a word about it. When it is in the middle of something it
     /// only says it; and so it does on its egg and under its cloud, for it does not get up there (see `brain::urge`).
     pub fn copied(&mut self, to: Copied) {
+        if std::mem::take(&mut self.desk.card) && to != Copied::Nowhere {
+            return notebook::gives(self);
+        }
         let say = match to {
             Copied::Clipboard => Say::Copied,
             Copied::File => Say::Saved,

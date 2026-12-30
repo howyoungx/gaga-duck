@@ -501,9 +501,12 @@ pub trait Act {
 pub fn by_name(name: &str, with: &str) -> Option<Box<dyn Act>> {
     Some(match name {
         "account" => Box::new(account::Account::new(if with == "count" { "grow.count" } else { "grow.first" })),
+        "notebook" => Box::new(notebook::Notebook::new(with)),
         "idle" => Box::new(idle::Idle::default()),
+        "care" => return care::by_name(with),
         "gesture" => return gesture::by_name(with),
         "react" => return react::by_name(with),
+        "skill" => return skill::by_name(with),
         "tease" => Box::new(react::Tease::new(with.parse().unwrap_or(0.0))),
         "big" => return big::by_name(with),
         "walk" => {

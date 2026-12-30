@@ -332,7 +332,7 @@ impl Pet {
                 "pea.spent" => m.grow.spent = n as u32,
                 "pea.today" => m.grow.today = n as u8,
                 "own" => m.grow.gain(n as u8),
-                "set" if m.grow.set.len() < grow::SHOWN && !m.grow.set.contains(&(n as u8)) => m.grow.set.push(n as u8),
+                "set" if m.grow.set.len() <= grow::SHOWN && !m.grow.set.contains(&(n as u8)) => m.grow.set.push(n as u8),
                 "nest" => m.grow.out = n > 0.0,
                 "class" => m.grow.class = n as u8,
                 "class.day" => m.grow.class_day = n as u32,

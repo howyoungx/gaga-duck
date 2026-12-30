@@ -260,6 +260,8 @@ pub struct Desk {
     pub print: Option<(card::Shot, Canvas)>,
     /// People have asked for its card: the next `Pet::portrait` is that.
     pub card: bool,
+    /// They have been away for days, or it is to look as if (acts/care/back.rs).
+    pub webs: bool,
 }
 
 /// What is on it that is no part of any act: a shell on its head, a web.

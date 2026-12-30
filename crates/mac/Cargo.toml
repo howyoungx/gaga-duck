@@ -18,7 +18,7 @@ gaga-core = { path = "../core" }
 objc2 = "0.6.5"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = [
   "std", "bitflags", "libc", "objc2-core-foundation", "objc2-core-graphics", "objc2-quartz-core",
-  "NSApplication", "NSBitmapImageRep", "NSButton", "NSButtonCell", "NSActionCell", "NSCell", "NSColor", "NSControl", "NSCursor", "NSEvent", "NSFont",
+  "NSAccessibility", "NSApplication", "NSBitmapImageRep", "NSButton", "NSButtonCell", "NSActionCell", "NSCell", "NSColor", "NSControl", "NSCursor", "NSEvent", "NSFont",
   "NSGraphics", "NSImage", "NSImageRep", "NSMenu", "NSMenuItem", "NSPanel", "NSPasteboard", "NSResponder", "NSRunningApplication", "NSScreen",
   "NSScrollView", "NSStatusBar", "NSStatusBarButton", "NSStatusItem", "NSText", "NSTextView", "NSView", "NSWindow", "NSWorkspace",
 ] }

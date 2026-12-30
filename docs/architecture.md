@@ -5,7 +5,7 @@
 ```
 crates/core    整只鸭子：形象、骨架、软体、画图、动作、心情、声音、台词、菜单、存档   （依赖只有 glam、wide）
 crates/win     Windows 外壳：两个透明窗口、小手光标、右键菜单、托盘、存档文件、播放声音
-crates/mac     macOS 外壳：两个透明面板、菜单栏图标；与系统无关的规则直接用 crates/win 里的同一份文件。只能在 Mac 上链接（tools/mac.sh），别处用 cargo check --target aarch64-apple-darwin
+crates/mac     macOS 外壳：两个透明面板、菜单栏图标；与系统无关的规则直接用 crates/win 里的同一份文件。菜单也是自己画的：样子用 win 的 panel.rs，操作在 popup.rs，窗口在 sheets.rs（开着旁白时退回系统的菜单）；没有 Mac 时用 `cargo run --profile quick -p studio --example macmenu -- 文件夹` 看图。GAGA_DO 里除了编号还能写 `menu`、`tray`（打开菜单）和 `>编号`（一路开到那一行）。只能在 Mac 上链接（tools/mac.sh），别处用 cargo check --target aarch64-apple-darwin
 crates/web     网页外壳：编成 gaga.wasm，另一半在 site/gaga.js
 crates/studio  没有窗口的摄影棚：把任何动作画成一张连环图，给人看；测速度
 site/          成果页（上线的就是这个文件夹）

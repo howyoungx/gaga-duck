@@ -47,7 +47,7 @@ pub(crate) fn buys(p: &mut Pet, no: u8) -> Option<Box<dyn Act>> {
     g.gain(no);
     // (Whoever buys something wants to see it.)
     g.out = true;
-    g.puts(no);
+    super::nest::sets(g, no);
     p.ask(Ask::Save);
     deliver::brings(p, no)
 }

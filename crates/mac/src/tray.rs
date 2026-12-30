@@ -1,8 +1,11 @@
 //! The duck in the menu bar: whatever becomes of the one on the desktop, there it can be found.
+use crate::desk;
+use crate::hear::Hub;
 use crate::layer::picture_in;
+use crate::screens::Rect;
 use objc2::rc::Retained;
-use objc2::MainThreadMarker;
-use objc2_app_kit::{NSImage, NSMenu, NSStatusBar, NSStatusItem, NSVariableStatusItemLength};
+use objc2::{sel, MainThreadMarker};
+use objc2_app_kit::{NSEventMask, NSImage, NSStatusBar, NSStatusItem, NSVariableStatusItemLength};
 use objc2_foundation::{ns_string, NSString};
 
 /// Points.
@@ -22,9 +25,17 @@ pub struct Tray {
 }
 
 impl Tray {
-    pub fn new(menu: &NSMenu) -> Self {
+    /// `hub` is told when it is pressed (`tray:`).
+    pub fn new(hub: &Hub, mtm: MainThreadMarker) -> Self {
         let item = NSStatusBar::systemStatusBar().statusItemWithLength(NSVariableStatusItemLength);
-        item.setMenu(Some(menu));
+        if let Some(b) = item.button(mtm) {
+            unsafe {
+                b.setTarget(Some(hub.any()));
+                b.setAction(Some(sel!(tray:)));
+            }
+            // At once, as menus do, and with either button.
+            b.sendActionOn(NSEventMask::LeftMouseDown | NSEventMask::RightMouseDown);
+        }
         // In colour: with their line around them they are seen on a light bar and on a dark one.
         let pictures = [&include_bytes!("../../win/res/gaga.ico")[..], include_bytes!("../../win/res/nest.ico")].map(|f| picture_in(f, SIZE));
         Tray { item, pictures, shows: None }
@@ -41,6 +52,16 @@ impl Tray {
         }
         b.setToolTip(Some(&NSString::from_str(tip)));
         self.shows = Some((icon, tip.to_string()));
+    }
+    /// Where it is on the desktop.
+    pub fn place(&self, mtm: MainThreadMarker) -> Option<Rect> {
+        self.item.button(mtm)?.window().map(|w| desk::rect(w.frame()))
+    }
+    /// Its menu is open. (Asked in every beat: when the mouse button comes up, AppKit forgets it.)
+    pub fn light(&self, on: bool, mtm: MainThreadMarker) {
+        if let Some(b) = self.item.button(mtm).filter(|b| b.isHighlighted() != on) {
+            b.highlight(on);
+        }
     }
     pub fn remove(&self) {
         NSStatusBar::systemStatusBar().removeStatusItem(&self.item);
