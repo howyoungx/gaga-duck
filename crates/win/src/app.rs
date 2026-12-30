@@ -702,6 +702,15 @@ fn beat() {
         let from = if due > t - period { due } else { t };
         DUE.set(DUE.get().min(from + period));
     }
+    if popup::fade() {
+        DUE.set(DUE.get().min(t + 1.0 / 60.0));
+    }
+}
+
+/// People are on this line of the menu, and it reads along.
+fn read_along(line: u32) {
+    with(|a| a.pet.over(line));
+    hurry();
 }
 
 fn open_menu(tray: bool, at: POINT) {
@@ -724,13 +733,13 @@ fn open_menu(tray: bool, at: POINT) {
         // A click beside the clock has given the keyboard to the taskbar; people were working elsewhere.
         let front = unsafe { GetForegroundWindow() };
         let back = a.keys.take().unwrap_or(if tray { a.eyes.desk } else { front });
-        let face = a.pet.face().map(|f| RECT { left: f.x as i32, top: f.y as i32, right: (f.x + f.w) as i32, bottom: (f.y + f.h) as i32 });
-        (a.hub, items, back, face)
+        (a.hub, items, back, screens::nearest(&a.screens, spot(at)).cloned())
     });
-    if let Some((hub, items, back, face)) = made {
+    if let Some((hub, items, back, screen)) = made {
+        let face = || with(|a| a.pet.face()).flatten().map(|f| Rect::new(f.x as i32, f.y as i32, (f.x + f.w) as i32, (f.y + f.h) as i32));
         unsafe { SetTimer(hub, 1, USER_TIMER_MINIMUM, None) };
         // The page on how to play is to stay in front.
-        let id = popup::choose(hub, &items, at, face, |id| if id == id::HELP { null_mut() } else { back });
+        let id = popup::choose(hub, items, at, screen, &face, &read_along, |id| if id == id::HELP { null_mut() } else { back });
         unsafe { KillTimer(hub, 1) };
         with(|a| {
             a.closed = clock();
@@ -764,11 +773,8 @@ unsafe extern "system" fn hub(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> L
         },
         // The menu is open, and with it a message loop that knows nothing of beats.
         WM_TIMER => beat(),
-        // It reads along.
         WM_MENUSELECT => {
-            let line = popup::line(wp as u32, lp as HMENU);
-            with(|a| a.pet.over(line));
-            hurry();
+            read_along(popup::line(wp as u32, lp as HMENU));
         }
         WM_DISPLAYCHANGE | WM_SETTINGCHANGE | WM_DPICHANGED => note(note::SCREENS),
         WM_POWERBROADCAST => {

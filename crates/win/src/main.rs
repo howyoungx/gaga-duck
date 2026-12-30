@@ -1,8 +1,8 @@
 //! GAGA on the Windows desktop. The duck itself is gaga-core; here is what stands between it and Windows.
 //!
 //! app.rs runs it. window.rs shows the pictures, paw.rs the hand that points, sound.rs and mixer.rs play the sounds.
-//! scene.rs knows when to keep out of the way, screens.rs where there is room. tray.rs, popup.rs and help.rs are for
-//! people. store.rs keeps what the duck remembers, one.rs and startup.rs are about starting. clip.rs puts its picture on
+//! scene.rs knows when to keep out of the way, screens.rs where there is room. tray.rs, popup.rs (with panel.rs, its
+//! looks) and help.rs are for people. store.rs keeps what the duck remembers, one.rs and startup.rs are about starting. clip.rs puts its picture on
 //! the clipboard. heap.rs is where its memory comes from, measure.rs tells what all of that costs.
 #![windows_subsystem = "windows"]
 // Elsewhere only the rules are built, for their tests.
@@ -11,6 +11,7 @@
 mod measure;
 mod mixer;
 mod one;
+mod panel;
 mod paw;
 mod scene;
 mod screens;

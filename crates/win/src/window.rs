@@ -227,6 +227,19 @@ mod layer {
         moved: bool,
     }
 
+    /// (Those of the duck are there as long as the program. Those of a menu come and go.)
+    impl Drop for Layer {
+        fn drop(&mut self) {
+            unsafe {
+                DestroyWindow(self.hwnd);
+                DeleteDC(self.dc);
+                if !self.bitmap.is_null() {
+                    DeleteObject(self.bitmap as _);
+                }
+            }
+        }
+    }
+
     impl Layer {
         /// `owner`: always lies below this one. `air`: the mouse goes through everywhere.
         pub fn new(class: &str, owner: HWND, air: bool) -> Self {

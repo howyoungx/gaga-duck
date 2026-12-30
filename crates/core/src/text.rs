@@ -119,6 +119,15 @@ pub fn write(c: &mut Canvas, at: Vec2, size: f32, colour: Ink, words: &str) {
     });
 }
 
+/// The same with thicker strokes, for what is chosen in a menu.
+pub fn write_heavy(c: &mut Canvas, at: Vec2, size: f32, colour: Ink, words: &str) {
+    let pen = Vec2::new(at.x.round(), (at.y + size * FOOT).round());
+    SHELF.with_borrow_mut(|s| {
+        s.tidy();
+        s.stamp(c, pen, size, 0.52 + size * 0.014, colour, words);
+    });
+}
+
 /// Width and height of words written with a rim: fatter, so also wider.
 pub fn measure_rimmed(words: &str, size: f32) -> Vec2 {
     if size < SMALL {
