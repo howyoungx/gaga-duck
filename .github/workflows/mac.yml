@@ -33,9 +33,16 @@ jobs:
           name: GAGA-mac
           path: site/GAGA-mac.zip
           retention-days: 14
+      - name: 真的去点它、拖它、右键
+        run: |
+          mkdir -p look/hands app; ditto -x -k site/GAGA-mac.zip app
+          swiftc -O -o hands tools/mac_hands.swift
+          app/GAGA.app/Contents/MacOS/GAGA >look/hands/said.txt 2>&1 & p=$!
+          sleep 4; ./hands look/hands | tee look/hands/hands.txt
+          ps -o rss=,%cpu= -p $p | tee -a look/hands/hands.txt; ls -la ~/Library/Application\ Support/GAGA | tee -a look/hands/hands.txt
+          kill $p; for i in $(seq 10); do kill -0 $p 2>/dev/null || break; sleep 1; done; kill -9 $p 2>/dev/null || true
       - name: 打开它，看一眼
         run: |
-          mkdir -p look app; ditto -x -k site/GAGA-mac.zip app
           sw_vers; uname -m; lipo -archs app/GAGA.app/Contents/MacOS/GAGA; codesign -dv app/GAGA.app 2>&1 || true
           for pass in "still:" "gym:160" "tug:166"; do
             name=${pass%%:*}; mkdir -p "look/$name"
