@@ -8,6 +8,7 @@ pub mod canvas;
 pub mod dress;
 pub mod face;
 pub mod fx;
+pub mod grow;
 pub mod hand;
 pub mod hud;
 pub mod life;

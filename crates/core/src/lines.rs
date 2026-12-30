@@ -2053,6 +2053,21 @@ mod tests {
         }
     }
 
+    /// And so does what belongs to its growing up (grow/mod.rs).
+    #[test]
+    fn it_speaks_no_other_way_when_it_grows() {
+        let deeds = crate::acts::together::DEEDS.iter().flat_map(|d| d.says).flat_map(|s| s.1).copied();
+        let mut said: HashSet<&str> = all().map(|a| a.1).chain(deeds).collect();
+        for (occasion, all) in crate::grow::ALL_SAYS.iter().flat_map(|s| s.iter()) {
+            assert!(all.len() >= 4, "{occasion}");
+            for t in *all {
+                assert!((1..=16).contains(&t.chars().count()) && !t.chars().any(|c| c.is_ascii()) && minds_its_manners(t), "{occasion}: {t}");
+                assert!(t.ends_with(['。', '！', '？', '…', '—']) && !t.replace("……", "").contains('…'), "{occasion}: {t}");
+                assert!(said.insert(t), "{occasion}: {t}");
+            }
+        }
+    }
+
     /// What it says on its way into a game is followed at once by what it says when it is there.
     #[test]
     fn it_does_not_begin_twice_in_the_same_way() {

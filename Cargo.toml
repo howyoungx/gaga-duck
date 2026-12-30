@@ -1,9 +1,9 @@
 [workspace]
 resolver = "2"
-members = ["crates/core", "crates/studio", "crates/web", "crates/win"]
+members = ["crates/core", "crates/mac", "crates/studio", "crates/web", "crates/win"]
 
 [workspace.package]
-version = "1.11.0"
+version = "1.12.0"
 edition = "2021"
 license = "MIT"
 repository = "https://github.com/howyoungx/gaga-duck"

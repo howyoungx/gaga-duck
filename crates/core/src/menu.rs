@@ -1,10 +1,11 @@
 //! The right-click menu, as a list. The Windows program shows it as a native menu, the page as its own.
-use crate::acts::{gloom, idle::Idle, sign, together::DEEDS, trip, year, Touch};
+use crate::acts::{care, gloom, idle::Idle, notebook, sign, skill, together::{school, DEEDS}, trip, year, Touch};
 use crate::brain::{night, Wish};
 use crate::dress::THINGS;
+use crate::grow::{self, body, nest, shop, Stage};
 use crate::lines::{self, Lately};
 use crate::memory::Memory;
-use crate::mood::Band;
+use crate::mood::{today, Band};
 use crate::pet::{Ask, Pet};
 use crate::pond::LETTERS;
 use crate::props::{food, souvenir};
@@ -82,6 +83,24 @@ pub mod id {
     pub const EVE: u32 = 106;
     /// + which of together::DEEDS
     pub const DO: u32 = 160;
+    /// What is in its drawer (grow/mod.rs, `ready`): its notebook, the photographs in there, its card on the clipboard.
+    pub const BOOK: u32 = 200;
+    pub const ALBUM: u32 = 201;
+    pub const CARD: u32 = 202;
+    /// Its corner is to be seen, or not.
+    pub const NEST: u32 = 203;
+    /// It should take something for what it has.
+    pub const CURE: u32 = 204;
+    /// What it has learned.
+    pub const SHOW_OFF: u32 = 206;
+    /// The time machine: when it was small; half grown.
+    pub const SMALL: u32 = 210;
+    pub const HALF: u32 = 211;
+    /// + which thing (grow/shop.rs): it is bought; it is put into its corner, or taken away.
+    pub const BUY: u32 = 300;
+    pub const PUT: u32 = 400;
+    /// From here to 599 the numbers are kept for the town: nothing else may have them.
+    pub const TOWN: u32 = 500;
 }
 
 /// Bedtimes and times to get up that can be chosen, in minutes.
@@ -209,10 +228,13 @@ impl Pet {
             if asleep {
                 o.push(item(id::UP, if late { "叫醒它（陪你 20 分钟）" } else { "叫醒它" }));
             }
+            if care::READY && self.memory.grow.ail.is_some() {
+                o.push(item(id::CURE, "哄它吃药（它不肯）"));
+            }
             o.push(sub("喂它", food::NAMES.iter().enumerate().map(|(i, n)| item(id::EAT + i as u32, n)).collect()));
             let best = |name: &str, n: u32, of: &str| if n > 0 { format!("{name}（最多 {n} {of}）") } else { name.to_string() };
             o.push(sub("一起玩", vec![item(id::ROPE, &best("跳绳", self.memory.rope_best, "下")), item(id::CATCH, &best("接零食", self.memory.catch_best, "个"))]));
-            let (first, more): (Vec<_>, Vec<_>) = DEEDS.iter().zip(&self.memory.deeds).enumerate().map(|(i, (d, p))| {
+            let (first, more): (Vec<_>, Vec<_>) = DEEDS.iter().zip(&self.memory.deeds).enumerate().filter(|(_, (d, _))| d.name != school::DEED.name).map(|(i, (d, p))| {
                 (d.first, item(id::DO + i as u32, &format!("{}{}", d.menu, (d.far)(p))))
             }).partition(|q| q.0);
             let lines = |all: Vec<(bool, Item)>| all.into_iter().map(|q| q.1).collect::<Vec<_>>();
@@ -227,6 +249,7 @@ impl Pet {
                 all.extend([Item::Line, choice(id::WEAR, "什么都不戴", on == 0)]);
                 o.push(sub("换装", all));
             }
+            o.push(self.drawer());
             if self.mood.level < 50.0 {
                 o.push(item(id::SIT, "陪它坐会儿"));
             }
@@ -252,6 +275,9 @@ impl Pet {
         later.extend([item(id::EVENING, "假装天黑了"), item(id::MORNING, "假装天亮了")]);
         if !away {
             later.push(item(id::EVE, "假装要跨年了"));
+            if body::READY {
+                later.extend([item(id::SMALL, "看它小时候"), item(id::HALF, "看它半大时")]);
+            }
         }
         if self.skew != 0.0 {
             later.extend([Item::Line, item(id::NOW, "回到现在")]);
@@ -291,6 +317,50 @@ impl Pet {
         o
     }
 
+    /// How far it has come: two lines to read, and whatever of the rest is there already.
+    fn drawer(&self) -> Item {
+        let m = &self.memory;
+        let days = m.days(self.now.unix);
+        let [clever, strong, grand] = grow::traits(m);
+        let mut all = vec![
+            note(match m.grow.stage() {
+                Stage::Fluff => format!("小毛球，第 {days} 天"),
+                Stage::Lanky => format!("半大，第 {days} 天"),
+                Stage::Grown => format!("{}，{days} 天", grow::NATURES[grow::nature(m)]),
+            }),
+            note(format!("学问{clever} 力气{strong} 派头{grand}")),
+        ];
+        let mut more = Vec::new();
+        if let Some(k) = DEEDS.iter().position(|d| d.name == school::DEED.name) {
+            more.push(item(id::DO + k as u32, &format!("{}{}", school::DEED.menu, school::line(&m.grow, today(self.now)))));
+            if skill::learned(self) {
+                more.push(item(id::SHOW_OFF, "露一手"));
+            }
+        }
+        if nest::READY {
+            let (goods, things) = (shop::lines(m), nest::lines(m));
+            if !goods.is_empty() {
+                let mut to: Vec<Item> = vec![note(format!("罐子里 {} 颗", m.grow.peas())), Item::Line];
+                to.extend(goods.into_iter().map(|(k, text, on)| Item::Do { id: id::BUY + k as u32, text, on, ticked: false }));
+                more.push(sub("小铺", to));
+            }
+            let mut to = vec![choice(id::NEST, "摆出来", m.grow.out)];
+            if !things.is_empty() {
+                to.push(Item::Line);
+            }
+            to.extend(things.into_iter().map(|(k, text, on)| choice(id::PUT + k as u32, &text, on)));
+            more.push(sub("小窝", to));
+        }
+        if notebook::READY {
+            more.extend([item(id::BOOK, "翻它的小本子"), item(id::ALBUM, "看照片"), item(id::CARD, "复制它的名片")]);
+        }
+        if !more.is_empty() {
+            all.push(Item::Line);
+            all.extend(more);
+        }
+        sub("它的抽屉", all)
+    }
+
     /// What it can hold up for people.
     fn signs(&self) -> Item {
         let up = self.sign.as_ref().filter(|s| s.stays()).map(|s| s.text());
@@ -322,14 +392,15 @@ impl Pet {
         self.alone = 0.0;
         self.chose();
         let nth = |base: u32, n: usize| (base..base + n as u32).contains(&id).then(|| (id - base) as usize);
-        if self.unborn() && (id::HOURS..=id::EVE).contains(&id) {
+        let turns = (id::HOURS..=id::EVE).contains(&id) || (id::SMALL..=id::HALF).contains(&id) && body::READY;
+        if self.unborn() && turns {
             return;
         }
         let away = self.gone().is_some();
         // Another hour is there to be looked at: no game and no meal goes on through that, nor whatever else people have asked for.
         // (Its bed knows what to do, and a sign stays up. On its way home it first arrives and tells them that it is back.)
         let greets = matches!(self.doing(), "back" | "give") && trip::greets(self);
-        if (id::HOURS..=id::EVE).contains(&id) && !away && !greets && !self.held() && !self.holds() && self.busy() && self.doing() != "sleep" {
+        if turns && !away && !greets && !self.held() && !self.holds() && self.busy() && self.doing() != "sleep" {
             self.play(Box::new(Idle::default()), 0.35);
         }
         let s = &mut self.settings;
@@ -395,6 +466,13 @@ impl Pet {
                 return;
             }
             id::NOW => return self.present(),
+            id::SMALL | id::HALF if turns && !away => return body::turns(self, (id - id::SMALL) as u8),
+            // (At once, like its picture.)
+            id::CARD if !away && notebook::READY => {
+                self.desk.card = true;
+                return self.ask(Ask::Copy);
+            }
+            id::NEST if nest::READY => return nest::shows(self),
             id::TALK => s.talk = !s.talk,
             id::ROAM => s.roam = !s.roam,
             id::AUTOSTART => {
@@ -408,6 +486,10 @@ impl Pet {
                     return self.wish(Wish::Eat(i as u8));
                 } else if let Some(i) = nth(id::DO, DEEDS.len()) {
                     return self.wish(Wish::Do(i as u8));
+                } else if let Some(i) = nth(id::PUT, 64).filter(|_| nest::READY) {
+                    return nest::puts(self, i as u8);
+                } else if grow::ready(id) {
+                    return self.wish(Wish::Grow(id));
                 } else if let Some(i) = nth(id::SIGN, sign::CHOICES) {
                     return self.wish(Wish::Sign(i as u8));
                 } else if let Some(i) = nth(id::QUIET, 3) {

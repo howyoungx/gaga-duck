@@ -86,7 +86,7 @@ impl Shell {
     fn fit(&mut self) {
         let p = &mut self.pet;
         // Everything is as wide (or as high) as the screen that has room for just so many duck units.
-        let holds = |units: f32, long: f32| long / (units * UNITS[p.settings.size.min(2) as usize]);
+        let holds = |units: f32, long: f32| long / (units * p.size());
         let zoom = match (p.stage(), p.doing()) {
             (Some(s), _) => self.zoom.min(holds(s.x, self.room.x)).min(holds(s.y, self.room.y)),
             (_, "sleep" | "wilt" | "leave" | "away" | "back") => self.zoom.min(holds(BED, self.room.x)),
@@ -97,7 +97,7 @@ impl Shell {
         };
         p.areas[0].scale = zoom * self.fine;
         // What a large one says is written no smaller than with one of middle size: where it has to fit, it is no larger than that.
-        let middle = (zoom * (UNITS[p.settings.size.min(2) as usize] / UNITS[1])).min(self.zoom);
+        let middle = (zoom * (p.size() / UNITS[1])).min(self.zoom);
         p.letters = LETTERS.max(middle) * self.fine;
     }
     fn held(&self) -> bool {
@@ -263,7 +263,7 @@ pub extern "C" fn desktop(w: f32, h: f32, fine: f32, zoom: f32) {
         let (old, k) = (s.pet.areas[0], fine / s.fine);
         let staged = s.pet.stage().is_some();
         let turns = std::mem::replace(&mut s.staged, staged) != staged;
-        let grows = turns || s.pet.unit() != old.scale * UNITS[s.pet.settings.size.min(2) as usize];
+        let grows = turns || s.pet.unit() != s.pet.size() * old.scale;
         (s.fine, s.zoom, s.room) = (fine, zoom, Vec2::new(w, h));
         let new = Area { x: 0.0, y: 0.0, w: w * fine, h: h * fine, scale: old.scale };
         // The same way across, the same height above the ground.
@@ -550,12 +550,12 @@ pub extern "C" fn command(id: u32) {
     with(|s| {
         s.pet.chose();
         // The last wish counts. (To switch off its sound is none.)
-        if kind(id).is_none() && ![0, id::HELP, id::COPY].contains(&id) {
+        if kind(id).is_none() && ![0, id::HELP, id::COPY, id::CARD].contains(&id) {
             (s.wanted, s.stops) = (None, 0.0);
         }
         // Out of a game or its bed it comes home first, for whatever it does with them there.
         let (staged, ahead) = (s.pet.stage().is_some(), s.pet.skew != 0.0);
-        let here = matches!(id, id::SIT | id::ROPE | id::CATCH | id::EAT..id::ENOUGH | id::SIGN..) || id == id::BED && staged;
+        let here = matches!(id, id::SIT | id::ROPE | id::CATCH | id::EAT..id::ENOUGH | id::SIGN..id::CARD | id::CURE..id::SMALL) || id == id::BED && staged;
         if here && (s.out() || s.pet.doing() == leap::NAME) {
             return s.wants(Wanted::Line(id));
         }
@@ -740,7 +740,7 @@ fn list(items: &[Item], o: &mut String) {
 /// Settings stay open when they are chosen: one of several, or on and off. Everything else is a thing to do.
 fn kind(id: u32) -> Option<&'static str> {
     match id {
-        id::TALK | id::ROAM => Some("check"),
+        id::TALK | id::ROAM | id::NEST | id::PUT..id::TOWN => Some("check"),
         id::SIZE..id::WRITE | id::SASS..id::HOURS => Some("radio"),
         _ => None,
     }

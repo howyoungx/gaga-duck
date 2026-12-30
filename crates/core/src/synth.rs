@@ -85,7 +85,7 @@ impl Sound {
         matches!(self, DuangCheek | DuangBelly | DuangHead | DuangWing | DuangTail | DuangFoot | Stretch)
     }
     /// It comes out of its beak, and there is a voice in it.
-    fn is_voice(self) -> bool {
+    pub(crate) fn is_voice(self) -> bool {
         use Sound::*;
         matches!(self, Quack | Ga | Surprise | Wronged | Muffled | Whisper | Chuckle | Proud | Gagaga | Burst)
     }

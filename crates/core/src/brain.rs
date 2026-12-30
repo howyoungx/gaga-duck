@@ -18,6 +18,8 @@ pub enum Wish {
     Catch,
     /// Do something together: which of together::DEEDS.
     Do(u8),
+    /// Something out of its drawer: the line of the menu (`grow::grant`).
+    Grow(u32),
     Bed,
     Up,
     /// Sit with it for a while. And then somebody has picked it up in the middle of that: sit on.
@@ -49,7 +51,7 @@ impl Wish {
     pub const ANY: u8 = u8::MAX;
     /// In bed it has to get up for this first.
     pub(crate) fn rouses(self) -> bool {
-        matches!(self, Wish::Eat(_) | Wish::Rope | Wish::Catch | Wish::Do(_) | Wish::Sit | Wish::Quiet(_) | Wish::Sign(_))
+        matches!(self, Wish::Eat(_) | Wish::Rope | Wish::Catch | Wish::Do(_) | Wish::Grow(_) | Wish::Sit | Wish::Quiet(_) | Wish::Sign(_))
     }
 }
 
@@ -248,7 +250,7 @@ impl Pet {
         if self.mood.level <= 0.0 && self.gone().is_none() {
             match w {
                 Wish::Eat(_) | Wish::Snack => self.mood.hopes(self.now),
-                Wish::Rope | Wish::Catch | Wish::Do(_) | Wish::Sit | Wish::Sign(_) => heartens(self),
+                Wish::Rope | Wish::Catch | Wish::Do(_) | Wish::Grow(_) | Wish::Sit | Wish::Sign(_) => heartens(self),
                 _ => {}
             }
         }
@@ -688,7 +690,9 @@ pub fn urge(p: &mut Pet) -> Option<Box<dyn Act>> {
         if let Some(w) = p.brain.wish.take() {
             p.brain.owes = None;
             if let Some(a) = grant(p, w) {
-                p.brain.owes = (p.sign.is_some() || matches!(w, Wish::Sign(_)) || a.name() == together::BALK).then_some(w);
+                // (What is bought is bought.)
+                let once = matches!(w, Wish::Grow(line) if line >= crate::menu::id::BUY);
+                p.brain.owes = (!once && (p.sign.is_some() || matches!(w, Wish::Sign(_)) || a.name() == together::BALK)).then_some(w);
                 // Quiet company is nothing to be played to its end: bedtime and all the rest may cut in.
                 p.brain.asked = a.name() != "brood";
                 return Some(a);
@@ -805,6 +809,12 @@ pub fn urge(p: &mut Pet) -> Option<Box<dyn Act>> {
     // It may have come home at night, or to an empty chair.
     if p.memory.gift.is_some() {
         return Some(Box::new(trip::Give::new()));
+    }
+    // It has grown, it has something, something is brought.
+    if p.skew == 0.0 && p.doing() == "idle" && p.mood.band() >= Band::Calm {
+        if let Some(a) = crate::grow::due(p) {
+            return Some(a);
+        }
     }
     // What was funny when they did something together on another day: that comes a minute after they have met.
     let tells = p.settings.talk && t - p.brain.spoke > HINT && p.now.hour >= 5 && p.skew == 0.0;
@@ -983,7 +993,7 @@ fn grant(p: &mut Pet, w: Wish) -> Option<Box<dyn Act>> {
     // The menu may have been open while it went or came home. What was meant for it here reaches it there.
     let w = match w {
         Wish::Eat(_) if out => Wish::Snack,
-        Wish::Sit | Wish::SitOn(_) | Wish::Stay | Wish::Rope | Wish::Catch | Wish::Do(_) | Wish::Bed | Wish::Up | Wish::Quiet(_) | Wish::Sign(_) | Wish::SignDown | Wish::Copy if out => Wish::Call,
+        Wish::Sit | Wish::SitOn(_) | Wish::Stay | Wish::Rope | Wish::Catch | Wish::Do(_) | Wish::Grow(_) | Wish::Bed | Wish::Up | Wish::Quiet(_) | Wish::Sign(_) | Wish::SignDown | Wish::Copy if out => Wish::Call,
         Wish::Up if p.doing() == "leave" => Wish::Stay,
         Wish::Snack if !out => Wish::Eat(Wish::ANY),
         Wish::Call | Wish::Write(_) | Wish::Lamp if !out => Wish::Show,
@@ -1001,7 +1011,7 @@ fn grant(p: &mut Pet, w: Wish) -> Option<Box<dyn Act>> {
         return None;
     }
     // They had sent it to bed, and have thought better of it.
-    if p.brain.to_bed && matches!(w, Wish::Rope | Wish::Catch | Wish::Do(_) | Wish::Sit | Wish::Quiet(_) | Wish::Sign(_)) {
+    if p.brain.to_bed && matches!(w, Wish::Rope | Wish::Catch | Wish::Do(_) | Wish::Grow(_) | Wish::Sit | Wish::Quiet(_) | Wish::Sign(_)) {
         p.stay_up();
     }
     let show = matches!(p.doing(), "bye");
@@ -1013,12 +1023,12 @@ fn grant(p: &mut Pet, w: Wish) -> Option<Box<dyn Act>> {
         p.memory.edge = 0;
     }
     // Behind the edge of the screen there is no room for any of that. First it jumps out.
-    if matches!(w, Wish::Eat(_) | Wish::Rope | Wish::Catch | Wish::Do(_) | Wish::Sit | Wish::SitOn(_) | Wish::Quiet(_) | Wish::Sign(_) | Wish::Show | Wish::Up) && p.comes_out() {
+    if matches!(w, Wish::Eat(_) | Wish::Rope | Wish::Catch | Wish::Do(_) | Wish::Grow(_) | Wish::Sit | Wish::SitOn(_) | Wish::Quiet(_) | Wish::Sign(_) | Wish::Show | Wish::Up) && p.comes_out() {
         p.brain.wish = Some(w);
         return None;
     }
     // What it was just saying belongs to what it was doing. (If they have answered that, the button stays pressed for a moment.)
-    if matches!(w, Wish::Eat(_) | Wish::Rope | Wish::Catch | Wish::Do(_)) && p.bubble.then() != Some(w) {
+    if matches!(w, Wish::Eat(_) | Wish::Rope | Wish::Catch | Wish::Do(_) | Wish::Grow(_)) && p.bubble.then() != Some(w) {
         p.bubble.hush();
     }
     match w {
@@ -1128,6 +1138,7 @@ fn grant(p: &mut Pet, w: Wish) -> Option<Box<dyn Act>> {
         Wish::Rope => Some(together::asked(p, Box::new(Rope::new(true)))),
         Wish::Catch => Some(together::asked(p, Box::new(Catch::new()))),
         Wish::Do(k) => together::by_number(k as usize).map(|a| together::asked(p, a)),
+        Wish::Grow(line) => crate::grow::grant(p, line),
         Wish::Bed => {
             if p.doing() == "leave" {
                 stays(p);

@@ -9,6 +9,7 @@ use crate::bubble::{self, keep_clear, Bubble};
 use crate::canvas::{join, Block, Canvas, Drawn};
 use crate::face::Eye;
 use crate::fx::Fx;
+use crate::grow::{self, body, nest::Nest, Desk, Grow, Looks};
 use crate::hand::{Hand, AROUND};
 use crate::life::Life;
 use crate::lines::Say;
@@ -190,7 +191,7 @@ pub struct Pet {
     pub brain: Brain,
     pub hidden: bool,
     /// Seconds nobody had it running when it was started.
-    off: f64,
+    pub(crate) off: f64,
     pub(crate) bags: Bags,
     pub(crate) act: Box<dyn Act>,
     pub(crate) act_t: f32,
@@ -229,6 +230,13 @@ pub struct Pet {
     pub(crate) pines: Pines,
     sky: Weather,
     pub(crate) year: Option<Year>,
+    /// Its corner, with what it calls its own (grow/nest.rs).
+    pub(crate) nest: Option<Nest>,
+    /// Whoever comes out of its egg here is small, and is brought up (grow/body.rs). Said before `begin`.
+    pub raises: bool,
+    pub(crate) seen: grow::Seen,
+    pub(crate) desk: Desk,
+    pub(crate) looks: Looks,
     /// What is left on it of what they have done together.
     pub(crate) worn: [Option<Worn>; 2],
     /// What people have drawn on it, say: that is in here and nowhere else (`Ctx::keeps`).
@@ -257,8 +265,8 @@ pub struct Pet {
     under: Option<u64>,
     /// What there was last time in front of it, and on `air`. None: whatever is there now is new.
     pub(crate) shown: Option<[Drawn; 2]>,
-    /// All that the shadows depend on, as they lie on `air`: the duck's, and that of its calendar.
-    shade: (Option<[f32; 16]>, Option<[f32; 3]>),
+    /// All that the shadows depend on, as they lie on `air`: the duck's, that of its calendar, and that of its corner.
+    shade: Shade,
     /// Seconds since the last picture, and how fast the duck moved from that to the one before (pixels a second, on a
     /// screen of the usual fineness). None: other things are there than before, so nobody knows.
     since: f32,
@@ -286,6 +294,8 @@ pub struct Pet {
     pub(crate) alone: f32,
 }
 
+type Shade = (Option<[f32; 16]>, Option<[f32; 3]>, Option<[f32; 3]>);
+
 /// Where the last picture still is as the rig has drawn it.
 #[derive(Clone, Copy, PartialEq)]
 enum Last {
@@ -297,8 +307,13 @@ enum Last {
 
 pub const UNITS: [f32; 3] = [74.0, 100.0, 134.0];
 /// Pixels per duck unit on a screen, once it has grown (or shrunk) to its size there.
-pub(crate) fn full(settings: &Settings, area: &Area) -> f32 {
-    UNITS[settings.size.min(2) as usize] * area.scale
+/// `k`: how big it is itself, against a grown one (`body::size`).
+pub(crate) fn full(settings: &Settings, area: &Area, k: f32) -> f32 {
+    base(settings, k) * area.scale
+}
+/// The same at 100%. However small it is, one can still take hold of it.
+fn base(settings: &Settings, k: f32) -> f32 {
+    (UNITS[settings.size.min(2) as usize] * k).max(52.0)
 }
 /// So many breaths fill its belly after a meal: that makes it 1.06 times as wide as an empty one.
 pub(crate) const ROUND: f32 = 8.3;
@@ -375,6 +390,11 @@ impl Pet {
             pines: Pines::default(),
             sky: Weather::default(),
             year: None,
+            nest: None,
+            raises: false,
+            seen: Default::default(),
+            desk: Desk::default(),
+            looks: Looks::default(),
             worn: [None, None],
             keeps: None,
             dress: Default::default(),
@@ -391,7 +411,7 @@ impl Pet {
             book: Book::default(),
             under: None,
             shown: None,
-            shade: (None, None),
+            shade: (None, None, None),
             since: 0.0,
             speed: None,
             cues: Vec::new(),
@@ -419,6 +439,7 @@ impl Pet {
             let sign = self.sign.as_ref().filter(|s| s.stays() && s.text() < sign::CHOICES).map(|s| s.text() as u8);
             self.before = Some(Before { mood: self.mood.clone(), brain: self.brain.clone(), memory: self.memory.clone(), sign, shows: false });
         }
+        self.seen.on = false;
         self.skew += secs;
         self.now = self.now.later(secs);
         self.mood.last = self.now.unix;
@@ -435,6 +456,7 @@ impl Pet {
     /// Its clock shows the time on the wall again, and it is as it was before.
     pub fn present(&mut self) {
         self.memory = self.real();
+        self.seen.on = false;
         let Some(b) = self.before.take() else { return };
         self.bubble.hush();
         self.sky.dry();
@@ -488,6 +510,8 @@ impl Pet {
             knows: m.knows & !Memory::WISHED | was.knows & Memory::WISHED,
             today: if m.touched > was.touched { today(now) } else { was.today },
             pinches: if m.touched > was.touched { was.pinched(now) + (m.touched - was.touched) } else { was.pinches },
+            // (Paid is paid; it has not grown by that hour, and nothing has happened.)
+            grow: Grow { spent: m.grow.spent, own: m.grow.own.clone(), set: m.grow.set.clone(), out: m.grow.out, ..was.grow.clone() },
             ..was.clone()
         }
     }
@@ -500,7 +524,8 @@ impl Pet {
                 t.shift(secs);
             }
             let deeds = m.deeds.iter_mut().map(|p| &mut p.last).chain([&mut m.mark, &mut m.skin].into_iter().flatten().map(|q| &mut q.1));
-            for t in [&mut m.home, &mut m.quiet, &mut m.sulks.last, &mut m.sulks.told, &mut m.sulks.meek].into_iter().chain(deeds) {
+            let ail = m.grow.ail.as_mut().map(|a| &mut a.1);
+            for t in [&mut m.home, &mut m.quiet, &mut m.sulks.last, &mut m.sulks.told, &mut m.sulks.meek].into_iter().chain(deeds).chain(ail) {
                 if *t > 0.0 {
                     *t += secs;
                 }
@@ -525,6 +550,7 @@ impl Pet {
         m.deeds.iter_mut().for_each(|p| p.last = p.last.min(now).max(0.0));
         [m.mark, m.skin] = [m.mark, m.skin].map(|q| q.filter(|q| q.1 > now && q.1 <= now + 86_400.0));
         m.sulks.settle(now);
+        m.grow.ail = m.grow.ail.filter(|a| a.1 > now && a.1 <= now + 86_400.0);
         m.leave = m.leave.map(|t| t.min(now).max(0.0));
         // Over while the program was not running, or longer than a day can be.
         if m.quiet <= now || m.quiet > now + 86_400.0 {
@@ -550,6 +576,7 @@ impl Pet {
             self.mood.off(off, self.now);
         }
         self.settle();
+        grow::begins(self);
         // A new start does it good, unless nobody has cared for days: else it would never go away from people who
         // come for a few hours only.
         if self.mood.level < 8.0 && self.mood.cold < 3 {
@@ -620,7 +647,11 @@ impl Pet {
         self.unit
     }
     fn goal_unit(&self) -> f32 {
-        full(&self.settings, &self.area())
+        full(&self.settings, &self.area(), body::size(&self.memory.grow))
+    }
+    /// Desktop pixels per duck unit on a screen at 100%, once it has its size: for whoever reckons with room (a page).
+    pub fn size(&self) -> f32 {
+        base(&self.settings, body::size(&self.memory.grow))
     }
     /// Pixels per 1/96 inch, for what it says.
     fn script(&self) -> f32 {
@@ -841,6 +872,7 @@ impl Pet {
                 fx: &mut self.fx,
                 sky: &mut self.sky,
                 year: &mut self.year,
+                desk: &mut self.desk,
                 rng: &mut self.rng,
                 bags: &mut self.bags,
                 cues: &mut self.cues,
@@ -937,6 +969,8 @@ impl Pet {
             pose.wing = wing;
         }
         self.amid(&mut pose, dt);
+        body::wear(self, &mut pose, dt);
+        crate::acts::care::wear(self, &mut pose, dt);
         self.life.settle(&mut pose.face, dt);
         // The whole duck sways, then what hangs on it swings, then the flesh is drawn to where the fingers are.
         let moved = (self.spot - was) / unit;
@@ -979,6 +1013,7 @@ impl Pet {
         self.sky.step(dt, self.spot, unit, &mut self.rng);
         year::tend(self, dt, moved);
         together::tend(self, dt);
+        grow::tend(self, dt, moved);
         self.bubble.step(dt);
         self.settle_up(dt);
         glide(&mut self.rig.daylight, self.act.daylight(), 0.5, dt);
@@ -1115,7 +1150,7 @@ impl Pet {
             let r = r.room();
             a.with(Room { left: r.left + more(-by.x), right: r.right + more(by.x), up: r.up + more(-by.y), down: r.down + more(by.y) })
         });
-        for s in [self.sky.room(), self.year.as_ref().map(Year::room), self.pad.room(self.spot, self.unit)].into_iter().flatten() {
+        for s in [self.sky.room(), self.year.as_ref().map(Year::room), self.nest.as_ref().map(Nest::room), self.pad.room(self.spot, self.unit)].into_iter().flatten() {
             r = r.with(s);
         }
         r = r.with(self.old);
@@ -1171,7 +1206,7 @@ impl Pet {
     /// Forgets the last picture: the next one is drawn from scratch.
     pub fn redraw(&mut self) {
         (self.last, self.under) = (Last::Lost, None);
-        (self.shade, self.shown) = ((None, None), None);
+        (self.shade, self.shown) = ((None, None, None), None);
         self.book.close();
     }
 
@@ -1221,9 +1256,14 @@ impl Pet {
         if let Some(y) = &self.year {
             y.draw(&mut self.rig, &cam);
         }
+        if let Some(n) = &self.nest {
+            n.draw(&mut self.rig, &cam);
+        }
         if self.act.shows_duck() {
             self.worn.iter().flatten().for_each(|w| w.draw(&mut self.rig, &cam));
             self.dress.draw(&mut self.rig, &cam);
+            self.looks.body.draw(&mut self.rig, &cam);
+            self.looks.care.draw(&mut self.rig, &cam);
         }
         if let (Some(s), true) = (&self.sign, self.act.shows_duck()) {
             s.draw(&mut self.rig, &cam);
@@ -1311,7 +1351,7 @@ impl Pet {
         // The shadow lies on the desktop, but not on the duck: it is drawn again when one of them has changed there.
         let mut stands = Pose { squash: self.pose.squash + self.soft.squash, ..self.pose };
         stands.foot.iter_mut().zip(self.soft.slipped()).for_each(|(f, by)| f.at += by);
-        let shade = (self.act.casts().then(|| Fx::under(&stands, &cam, self.act.grounded())), self.year.as_ref().map(Year::under));
+        let shade = (self.act.casts().then(|| Fx::under(&stands, &cam, self.act.grounded())), self.year.as_ref().map(Year::under), self.nest.as_ref().map(Nest::under));
         let low = (cam.y - 0.5 * unit).max(0.0) as usize;
         let kept = shade == self.shade && !self.air.used() && part[3] <= low;
         if !kept {
@@ -1322,6 +1362,9 @@ impl Pet {
             if let Some(y) = &self.year {
                 y.shade(&mut self.air, &self.body, &cam);
             }
+            if let Some(n) = &self.nest {
+                n.shade(&mut self.air, &self.body, &cam);
+            }
             self.fx.lying(&mut self.air, &cam);
             self.shade = shade;
         }
@@ -1331,6 +1374,9 @@ impl Pet {
         // (What was cut short has things on the ground until they are put away.)
         acts().for_each(|(a, cam)| a.ground(&mut self.air, &self.body, cam));
         acts().for_each(|(a, cam)| a.air(&mut self.air, cam));
+        if duck {
+            self.looks.care.air(&mut self.air, &self.rig, &self.pose, &self.soft, &cam);
+        }
         self.sky.air(&mut self.air, &self.body, &cam);
         let a = self.area();
         let edge = [a.x - x, a.y - y, a.x + a.w - x];
@@ -1385,6 +1431,7 @@ impl Pet {
     /// Sounds that began since the last call.
     pub fn cues(&mut self) -> Vec<Cue> {
         let mut cues = std::mem::take(&mut self.cues);
+        body::voice(&self.memory.grow, &mut cues, &mut self.rng);
         self.throat.tire(&mut cues, self.now.unix);
         cues
     }
@@ -1418,8 +1465,10 @@ impl Pet {
                 ("sky", self.sky.pace()),
                 ("pines", some(self.pines.lively)),
                 ("menu", some(self.reads.lively())),
+                ("nest", some(self.nest.as_ref().is_some_and(Nest::lively))),
                 ("sign", self.sign.as_ref().map_or(0.0, |s| s.pace(unit))),
                 ("dress", self.dress.pace()),
+                ("care", some(self.looks.care.lively())),
                 ("worn", self.worn.iter().flatten().map(Worn::pace).fold(0.0, f32::max)),
             ],
             words: ("bubble", self.bubble.pace()),

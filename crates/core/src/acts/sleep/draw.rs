@@ -108,7 +108,7 @@ fn tear(c: &mut Canvas, cam: &Cam, p: &Pose, t: f32) {
 }
 
 /// The bubble at its nose: thin, with a rim, and the window in it. `a`: so much of it is there.
-pub(super) fn bubble(c: &mut Canvas, mid: Vec2, r: f32, a: f32) {
+pub(in crate::acts) fn bubble(c: &mut Canvas, mid: Vec2, r: f32, a: f32) {
     c.wash(mid, r + 2.0, |p| {
         let d = p.length() - r;
         let inside = (0.5 - d).clamp(0.0, 1.0);

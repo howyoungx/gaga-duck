@@ -94,6 +94,40 @@ fn nest(size: usize) -> Canvas {
     c
 }
 
+/// For the Mac: there an icon is a plate with round corners and some air around it, 1024 pixels in all. The duck looks out of it.
+fn plate() -> Canvas {
+    const ALL: usize = 1024;
+    let (mid, half) = (Vec2::splat(ALL as f32 / 2.0), 412.0);
+    let form = |p: Vec2| {
+        // Rounder than a circle's quarter: as macOS draws them.
+        let q = (p / half).abs();
+        ((q.x.powi(5) + q.y.powi(5)).powf(0.2) - 1.0) * half
+    };
+    let mut c = Canvas::new(ALL, ALL);
+    c.shape(mid + Vec2::new(0.0, 10.0), 480.0, ink(0x4A2C14, 0.22), |p| form(p) * 0.05);
+    c.wash(mid, 440.0, |p| {
+        let k = ((p.y / half + 1.0) * 0.5).clamp(0.0, 1.0);
+        let (a, b) = ([0xFF as f32, 0xE9 as f32, 0xC4 as f32], [0xF7 as f32, 0xB4 as f32, 0x7C as f32]);
+        let v = [0, 1, 2].map(|i| (a[i] + (b[i] - a[i]) * k) as u32);
+        (v[0] << 16 | v[1] << 8 | v[2], (0.5 - form(p)).clamp(0.0, 1.0))
+    });
+    let (mid, side) = (1.02, 2.10);
+    let unit = 2.0 * half / side;
+    let pose = Pose { face: Face { smile: 0.5, blush: 0.6, ..Face::default() }, ..Pose::default() };
+    let (mut rig, mut raster, mut d) = (Rig::new(), Raster::new(ALL, ALL), Canvas::new(ALL, ALL));
+    let cam = Cam::new(ALL as f32 / 2.0, ALL as f32 / 2.0 + mid * unit + 40.0, unit, TILT);
+    rig.bend(&pose, &Soft::default(), &cam);
+    rig.draw(&mut raster, &mut d.px, &pose, true, unit);
+    // It stays within the plate.
+    for (i, p) in d.px.iter_mut().enumerate() {
+        let q = Vec2::new((i % ALL) as f32 + 0.5, (i / ALL) as f32 + 0.5) - ALL as f32 / 2.0;
+        let k = (0.5 - form(q)).clamp(0.0, 1.0);
+        *p = p.map(|v| (v as f32 * k) as u8);
+    }
+    c.lay(&d, 0, 0, 1.0);
+    c
+}
+
 /// Makes it smaller by the mean of whole squares of pixels. The result is as icons want it: blue first, and colours
 /// that do not know of the opacity.
 fn shrink(c: &Canvas, size: usize) -> Vec<[u8; 4]> {
@@ -159,6 +193,8 @@ fn icon(name: &str, draw: impl Fn(usize) -> Canvas) {
 }
 
 fn main() {
+    let c = plate();
+    std::fs::write(concat!(env!("CARGO_MANIFEST_DIR"), "/../mac/res/icon.png"), png(&shrink(&c, c.w), c.w)).unwrap();
     icon("gaga.ico", duck);
     icon("nest.ico", nest);
 }
