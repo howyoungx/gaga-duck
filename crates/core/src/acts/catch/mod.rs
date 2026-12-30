@@ -564,6 +564,7 @@ impl Catch {
             c.memory.record = c.now.date();
         }
         c.memory.catch_best = c.memory.catch_best.max(n);
+        c.desk.caught = n;
         // (Never more than that, in however many parts it is paid.)
         let worth = (4.0 + n as f32 / 2.5).min(25.0);
         if worth > self.paid {

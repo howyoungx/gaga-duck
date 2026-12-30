@@ -29,7 +29,7 @@ const FOLDS: [[Vec2; 3]; 3] = [
 ];
 
 /// The hand, `size` pixels wide and high, and the pixel that points.
-fn hand(size: usize, shut: bool) -> (Canvas, [usize; 2]) {
+pub fn hand(size: usize, shut: bool) -> (Canvas, [usize; 2]) {
     let (k, mid) = (size as f32 / 32.0, v(16.0, 16.0));
     let line = |p: Vec2, j: &[Vec2; 3], r: f32| melt(capsule(p, j[0], j[1], r), capsule(p, j[1], j[2], r), 0.3 * r);
     let palm = |p: Vec2| {

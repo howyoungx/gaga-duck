@@ -70,6 +70,10 @@ pub fn pick(p: &mut Pet) -> Option<Box<dyn Act>> {
     if p.mood.band() < Band::Calm {
         return gesture::small(p);
     }
+    // Or it shows us what it has learned at school.
+    if let Some(a) = super::skill::plays(p) {
+        return Some(a);
+    }
     // Now and then it practises what the two of them have done together.
     if p.rng.chance(PRACTISES) {
         if let Some((name, a)) = together::alone(p, p.brain.film) {
@@ -256,7 +260,7 @@ fn kept(rig: &Rig, s: f32, off: Vec3) -> Affine3A {
 
 /// The wing on the side `m` lies on that side of a thing before the belly: so far from the middle, and so high. Then the
 /// thing itself is `kept` by its tip, no longer before it.
-fn grasp(c: &Ctx, m: f32, wide: f32, high: f32, grip: f32) -> Reach {
+pub(in crate::acts) fn grasp(c: &Ctx, m: f32, wide: f32, high: f32, grip: f32) -> Reach {
     let on = |x: f32, y: f32, z: f32| Rig::drawn(c.pose, c.soft, vec3(x * m, y, z));
     Reach {
         to: on(wide, high, 0.68),

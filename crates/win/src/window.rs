@@ -3,7 +3,7 @@ use crate::screens::Rect;
 use gaga_core::canvas::{Block, Canvas, Px};
 
 /// The part of a block of a picture in which there is anything to see.
-fn seen(c: &Canvas, [l, t, r, b]: Block) -> Rect {
+pub fn seen(c: &Canvas, [l, t, r, b]: Block) -> Rect {
     // Eight pixels at a time: beside the duck there is a lot of nothing.
     let none = |p: &&[Px]| p.iter().fold(0, |a, p| a | p[3]) == 0;
     let mut all = Rect::default();
@@ -94,13 +94,13 @@ fn room(have: (usize, usize), need: (usize, usize)) -> Option<(usize, usize)> {
 }
 
 /// A pixel with all four parts weaker by the same share. 256: as it is.
-fn faded(v: u32, k: u32) -> u32 {
+pub fn faded(v: u32, k: u32) -> u32 {
     const HALF: u32 = 0x00FF_00FF;
     ((v & HALF) * k >> 8) & HALF | ((v >> 8) & HALF) * k & !HALF
 }
 
 /// Brings a row of the window up to date. Returns whether anything was different.
-fn renew(to: &mut [u32], of: &[Px], k: u32) -> bool {
+pub fn renew(to: &mut [u32], of: &[Px], k: u32) -> bool {
     let new = |p: &Px| faded(u32::from_le_bytes([p[2], p[1], p[0], p[3]]), k);
     // Asked for the whole row at once: that goes many pixels at a time, and most rows are the same as before.
     let differs = to.iter().zip(of).fold(0, |d, (o, p)| d | *o ^ new(p)) != 0;
@@ -111,7 +111,7 @@ fn renew(to: &mut [u32], of: &[Px], k: u32) -> bool {
 }
 
 /// The same where there is no picture: there nothing is to be seen.
-fn wipe(to: &mut [u32]) -> bool {
+pub fn wipe(to: &mut [u32]) -> bool {
     let differs = to.iter().any(|v| *v != 0);
     if differs {
         to.fill(0);
@@ -185,14 +185,19 @@ pub enum Past {
 
 /// All the reasons there are just now: it goes through as long as there is one of them.
 #[derive(Debug, Default)]
-struct Sieve(u8);
+pub struct Sieve(u8);
 
 impl Sieve {
     /// Some(does it go through from now on?) when that is something new.
-    fn set(&mut self, why: Past, yes: bool) -> Option<bool> {
+    pub fn set(&mut self, why: Past, yes: bool) -> Option<bool> {
         let was = self.0 != 0;
         self.0 = self.0 & !(why as u8) | if yes { why as u8 } else { 0 };
         (was != (self.0 != 0)).then_some(!was)
+    }
+    /// Is there one just now? (Asked by the shell for the Mac only.)
+    #[allow(dead_code)]
+    pub fn any(&self) -> bool {
+        self.0 != 0
     }
 }
 

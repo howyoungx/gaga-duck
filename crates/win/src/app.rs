@@ -1000,6 +1000,8 @@ pub fn run() {
         text::warm();
 
         let mut pet = Pet::with(rig.wait(), GetTickCount64() ^ (GetCurrentProcessId() as u64) << 32, date());
+        // Here people live with it: whoever comes out of its egg grows up with them.
+        pet.raises = true;
         if !screens.is_empty() {
             pet.areas = screens.iter().map(|s| s.area).collect();
         }

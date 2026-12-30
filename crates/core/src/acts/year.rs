@@ -78,6 +78,10 @@ impl Year {
     fn stands(&self) -> bool {
         self.t > 1.5 && self.up.x > 0.9
     }
+    /// On which side of it that stands: 1 on the right of the picture, -1 on the left.
+    pub fn side(&self) -> f32 {
+        self.side
+    }
     /// It pops up, rocks, or its page moves.
     pub fn lively(&self) -> bool {
         self.t < 1.5 || self.up.x < 0.98 || self.tilt.v.abs() > 0.02 || (0.002..1.0).contains(&self.tear.x)
@@ -187,7 +191,7 @@ pub fn to_eve(now: Now) -> f64 {
     (days + 1) as f64 * DAY - (now.minutes() as f64 * 60.0 + now.unix.rem_euclid(60.0)) - BEFORE
 }
 /// Does what the duck is doing leave room for the calendar?
-fn fits(act: &str) -> bool {
+pub(crate) fn fits(act: &str) -> bool {
     matches!(act, "idle" | "hello" | "react" | "tease" | "held" | "sign" | "snap" | "midnight" | "peek") || act != "upend" && gesture::ALL.contains(&act)
 }
 
