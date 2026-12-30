@@ -1,7 +1,7 @@
 //! GAGA on the desktop of a Mac. The duck itself is gaga-core; here is what stands between it and macOS.
 //!
 //! app.rs runs it. hear.rs is what macOS talks to. desk.rs turns its places into ours, layer.rs shows the pictures, look.rs
-//! knows when to keep out of the way, menu.rs, tray.rs and help.rs are for people, sound.rs plays the sounds. one.rs and
+//! knows when to keep out of the way, menu.rs, tray.rs and help.rs are for people (popup.rs and sheets.rs: the menu as we draw it), sound.rs plays the sounds. one.rs and
 //! startup.rs are about starting, clip.rs puts its picture on the clipboard, paw.rs is the hand that points. mirror.rs lets it
 //! photograph itself, for computers nobody sits at.
 //!
@@ -31,6 +31,10 @@ mod one;
 #[cfg(target_os = "macos")]
 mod paw;
 #[cfg(target_os = "macos")]
+mod popup;
+#[cfg(target_os = "macos")]
+mod sheets;
+#[cfg(target_os = "macos")]
 mod sound;
 #[cfg(target_os = "macos")]
 mod startup;
@@ -49,6 +53,9 @@ mod first;
 #[allow(dead_code)]
 #[path = "../../win/src/paw.rs"]
 mod hand;
+#[cfg(target_os = "macos")]
+#[path = "../../win/src/panel.rs"]
+mod panel;
 #[cfg(target_os = "macos")]
 #[allow(dead_code)]
 #[path = "../../win/src/scene.rs"]

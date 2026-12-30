@@ -33,7 +33,24 @@ for i in 1...40 { mouse(.leftMouseDragged, CGPoint(x: p.x - Double(i) * 8, y: p.
 wait(0.5); shot("3-lifted"); mouse(.leftMouseUp, CGPoint(x: p.x - 320, y: p.y - 200)); wait(3); shot("4-put"); print("put down:", duck())
 p = at(0.5)
 mouse(.mouseMoved, p); wait(0.3); mouse(.rightMouseDown, p, .right); wait(0.08); mouse(.rightMouseUp, p, .right); wait(1.5); shot("5-menu")
-let esc = CGKeyCode(53)
-CGEvent(keyboardEventSource: nil, virtualKey: esc, keyDown: true)?.post(tap: .cghidEventTap)
-CGEvent(keyboardEventSource: nil, virtualKey: esc, keyDown: false)?.post(tap: .cghidEventTap)
-wait(1.5); shot("6-after"); print("at the end:", duck())
+func key(_ k: CGKeyCode) {
+  CGEvent(keyboardEventSource: nil, virtualKey: k, keyDown: true)?.post(tap: .cghidEventTap); wait(0.05)
+  CGEvent(keyboardEventSource: nil, virtualKey: k, keyDown: false)?.post(tap: .cghidEventTap); wait(0.35)
+}
+func ours(_ layer: (Int) -> Bool) -> [CGRect] {
+  (CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? [])
+    .filter { $0[kCGWindowOwnerName as String] as? String == "GAGA" && layer($0[kCGWindowLayer as String] as? Int ?? 0) }
+    .compactMap { CGRect(dictionaryRepresentation: $0[kCGWindowBounds as String] as! CFDictionary) }
+}
+print("with the menu:", ours { _ in true })
+// Down twice and to the right: by the keys alone a second panel opens.
+key(125); key(125); key(124); wait(0.6); shot("6-keys")
+key(53); key(53); key(53); wait(0.8); shot("7-escaped")
+// Again, and a press beside it puts it away.
+mouse(.mouseMoved, p); wait(0.3); mouse(.rightMouseDown, p, .right); wait(0.08); mouse(.rightMouseUp, p, .right); wait(1.2)
+press(CGPoint(x: 60, y: 300)); wait(1); shot("8-beside"); print("put away:", ours { _ in true })
+// From the menu bar.
+if let t = ours({ $0 == 25 }).first ?? ours({ $0 > 20 && $0 < 30 }).first {
+  press(CGPoint(x: t.midX, y: t.midY)); wait(1.3); shot("9-bar"); key(53); key(53); wait(0.6)
+} else { print("no icon of ours is found in the menu bar") }
+shot("10-end"); print("at the end:", duck())

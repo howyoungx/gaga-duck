@@ -4,7 +4,7 @@
 //! every breath. When the duck walks it takes the window along. When the window gets another corner around a duck that stands still,
 //! it gets another size as well: macOS keeps a window that changes its size in step with what is in it, but not one that only moves.
 use crate::desk;
-use crate::hear::{Panel, Skin};
+use crate::hear::{Panel, Sheet, Skin};
 use crate::screens::Rect;
 use crate::window::{renew, seen, wipe, Past, Sieve};
 use gaga_core::canvas::{Block, Canvas, Px};
@@ -147,14 +147,25 @@ impl Layer {
         // (A click brings a window in front of those of its own height: so `air` is a little higher.)
         panel.setLevel(NSFloatingWindowLevel + air as isize);
         panel.setIgnoresMouseEvents(true);
-        let view = Skin::new(mtm);
+        Self::with(panel, &Skin::new(mtm))
+    }
+    /// One for the menu: above the duck, the Dock and the menu bar, and where a program has the screen for itself as well. It always
+    /// gets the clicks.
+    pub fn sheet(mtm: MainThreadMarker) -> Self {
+        let panel = Panel::new(mtm, false);
+        panel.setLevel(NSPopUpMenuWindowLevel);
+        panel.setCollectionBehavior(panel.collectionBehavior() | NSWindowCollectionBehavior::FullScreenAuxiliary);
+        panel.setIgnoresMouseEvents(false);
+        Self::with(panel, &Sheet::new(mtm))
+    }
+    fn with(panel: Retained<Panel>, view: &NSView) -> Self {
         // The layer of the view belongs to AppKit, this one in it to us.
         view.setWantsLayer(true);
         let pic = CALayer::new();
         pic.setAnchorPoint(CGPoint::new(0.0, 0.0));
         pic.setPosition(CGPoint::new(0.0, 0.0));
         pic.setOpaque(false);
-        panel.setContentView(Some(&view));
+        panel.setContentView(Some(view));
         Layer {
             panel, pic, px: Vec::new(), shown: None, hug: Hug::default(), seen: Rect::default(), look: 0.0,
             last: ((0, 0), 0, (0, 0)), fine: 0, sieve: Sieve::default(), past: true,
@@ -176,7 +187,19 @@ impl Layer {
             self.seen = self.seen.join(&seen(c, new));
         }
         let at = self.hug.fit(t, self.seen, (c.w, c.h), (x, y), cut, k);
-        let differs = self.fill(at, c, new, (x, y), (strength.clamp(0.0, 1.0) * 256.0) as u32);
+        self.put(at, c, new, (x, y), (strength.clamp(0.0, 1.0) * 256.0) as u32);
+    }
+    /// The same for one that is another picture every time, and whose window is as large as that.
+    pub fn show_whole(&mut self, c: &Canvas, (x, y): (i32, i32)) {
+        let k = desk::fine();
+        let (down, up) = (|v: i32| v.div_euclid(k) * k, |v: i32| (v + k - 1).div_euclid(k) * k);
+        let at = Rect::new(down(x), down(y), up(x + c.w as i32), up(y + c.h as i32));
+        self.put(at, c, [0, 0, c.w, c.h], (x, y), 256);
+    }
+
+    fn put(&mut self, at: Rect, c: &Canvas, new: Block, (x, y): (i32, i32), strength: u32) {
+        let k = desk::fine();
+        let differs = self.fill(at, c, new, (x, y), strength);
         let up = self.shown.is_some();
         // (AppKit makes its layer when it thinks fit, and may make another one.)
         if !up {
@@ -239,6 +262,15 @@ impl Layer {
         if self.shown.take().is_some() || self.panel.isVisible() {
             self.panel.orderOut(None);
             self.hug = Hug::default();
+        }
+    }
+
+    /// The same, and what it has shown is given back: the menu is open for seconds, and large.
+    pub fn forget(&mut self) {
+        if self.shown.is_some() {
+            self.hide();
+            self.px = Vec::new();
+            unsafe { self.pic.setContents(None) };
         }
     }
 

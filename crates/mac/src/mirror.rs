@@ -1,8 +1,10 @@
 //! For computers that nobody sits at: the program looks into a mirror. `GAGA_LOOK=folder` makes it write down, every two seconds, what
 //! it shows and where, and then end by itself; `GAGA_DO=1,2,3` chooses these lines of the menu meanwhile, one after the other.
+//! Among them may stand `menu` (the menu opens, as if somebody had clicked the duck with the right button), `tray` (the same from the
+//! menu bar), and `>21`: in the open menu it goes to that line, and opens all that is on the way. A number after that closes it again.
 //! Without these two words nothing of this happens.
 //!
-//! `03.png`: body and air laid over each other as we have them. `03-body.png`, `03-air.png`: the same windows as macOS has put them on
+//! `03.png`: body, air and menu laid over each other as we have them. `03-body.png`, `03-air.png`, `03-menu1.png`…: the same windows as macOS has put them on
 //! the screen, where it lets us have that. `look.txt`: a line for each.
 use crate::layer::{photograph, Layer};
 use crate::screens::Rect;
@@ -22,9 +24,27 @@ const CHOICE: f64 = 4.0;
 /// So many pictures, if there is nothing to choose.
 const LEAST: usize = 8;
 
+#[derive(Clone, Copy, Debug)]
+pub enum Do {
+    Choose(u32),
+    Open { tray: bool },
+    Lead(u32),
+}
+
+fn read(word: &str) -> Option<Do> {
+    match word.trim() {
+        "menu" => Some(Do::Open { tray: false }),
+        "tray" => Some(Do::Open { tray: true }),
+        w => match w.strip_prefix('>') {
+            Some(n) => n.parse().ok().map(Do::Lead),
+            None => w.parse().ok().map(Do::Choose),
+        },
+    }
+}
+
 pub struct Mirror {
     folder: Option<PathBuf>,
-    todo: Vec<u32>,
+    todo: Vec<Do>,
     next: (f64, f64),
     count: usize,
     pictures: usize,
@@ -33,7 +53,7 @@ pub struct Mirror {
 impl Mirror {
     pub fn wanted(t: f64) -> Option<Self> {
         let folder = std::env::var_os("GAGA_LOOK").filter(|f| !f.is_empty()).map(PathBuf::from);
-        let todo: Vec<u32> = std::env::var("GAGA_DO").ok().map(|s| s.split(',').filter_map(|n| n.trim().parse().ok()).collect()).unwrap_or_default();
+        let todo: Vec<Do> = std::env::var("GAGA_DO").ok().map(|s| s.split(',').filter_map(read).collect()).unwrap_or_default();
         if folder.is_none() && todo.is_empty() {
             return None;
         }
@@ -43,8 +63,8 @@ impl Mirror {
         let pictures = LEAST.max(4 + todo.len() * (CHOICE / EVERY) as usize);
         Some(Mirror { folder, todo: todo.into_iter().rev().collect(), next: (t + 1.5, t + 4.0), count: 0, pictures })
     }
-    /// The next line of the menu, if it is time for one.
-    pub fn choice(&mut self, t: f64) -> Option<u32> {
+    /// The next thing to do, if it is time for one.
+    pub fn choice(&mut self, t: f64) -> Option<Do> {
         if t < self.next.1 {
             return None;
         }
@@ -52,16 +72,18 @@ impl Mirror {
         self.todo.pop()
     }
     /// Writes down what there is, if it is time. True: that was the last.
-    pub fn look(&mut self, t: f64, body: &Layer, air: &Layer, words: impl FnOnce() -> String) -> bool {
+    pub fn look(&mut self, t: f64, body: &Layer, air: &Layer, sheets: &[Layer], words: impl FnOnce() -> String) -> bool {
         let Some(folder) = self.folder.clone().filter(|_| t >= self.next.0) else { return false };
         self.next.0 = t + EVERY;
         self.count += 1;
         let name = |what: &str| folder.join(format!("{:02}{what}.png", self.count));
-        if let Some(c) = both(body, air) {
+        let all: Vec<(&Layer, String)> = [(body, "-body".into()), (air, "-air".into())].into_iter()
+            .chain(sheets.iter().filter(|l| l.shown.is_some()).enumerate().map(|(i, l)| (l, format!("-menu{}", i + 1)))).collect();
+        if let Some(c) = laid(&all) {
             let _ = std::fs::write(name(""), png::write(&c));
         }
         let mut seen = Vec::new();
-        for (l, what) in [(body, "-body"), (air, "-air")] {
+        for (l, what) in &all {
             let p = l.shown.and_then(|_| shot(&l.panel));
             seen.push(p.is_some());
             if let Some(p) = p {
@@ -75,14 +97,14 @@ impl Mirror {
     }
 }
 
-/// The two pictures as they lie on the desktop, `air` above.
-fn both(body: &Layer, air: &Layer) -> Option<Canvas> {
-    let all = [body, air].iter().filter_map(|l| l.shown).fold(Rect::default(), |a, r| a.join(&r));
+/// The pictures as they lie on the desktop, the last one above.
+fn laid(layers: &[(&Layer, String)]) -> Option<Canvas> {
+    let all = layers.iter().filter_map(|l| l.0.shown).fold(Rect::default(), |a, r| a.join(&r));
     if all.is_empty() {
         return None;
     }
     let mut c = Canvas::new(all.w() as usize, all.h() as usize);
-    for (l, at) in [body, air].iter().filter_map(|l| Some((l, l.shown?))) {
+    for (l, at) in layers.iter().filter_map(|l| Some((l.0, l.0.shown?))) {
         for (row, y) in l.px.chunks_exact(at.w() as usize).zip(at.t - all.t..) {
             let to = &mut c.px[y as usize * all.w() as usize + (at.l - all.l) as usize..][..row.len()];
             for (o, v) in to.iter_mut().zip(row) {

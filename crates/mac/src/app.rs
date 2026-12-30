@@ -3,7 +3,7 @@
 //!
 //! `body` shows what can be touched: it gets clicks only while the pointer is where its picture is not transparent, everything
 //! beside the duck belongs to the program behind. `air` lies above it (hearts, words, shadow) and lets every click through. `keys` is
-//! never seen; it takes the keyboard when people have asked for the space bar in a game.
+//! never seen; it takes the keyboard when people have asked for the space bar in a game, and while the menu is open (sheets.rs).
 //!
 //! All of it happens on the main thread, in beats: first what people do, then time goes on, then the picture. macOS may also call us in
 //! the middle of a beat. What it says then is only noted, and the next beat sees to it.
@@ -15,11 +15,13 @@ use crate::help;
 use crate::layer::Layer;
 use crate::look::{self, last_input, quiet, Eyes};
 use crate::menu;
-use crate::mirror::Mirror;
+use crate::mirror::{Do, Mirror};
 use crate::one::{self, VERSION};
 use crate::paw::Paw;
+use crate::popup::{Key, Then};
 use crate::scene::{rate, Display, Hands, Scene, Watch};
 use crate::screens::{self, Rect, Screen, Stood};
+use crate::sheets::Sheets;
 use crate::sound::Player;
 use crate::startup;
 use crate::store::{Kept, Store, Trouble};
@@ -138,6 +140,10 @@ struct App {
     body: Layer,
     air: Layer,
     keys: Retained<Panel>,
+    /// The menu; it has had the keyboard; it has come from the menu bar.
+    sheets: Sheets,
+    reads: bool,
+    from_tray: bool,
     tray: Tray,
     player: Player,
     store: Store,
@@ -232,6 +238,7 @@ impl App {
         if MENU.get() || self.typed.is_some() {
             self.hands.clicked(input);
         }
+        self.leaf(t);
         self.pet.world = World { quiet: idle, typing: self.hands.typing(t, input, (p.x as i32, p.y as i32)), hush: self.eyes.hush };
         if self.strength > 0.0 {
             self.pet.pointer(Pointer::Move(p));
@@ -270,6 +277,10 @@ impl App {
 
     /// Seconds until the next beat.
     fn period(&mut self, t: f64) -> f64 {
+        let own = self.pace(t);
+        self.sheets.rate(t).map_or(own, |r| own.min(1.0 / r as f64))
+    }
+    fn pace(&mut self, t: f64) -> f64 {
         let fps = if self.strength > 0.0 && !self.seen() || self.strength < 1.0 && self.seen() {
             60.0
         } else if self.strength <= 0.0 {
@@ -385,6 +396,7 @@ impl App {
         if new.is_empty() || screens::alike(&self.screens, &new) {
             return;
         }
+        self.fold();
         let old = std::mem::replace(&mut self.screens, new);
         self.stood.change(&mut self.pet, old, &self.screens);
     }
@@ -485,10 +497,22 @@ impl App {
 
     fn reflect(&mut self, t: f64) {
         let Some(mut m) = self.mirror.take() else { return };
-        if let Some(id) = m.choice(t) {
-            self.command(id);
+        match m.choice(t) {
+            Some(Do::Choose(id)) => {
+                self.fold();
+                self.command(id);
+            }
+            Some(Do::Open { tray }) => {
+                self.fold();
+                let belly = self.pet.spot - Vec2::Y * 0.6 * self.pet.unit();
+                self.unfold((!tray).then_some(belly));
+            }
+            Some(Do::Lead(id)) => {
+                self.sheets.lead(id);
+            }
+            None => {}
         }
-        let done = m.look(t, &self.body, &self.air, || {
+        let done = m.look(t, &self.body, &self.air, &self.sheets.layers, || {
             let l = |l: &Layer| {
                 let f = l.panel.frame();
                 let there = l.panel.occlusionState().contains(NSWindowOcclusionState::Visible);
@@ -496,9 +520,10 @@ impl App {
             };
             let s: Vec<_> = self.screens.iter().map(|s| format!("{} full={:?} area={:?}", s.name, s.full, s.area)).collect();
             format!(
-                "doing={} says={:?} spot={} strength={} scene={:?} fine={} cost={:.1}ms tray={} body=[{}] air=[{}] pointer={} near={} quiet={:.0} screens={s:?}",
+                "doing={} says={:?} spot={} strength={} scene={:?} fine={} cost={:.1}ms tray={} body=[{}] air=[{}] menu={:?} keys={} pointer={} near={} quiet={:.0} screens={s:?}",
                 self.pet.doing(), self.pet.words(), self.pet.spot, self.strength, self.scene, desk::fine(), self.cost * 1000.0,
-                self.tray.wide(self.mtm), l(&self.body), l(&self.air), self.pointer, self.near, quiet(),
+                self.tray.wide(self.mtm), l(&self.body), l(&self.air),
+                self.sheets.layers.iter().filter(|s| s.shown.is_some()).map(l).collect::<Vec<_>>(), self.keys.isKeyWindow(), self.pointer, self.near, quiet(),
             )
         });
         if done {
@@ -626,6 +651,7 @@ impl App {
     }
 
     fn quit(&mut self, t: f64) {
+        self.fold();
         if self.quit_by.is_none() {
             self.quit_by = Some(t + WAVE);
             self.save(t);
@@ -653,6 +679,85 @@ impl App {
         }
         if self.volume() <= 0.0 {
             self.player.hush();
+        }
+    }
+
+    /// The menu is about to open.
+    fn opens(&mut self) {
+        MENU.set(true);
+        self.let_go();
+        self.keyboard(false);
+        self.touched = clock();
+    }
+    fn shuts(&mut self) {
+        if MENU.replace(false) {
+            self.closed = clock();
+            self.hands.clicked(last_input(self.closed));
+            self.pet.menu_closed();
+        }
+    }
+    fn face(&self) -> Option<Rect> {
+        self.pet.face().map(|f| Rect::new(f.x as i32, f.y as i32, (f.x + f.w) as i32, (f.y + f.h) as i32))
+    }
+    /// Where the menu of the icon hangs. (With several screens there is an icon on each, and AppKit tells of one.)
+    fn below_icon(&self) -> Vec2 {
+        let (p, k) = (desk::pointer(), desk::fine() as f32);
+        let icon = self.tray.place(self.mtm);
+        let on = |r: &Rect| p.x >= r.l as f32 && p.x < r.r as f32 && p.y >= r.t as f32 - k && p.y < r.b as f32 + k;
+        let bar = |s: &&Screen| p.x >= s.full.l as f32 && p.x < s.full.r as f32 && p.y >= s.full.t as f32 && p.y < s.area.y;
+        match (icon.filter(|r| !on(r)), self.screens.iter().find(bar)) {
+            (Some(_), Some(s)) => Vec2::new(p.x - 12.0 * k, s.area.y),
+            _ => icon.map_or(p, |r| Vec2::new(r.l as f32, r.b as f32)),
+        }
+    }
+    /// Our own menu opens there; without a place, from the menu bar.
+    fn unfold(&mut self, at: Option<Vec2>) {
+        self.opens();
+        let items = self.items(at.is_none());
+        let (spot, face) = (at.unwrap_or_else(|| self.below_icon()), self.face());
+        let Some(s) = screens::nearest(&self.screens, spot) else { return self.shuts() };
+        let a = s.area;
+        let free = Rect::new(a.x as i32, a.y as i32, (a.x + a.w) as i32, (a.y + a.h) as i32);
+        self.sheets.open(items, spot, free, face, at.is_some(), clock());
+        (self.reads, self.from_tray) = (false, at.is_none());
+        // For the arrows. The program people are in stays in front.
+        self.keys.orderFrontRegardless();
+        self.keys.makeKeyWindow();
+    }
+    fn fold(&mut self) {
+        if self.sheets.is_open() {
+            self.sheets.close(clock());
+            self.tray.light(false, self.mtm);
+            if self.typed.is_none() {
+                self.keys.orderOut(None);
+            }
+            self.shuts();
+        }
+    }
+    /// What has come of it, after whatever people did in our own menu.
+    fn turn(&mut self, then: Then) {
+        // It reads along.
+        if let Some(line) = self.sheets.over() {
+            self.pet.over(line);
+        }
+        if then != Then::Stays {
+            self.fold();
+        }
+        if let Then::Chosen(id) = then {
+            self.command(id);
+        }
+    }
+    fn leaf(&mut self, t: f64) {
+        let then = self.sheets.step(t, self.face(), self.mtm);
+        self.turn(then);
+        if self.sheets.is_open() {
+            // Whoever turns to something else takes the keyboard along.
+            let has = self.keys.isKeyWindow();
+            if self.reads && !has || matches!(self.scene, Scene::Locked) || self.leaving {
+                return self.fold();
+            }
+            self.reads = has;
+            self.tray.light(self.from_tray, self.mtm);
         }
     }
 
@@ -751,45 +856,21 @@ pub fn save_now() {
     });
 }
 
-fn is_whole(m: &NSMenu) -> bool {
-    let t = m.title().to_string();
-    t == menu::TRAY || t == menu::DUCK
-}
-/// The menu of the icon is about to open: what is in it, this time?
-pub fn fill(hub: &Hub, m: &NSMenu) {
-    if m.title().to_string() != menu::TRAY {
-        return;
-    }
-    if let Some((items, mtm)) = with(|a| (a.items(true), a.mtm)) {
-        menu::build(hub, m, &items, mtm);
-    }
-}
+// The menu as macOS makes it.
 pub fn opens(m: &NSMenu) {
-    if !is_whole(m) {
-        return;
+    if m.title().to_string() == menu::WHOLE {
+        with(App::opens);
+        hurry();
     }
-    MENU.set(true);
-    with(|a| {
-        a.let_go();
-        a.keyboard(false);
-        a.touched = clock();
-    });
-    hurry();
 }
 pub fn closes(m: &NSMenu) {
-    if is_whole(m) {
+    if m.title().to_string() == menu::WHOLE {
         shut();
     }
 }
 fn shut() {
-    if MENU.replace(false) {
-        with(|a| {
-            a.closed = clock();
-            a.hands.clicked(last_input(a.closed));
-            a.pet.menu_closed();
-        });
-        hurry();
-    }
+    with(App::shuts);
+    hurry();
 }
 /// It reads along.
 pub fn over(line: u32) {
@@ -800,24 +881,58 @@ pub fn chosen(id: u32) {
     with(|a| a.command(id));
     hurry();
 }
-/// Somebody wants the menu of the duck, here.
-pub fn menu(mtm: MainThreadMarker, at: Vec2) {
-    if MENU.get() {
-        return;
-    }
-    let made = with(|a| {
+/// Somebody wants the menu: of the duck, here; or, without a place, that of the icon.
+pub fn menu(mtm: MainThreadMarker, at: Option<Vec2>) {
+    let own = with(|a| {
+        if a.sheets.is_open() {
+            // The icon once more: enough of it. (Beside the menu on the duck, the next beat sees to it.)
+            if at.is_none() {
+                a.fold();
+            }
+            return None;
+        }
+        // The click that has just closed it does not open it again.
+        if MENU.get() || clock() - a.closed < 0.2 {
+            return None;
+        }
+        if !menu::read_out() {
+            a.unfold(at);
+            return None;
+        }
         a.let_go();
-        let face = a.pet.face().map(|f| Rect::new(f.x as i32, f.y as i32, (f.x + f.w) as i32, (f.y + f.h) as i32));
-        let screen = screens::nearest(&a.screens, at).map(|s| s.full);
-        (a.hub.clone(), a.items(false), face, screen)
+        let spot = at.unwrap_or_else(|| a.below_icon());
+        let clear = a.face().filter(|_| at.is_some());
+        let screen = screens::nearest(&a.screens, spot).map(|s| s.full);
+        Some((a.hub.clone(), a.items(at.is_none()), spot, clear, screen))
     });
-    if let Some((hub, items, face, screen)) = made {
-        let m = menu::empty(&hub, menu::DUCK, mtm);
-        menu::build(&hub, &m, &items, mtm);
+    if let Some((hub, items, spot, clear, screen)) = own.flatten() {
         NSCursor::arrowCursor().set();
-        menu::popup(&m, at, face, screen);
+        menu::native(&hub, &items, mtm, spot, clear, screen);
         shut();
     }
+    hurry();
+}
+/// Our own menu is open, and has the keys.
+pub fn browses() -> bool {
+    with(|a| a.sheets.is_open()) == Some(true)
+}
+pub fn browse(key: Key) {
+    with(|a| {
+        let then = a.sheets.key(key, clock());
+        a.turn(then);
+    });
+    hurry();
+}
+pub fn sheet_up(p: Vec2) {
+    with(|a| {
+        let then = a.sheets.release(p);
+        a.turn(then);
+    });
+    hurry();
+}
+pub fn sheet_wheel(p: Vec2, by: f32) {
+    with(|a| a.sheets.wheel(p, by, clock()));
+    hurry();
 }
 
 /// Reads what `App::text` has added.
@@ -880,11 +995,13 @@ fn begin(mtm: MainThreadMarker) -> Option<(Retained<NSApplication>, one::Place)>
     let store = Store::new(folder);
     let screens = desk::screens(mtm);
     let kept = store.read();
-    let tray = Tray::new(&menu::empty(&hub, menu::TRAY, mtm));
+    let tray = Tray::new(&hub, mtm);
     let (body, air) = (Layer::new(mtm, false), Layer::new(mtm, true));
     let keys = Panel::new(mtm, true);
     keys.setIgnoresMouseEvents(true);
     keys.setAlphaValue(0.0);
+    // (The menu bar can be reached there, too.)
+    keys.setCollectionBehavior(keys.collectionBehavior() | NSWindowCollectionBehavior::FullScreenAuxiliary);
     text::warm();
 
     let rig = rig.and_then(|t| t.join().ok()).map_or_else(Rig::new, |n| n.0);
@@ -904,7 +1021,7 @@ fn begin(mtm: MainThreadMarker) -> Option<(Retained<NSApplication>, one::Place)>
     let t = clock();
 
     let it = App {
-        mtm, pet, body, air, keys, tray, player: Player::default(), store,
+        mtm, pet, body, air, keys, sheets: Sheets::default(), reads: false, from_tray: false, tray, player: Player::default(), store,
         eyes: Eyes::default(), scene: Scene::Free, watch: Watch::default(), hands: Hands::default(), saving: false, display: Display::default(),
         screens, stood, list_at: None,
         // (The last beat is said to have been a moment ago: so there is something to be seen after the first.)

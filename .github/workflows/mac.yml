@@ -49,7 +49,7 @@ jobs:
       - name: 打开它，看一眼
         run: |
           sw_vers; uname -m; lipo -archs app/GAGA.app/Contents/MacOS/GAGA; codesign -dv app/GAGA.app 2>&1 || true
-          for pass in "still:" "gym:160" "tug:166"; do
+          for pass in "still:" "menu:menu,>21,tray,>102"; do
             name=${pass%%:*}; mkdir -p "look/$name"
             GAGA_LOOK="$PWD/look/$name" GAGA_DO="${pass#*:}" app/GAGA.app/Contents/MacOS/GAGA >"look/$name/said.txt" 2>&1 & p=$!
             sleep 8; screencapture -x "look/$name/screen.png" || true; ps -o rss=,%cpu= -p $p | tee -a "look/$name/said.txt" || true
