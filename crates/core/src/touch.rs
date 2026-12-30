@@ -296,6 +296,8 @@ impl Pet {
                     self.press = Press::Act;
                     self.touches.push(Touch::Down(at));
                     self.pads(p);
+                } else if crate::acts::care::press(self, at) {
+                    // What makes it well stands at its feet.
                 } else if again || self.act.shows_duck() && self.worn.iter_mut().flatten().any(|w| w.press(at)) {
                     // One click too many for something that is just over; or it is for what it wears.
                 } else if let Some((region, at, out)) = on {
@@ -463,6 +465,7 @@ impl Pet {
             || self.act.wants(self.on_stage(p), None)
             || self.pad.holds(p)
             || self.on_dress(p)
+            || self.looks.care.over(self.on_stage(p))
             || self.worn.iter().flatten().any(|w| w.over(self.on_stage(p)))
             || self.bubble.reply().is_some() && self.bubble.shows(p - self.corner())
             || self.act.shows_duck() && self.grasp(p).is_some()

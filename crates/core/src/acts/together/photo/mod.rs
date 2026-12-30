@@ -28,7 +28,7 @@ use std::rc::Rc;
 
 mod after;
 mod looks;
-mod print;
+pub(crate) mod print;
 
 pub const DEED: Deed = Deed {
     name: "photo",

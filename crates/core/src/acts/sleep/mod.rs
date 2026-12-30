@@ -23,7 +23,7 @@ use glam::{Affine3A, Vec2, Vec3};
 use std::cell::RefCell;
 use std::rc::Rc;
 
-mod draw;
+pub(in crate::acts) mod draw;
 mod evening;
 mod morning;
 mod night;

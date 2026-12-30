@@ -102,6 +102,11 @@ impl Default for Dress {
 }
 
 impl Dress {
+    /// Wearing this (`Memory::wear`), and it has for a while: for a picture.
+    pub(crate) fn on(wear: u8) -> Self {
+        let on = (1..=THINGS.len()).contains(&(wear as usize));
+        Dress { what: (wear as usize).saturating_sub(1), on: on as u8 as f32, ..Dress::default() }
+    }
     pub fn draw(&self, rig: &mut Rig, cam: &Cam) {
         if self.on <= 0.0 {
             return;
@@ -151,7 +156,7 @@ impl Pet {
 }
 
 /// It has no place for that now.
-fn aside(p: &Pet, what: usize) -> bool {
+pub(crate) fn aside(p: &Pet, what: usize) -> bool {
     let head = !matches!(what, SCARF | BOW | GLASSES);
     let name = p.act.name();
     p.act.asleep() || p.act.bare() || !p.act.shows_duck() || matches!(name, "sleep" | "egg" | "bath" | "hide" | "work" | "read" | "gym" | "belly" | "leap")

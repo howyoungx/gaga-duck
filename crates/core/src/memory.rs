@@ -1,5 +1,6 @@
 //! What it remembers from one day to the next (kept on disk by save.rs).
 use crate::acts::together::painted;
+use crate::grow::Grow;
 use crate::lines::new_year;
 use crate::mood::today;
 use crate::pond::Trip;
@@ -101,6 +102,8 @@ pub struct Memory {
     pub found: u32,
     /// What people have dressed it up in: 1 + which of dress::THINGS; 0: nothing.
     pub wear: u8,
+    /// How far it has grown up, what it has earned and learned, its diary (grow/mod.rs).
+    pub grow: Grow,
 }
 
 impl Memory {

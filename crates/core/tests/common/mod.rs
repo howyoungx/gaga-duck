@@ -81,6 +81,10 @@ impl Life {
             p.load(k);
         }
         p.begin();
+        if kept.is_none() {
+            // (Its corner is a picture of its own: these tests are about the duck. tests/grow.rs looks at that.)
+            p.memory.grow.out = false;
+        }
         p.asks();
         p.cues();
         self.now = now;

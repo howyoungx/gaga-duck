@@ -23,6 +23,7 @@
 //!              [berth=1]  they have pulled its bed elsewhere before: it comes down right where it lives, and not beside it
 //!              [fed=0] [ago=0] [born=SECS]  it has had so many meals, so many seconds ago; its birth tells what it likes best
 //!              [did=gym:3,120,2]... [mark=gym]  they have done that together three times, got so far, on two days; that is left on it of it
+//!              [grow="grow.young 1;grow.up 3;own 5;set 5"]  how far it has come, in lines of its file (core/src/save.rs)
 //!              [mouth=bargains]  it does what they have chosen, but says that it will not (feet, will not)
 //!              [steps=FILE]           60 times a second: time, spot x y, right foot x y, left foot x y (pixels), yaw
 //!                                     any act by its name, as a strip; presses are on the stage (duck units, y up)
@@ -523,6 +524,11 @@ fn act(args: &[String]) {
             *p.pet.memory.left(deed(name)) = Some((deed(name), p.now.unix + 3600.5));
         }
     }
+    let grown = get("grow", "");
+    if !grown.is_empty() {
+        let text = format!("{}{}\n", p.pet.save(), grown.replace(';', "\n"));
+        p.pet.load(&text);
+    }
     // A finger plays, not a mouse: no word about keys.
     if args.iter().any(|a| a == "touch") {
         p.pet.means = gaga_core::pet::Means::Touch;
@@ -614,6 +620,12 @@ fn act(args: &[String]) {
                 &Do::Choose(id) => {
                     println!("  {t:.2}s menu {id}");
                     p.pet.command(id);
+                    if id == gaga_core::menu::id::CARD {
+                        // As a shell does it when it is asked for that picture.
+                        let c = p.pet.portrait(1.0);
+                        std::fs::write(get("card", "shots/card.png"), gaga_core::png::write(&c)).unwrap();
+                        p.pet.copied(gaga_core::portrait::Copied::Clipboard);
+                    }
                     next += 1;
                     continue;
                 }

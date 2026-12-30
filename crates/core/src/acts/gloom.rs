@@ -1837,6 +1837,8 @@ pub(super) mod tests {
         p.memory.born = start.unix - 1e6;
         (p.settings.size, p.settings.talk) = (size, false);
         p.begin();
+        // (Its corner beside it is no piece of it.)
+        p.memory.grow.out = false;
         p.mood.set(if rains { 0.0 } else { 70.0 });
         p.pointer(Pointer::Move(p.spot + vec2(3.0 * side, -1.0) * p.unit()));
         p.play(if rains { Box::new(Gloom::new()) as Box<dyn Act> } else { Box::new(crate::acts::idle::Idle::new(60.0)) }, 0.3);

@@ -1015,7 +1015,7 @@ mod tests {
                 was = p.pose;
             });
             assert!(end.is_some_and(|t| t > after && t < after + 4.0), "called off after {after} s: {end:?}");
-            assert!(p.rest.is_none() && p.memory == crate::memory::Memory { born: p.memory.born, ..Default::default() });
+            assert!(p.rest.is_none() && p.memory == crate::memory::Memory { born: p.memory.born, grow: p.memory.grow.clone(), ..Default::default() });
         }
     }
 
