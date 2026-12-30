@@ -151,7 +151,7 @@ impl Pet {
 }
 
 /// It has no place for that now.
-fn aside(p: &Pet, what: usize) -> bool {
+pub(crate) fn aside(p: &Pet, what: usize) -> bool {
     let head = !matches!(what, SCARF | BOW | GLASSES);
     let name = p.act.name();
     p.act.asleep() || p.act.bare() || !p.act.shows_duck() || matches!(name, "sleep" | "egg" | "bath" | "hide" | "work" | "read" | "gym" | "belly" | "leap")

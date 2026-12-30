@@ -1,6 +1,6 @@
 # GAGA · 一只住在桌面上的白胖鸭
 
-Windows 桌面宠物，用 Rust 从头写的：下载 3 MB，不用安装，不联网。网页里也能玩。
+Windows 和 Mac 桌面宠物，用 Rust 从头写的：下载 3 MB，不用安装，不联网。网页里也能玩。
 
 浑身都软，就嘴硬。捏脸、捏肚子会 duang duang 弹；捏翅膀扇两下，捏嘴巴嘎嘎叫；能喂、能揉、能一起玩，陪它健身（举一下，偷咬一口杠铃）、读书（你翻页，它念，全念错）、捉迷藏（它捂住眼睛，就算藏好了）、上班（它举条子，你盖章，盖一张应验一张）、洗澡（泡泡堆在哪儿，它就是谁）、画肚皮（画张嘴，那张嘴专拆它的台）；叫它玩，它先说不去，其实脚已经去了。几天没人理，它会难过，会背上小包袱去芦苇塘待一阵；晚上自己上床睡觉。
 
@@ -25,11 +25,12 @@ Windows 桌面宠物，用 Rust 从头写的：下载 3 MB，不用安装，不�
   <img src="docs/img/paint.webp" width="31%" alt="画肚皮：给它肚皮画张嘴，那张嘴专说它不肯说的真话">
 </p>
 
-**先玩一下**：<https://nm-technology.com/gaga/>（网页版，电脑和手机都行）　·　**下载 Windows 版**：[Releases](../../releases/latest)　·　[English](#english)
+**先玩一下**：<https://nm-technology.com/gaga/>（网页版，电脑和手机都行）　·　**下载 Windows 版、Mac 版**：[Releases](../../releases/latest)　·　[English](#english)
 
 ## 启动、使用、退出
 
 1. **启动**：下载 `GAGA-windows.zip`，解压，双击 `GAGA.exe`。不用安装；Windows 10、11 都行。跳出蓝框就点「更多信息 → 仍要运行」（程序没有签名，电脑不认识它）。
+   **Mac**（macOS 11 以后，M 芯片和 Intel 都行）：下载 `GAGA-mac.zip`，双击解压，把 `GAGA` 拖进「应用程序」，双击。第一次会说打不开：点「完成」，再到「系统设置 → 隐私与安全性」往下翻，点「仍要打开」。以后就不问了。
 2. **使用**：按住身上哪儿都能捏，拉远就整只拎起来，放哪儿它就住哪儿（放到屏幕最左边或最右边，它会躲出去只露半张脸，点一下就回来）；右键是菜单：喂它、一起玩、健身（按住杠铃往下压，松手，它举一下）、读书（你翻页，它念）、一起做（捉迷藏、上班、洗澡、画肚皮）、举个牌（去开会、去吃饭，它替你站着；两个新年前后多一块「新年好」）、哄它睡、换大小、关声音、改作息、嘴硬不嘴硬。
 3. **隐藏**：右键 → 隐藏；点右下角的鸭子头，或再双击一次 `GAGA.exe`，它就回来。
 4. **退出**：右键 → 退出，说声再见就走（不到一秒），后台不留东西。
@@ -70,6 +71,7 @@ Windows 桌面宠物，用 Rust 从头写的：下载 3 MB，不用安装，不�
 | 文件夹 | 是什么 |
 |---|---|
 | `crates/core` | 整只鸭子：形象、骨架、软体弹簧、画图、动作、心情、声音、台词、菜单、存档。没有任何平台代码 |
+| `crates/mac` | Mac 外壳：同样的两扇窗，菜单栏上的鸭子头 |
 | `crates/win` | Windows 外壳：两扇透明窗口、右键菜单、托盘、播放声音、存档文件 |
 | `crates/web` 与 `site/` | 网页版：同一只鸭子编成 WebAssembly，加上那张网页 |
 | `crates/studio` | 摄影棚：不开窗口，把任何动作画成一张连环图，改动作时靠它看效果、测速度 |
@@ -128,7 +130,7 @@ cargo run --profile quick -p studio -- looks        # 把所有表情画成一�
 
 ## English
 
-**GAGA is a soft, round, white duck that lives on your Windows desktop.** Pull its cheek and it stretches like mochi and wobbles back; pinch a wing and it flaps twice; pinch its beak and it quacks. Feed it, rub it, play with it. Lift weights with it (every lift costs the barbell a bite), turn the pages while it reads to you and gets all of it wrong, play hide and seek (it covers its eyes, so it is hidden), stamp its requests for leave at the office, wash it into a lion or an old man with a beard of foam, or draw a mouth on its belly, which then tells the truth. Ask it to play and it may talk back first, while its feet are already on their way. Leave it alone for days and it gets gloomy, packs a bundle and goes to the reeds for a while. At half past ten it climbs into its own little bed.
+**GAGA is a soft, round, white duck that lives on your Windows or Mac desktop.** Pull its cheek and it stretches like mochi and wobbles back; pinch a wing and it flaps twice; pinch its beak and it quacks. Feed it, rub it, play with it. Lift weights with it (every lift costs the barbell a bite), turn the pages while it reads to you and gets all of it wrong, play hide and seek (it covers its eyes, so it is hidden), stamp its requests for leave at the office, wash it into a lion or an old man with a beard of foam, or draw a mouth on its belly, which then tells the truth. Ask it to play and it may talk back first, while its feet are already on their way. Leave it alone for days and it gets gloomy, packs a bundle and goes to the reeds for a while. At half past ten it climbs into its own little bed.
 
 - **Try it in the browser**: <https://nm-technology.com/gaga/> · **Download**: [latest release](../../releases/latest) (Windows 10/11, a 3 MB zip, nothing to install; it is not signed, so Windows asks once: *More info → Run anyway*). It speaks Chinese.
 - **To update**, unpack the new zip and double-click the new `GAGA.exe`: the old one makes way, and nothing is forgotten. Then delete the old file. (To copy the new file over the old one, quit the duck first.)

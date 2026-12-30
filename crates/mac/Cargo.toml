@@ -1,0 +1,35 @@
+[package]
+name = "gaga-mac"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+# (What it shares with crates/win is tested there.)
+[[bin]]
+name = "GAGA"
+path = "src/main.rs"
+test = false
+
+# Only what is used: each of these brings a framework of Apple's along, and they all would have to be there when it starts.
+[target.'cfg(target_os = "macos")'.dependencies]
+gaga-core = { path = "../core" }
+objc2 = "0.6.5"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = [
+  "std", "bitflags", "libc", "objc2-core-foundation", "objc2-core-graphics", "objc2-quartz-core",
+  "NSApplication", "NSBitmapImageRep", "NSButton", "NSButtonCell", "NSActionCell", "NSCell", "NSColor", "NSControl", "NSCursor", "NSEvent", "NSFont",
+  "NSGraphics", "NSImage", "NSImageRep", "NSMenu", "NSMenuItem", "NSPanel", "NSPasteboard", "NSResponder", "NSRunningApplication", "NSScreen",
+  "NSScrollView", "NSStatusBar", "NSStatusBarButton", "NSStatusItem", "NSText", "NSTextView", "NSView", "NSWindow", "NSWorkspace",
+] }
+objc2-audio-toolbox = { version = "0.3.2", default-features = false, features = ["std", "bitflags", "objc2-core-audio-types", "objc2-core-foundation", "AudioQueue"] }
+objc2-core-audio-types = { version = "0.3.2", default-features = false, features = ["std", "bitflags", "CoreAudioBaseTypes"] }
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "bitflags", "objc2", "CFArray", "CFCGTypes", "CFDictionary", "CFNumber", "CFRunLoop", "CFString", "CFDate"] }
+objc2-core-graphics = { version = "0.3.2", default-features = false, features = [
+  "std", "bitflags", "objc2", "libc", "CGColorSpace", "CGDataProvider", "CGError", "CGEvent", "CGEventSource", "CGEventTypes", "CGGeometry", "CGImage", "CGSession", "CGWindow",
+] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = [
+  "std", "bitflags", "libc", "objc2-core-foundation", "NSArray", "NSData", "NSDate", "NSDictionary", "NSDistributedNotificationCenter", "NSError", "NSEnumerator", "NSGeometry",
+  "NSNotification", "NSObjCRuntime", "NSObject", "NSProcessInfo", "NSRange", "NSRunLoop", "NSString", "NSTimer",
+] }
+objc2-quartz-core = { version = "0.3.2", default-features = false, features = ["std", "bitflags", "objc2-core-foundation", "CALayer", "CATransaction"] }

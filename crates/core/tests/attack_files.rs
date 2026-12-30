@@ -3,6 +3,7 @@
 mod common;
 use common::*;
 use gaga_core::acts::together::find;
+use gaga_core::grow::{Grow, Moment, Page};
 use gaga_core::memory::{Memory, Past, Sulks};
 use gaga_core::pet::Settings;
 use gaga_core::pond::Trip;
@@ -15,7 +16,9 @@ game 1800231000\nborn 1799000000\nmeals 12\ntouched 345\nrope 37\ncatch 42\njump
 did.gym 3\nfar.gym 120\nlast.gym 1800200000\nstep.gym 3\non.gym 20835\ndid.read 2\nfar.read 9\nlast.read 1800210000\nstep.read 2\non.read 20836\nmark.gym 1800236000\nmark.belly 1800236400\ntale.read 20836\nrare 4\n\
 balk.asked 9\nbalk.last 1800220000\nbalk.day 20836\nbalk.times 3\nbalk.waits 5\nbalk.balked 1\nbalk.told 1800221000\nbalk.cut 1\nbalk.meek 1800400000\nleave.bath 1800150000\nleave.gym 1800160000\nlag 33.5\nrecord 20836\ntrips 4\nhome 1800100000\n\
 trip 1800233000\ntrip.until 1800236000\ntrip.total 3600\ntrip.calls 2\ntrip.missed 1\ntrip.called 1800233500\ntrip.letters 2\ntrip.letter 3\n\
-trip.answer 1800234100\ntrip.snack 1\ntrip.lamp 1\ntrip.marks 9\ngreeted 20836\nhellos 7\ntorn 20819\nsouvenir 3\nsouvenir 1\ngift 6\nknows 5\nquiet 1800237600\nedge 1\ntoday 20836\npinches 17\nfound 20833\n";
+trip.answer 1800234100\ntrip.snack 1\ntrip.lamp 1\ntrip.marks 9\ngreeted 20836\nhellos 7\ntorn 20819\nsouvenir 3\nsouvenir 1\ngift 6\nknows 5\nquiet 1800237600\nedge 1\ntoday 20836\npinches 17\nfound 20833\nwear 2\n\
+grow 1\ngrow.id 812345678901234\ngrow.young 1\ngrow.up 7\ngrow.stage 1\ngrow.day 20836\ngrow.got 5\ngrow.did 3\ngrow.days 12\ngrow.owes 1\npea.made 88\npea.spent 40\npea.today 9\n\
+own 0\nown 5\nset 5\nset 35\nnest 1\nclass 5\nclass.day 20836\nail 1\nail.until 1800240000\nail.day 20836\npage 208351030007\npage 208360010017\nmoment 20824001002\nmoment 20835004081\nx.town 7 reeds\n";
 
 const NONSENSE: [&str; 27] = [
     "NaN", "-nan", "inf", "-inf", "1e400", "-1e400", "-1", "-0", "-1e300", "1e300", "1e39", "-1e39", "4294967296", "1800239999999", "1e-320", "0",
@@ -117,9 +120,17 @@ fn nothing_to_remember_is_forgotten_in_the_file() {
     l.again(monday(), Some(KEPT));
     let Settings { size, sound, volume, bed, wake, roam, talk, autostart, clingy, sass } = l.p.settings.clone();
     assert_eq!((size, sound, volume, bed, wake, roam, talk, autostart, clingy, sass), (2, true, 0.4, 1380, 480, false, true, true, 2, 2));
-    let Memory { born, meals, touched, rope_best, catch_best, jumps, lag, record, trips, trip, home, souvenirs, gift, greeted, hellos, torn, knows, quiet, edge, today, pinches, found, deeds, mark, skin, tale, rare, sulks, leave } = l.p.memory.clone();
+    let Memory { born, meals, touched, rope_best, catch_best, jumps, lag, record, trips, trip, home, souvenirs, gift, greeted, hellos, torn, knows, quiet, edge, today, pinches, found, deeds, mark, skin, tale, rare, sulks, leave, wear, grow } = l.p.memory.clone();
     let balked = Sulks { asked: 9, last: 1_800_220_000.0, day: 20836, times: 3, waits: 5, balked: true, row: 0, told: 1_800_221_000.0, cut: true, meek: 1_800_400_000.0 };
     assert_eq!((rare, sulks, leave), (4, balked, [1_800_150_000.0, 1_800_160_000.0]));
+    assert_eq!(wear, 2);
+    let kept = Grow {
+        id: 812_345_678_901_234, young: true, up: 7, stage: 1, day: 20836, got: 5, did: 3, days: 12, made: 88, spent: 40, today: 9, own: vec![0, 5], set: vec![5, 35], out: true,
+        class: 5, class_day: 20836, ail: Some((1, 1_800_240_000.0)), ail_day: 20836, owes: true, spare: vec!["x.town 7 reeds".into()],
+        pages: vec![Page { day: 20835, what: 103, n: 7 }, Page { day: 20836, what: 1, n: 17 }],
+        moments: vec![Moment { day: 20824, kind: 1, wear: 0, stage: 2 }, Moment { day: 20835, kind: 4, wear: 8, stage: 1 }],
+    };
+    assert_eq!(grow, kept);
     if let (Some(gym), Some(read)) = (find("gym"), find("read")) {
         assert_eq!([deeds[gym], deeds[read]], [Past { times: 3, far: 120, last: 1_800_200_000.0, step: 3, day: 20835 }, Past { times: 2, far: 9, last: 1_800_210_000.0, step: 2, day: 20836 }]);
         assert_eq!((mark, tale), (Some((gym, 1_800_236_000.0)), Some((read, 20836))));

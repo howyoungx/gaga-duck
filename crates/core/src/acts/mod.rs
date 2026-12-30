@@ -3,6 +3,7 @@ use crate::brain::Wish;
 use crate::bubble::Bubble;
 use crate::canvas::Canvas;
 use crate::fx::Fx;
+use crate::grow::{body, Desk};
 use crate::hand::Hand;
 use crate::lines::Say;
 use crate::memory::Memory;
@@ -16,13 +17,16 @@ use crate::synth::{Cue, Sound};
 use crate::util::{Bags, Now, Rng};
 use glam::{Vec2, Vec3};
 
+pub mod account;
 pub mod away;
 pub mod big;
 pub mod brood;
+pub mod care;
 pub mod carry;
 pub mod catch;
 pub mod ceiling;
 pub mod daily;
+pub mod deliver;
 pub mod edge;
 pub mod feed;
 pub mod follow;
@@ -33,11 +37,14 @@ pub mod idle;
 pub mod keys;
 pub mod leap;
 pub mod meet;
+pub mod molt;
+pub mod notebook;
 pub mod pond;
 pub mod react;
 pub mod rope;
 pub mod show;
 pub mod sign;
+pub mod skill;
 pub mod sleep;
 pub mod together;
 pub mod trip;
@@ -65,6 +72,8 @@ pub struct Ctx<'a> {
     pub sky: &'a mut weather::Weather,
     /// The calendar beside it, while the year turns.
     pub year: &'a mut Option<year::Year>,
+    /// What acts leave there for its corner and its album (grow/mod.rs).
+    pub desk: &'a mut Desk,
     pub rng: &'a mut Rng,
     /// Shuffled bags, so that nothing comes twice in a row: `let k = c.bags.draw("cheek", 3, c.rng)`.
     pub bags: &'a mut Bags,
@@ -194,7 +203,7 @@ impl Ctx<'_> {
     /// `unit`, once it has grown (or shrunk) to its size on this screen: with that a scene measures whether there is room
     /// for it. On the web page everything is smaller in the games, and it is still on its way there when they begin.
     pub fn full(&self) -> f32 {
-        full(self.settings, &self.area)
+        full(self.settings, &self.area, body::size(&self.memory.grow))
     }
     /// The side (1: the right of the picture, -1: the left) for a scene that reaches so far on that side, and so far on the
     /// other one (duck units): the one on which more of it is on the screen. If that makes no difference, chance decides.
@@ -491,6 +500,7 @@ pub trait Act {
 /// Starts an act by its name: for the studio, for tests, for the page's buttons. `with` is up to the act.
 pub fn by_name(name: &str, with: &str) -> Option<Box<dyn Act>> {
     Some(match name {
+        "account" => Box::new(account::Account::new(if with == "count" { "grow.count" } else { "grow.first" })),
         "idle" => Box::new(idle::Idle::default()),
         "gesture" => return gesture::by_name(with),
         "react" => return react::by_name(with),

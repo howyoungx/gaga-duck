@@ -1,6 +1,7 @@
 //! What is kept from one day to the next: lines of `name value`. Unknown lines are passed over, missing ones are fine,
 //! and a value that cannot be is as good as missing: whatever has happened to the file, the duck lives.
 use crate::acts::together;
+use crate::grow::{self, Grow, Moment, Page};
 use crate::mood::{SMALL, WAIT};
 use crate::pet::{Pet, Settings};
 use crate::pond::{Trip, LETTERS};
@@ -31,6 +32,18 @@ fn range(k: &str) -> (f64, f64) {
         "trip.total" => (1.0, 3600.0),
         "trip.letter" => (0.0, LETTERS.len() as f64 - 1.0),
         "trip.marks" => (0.0, 15.0),
+        "grow.id" => (1.0, ((1u64 << 50) - 1) as f64),
+        "grow" | "grow.young" | "grow.owes" | "nest" => (0.0, 1.0),
+        "grow.stage" => (0.0, 2.0),
+        "grow.got" => (0.0, 7.0),
+        "grow.did" => (0.0, u32::MAX as f64),
+        "grow.day" | "grow.up" | "grow.days" | "class.day" | "ail.day" => (0.0, 1e6),
+        "pea.made" | "pea.spent" => (0.0, 1e9),
+        "pea.today" => (0.0, grow::PEAS as f64),
+        "own" | "set" => (0.0, 63.0),
+        "class" => (0.0, 12.0),
+        "ail" => (1.0, 3.0),
+        "page" | "moment" => (1.0, 1e13),
         "leave.bath" | "leave.gym" => (0.0, 1e10),
         _ if ["did.", "far.", "step."].iter().any(|w| k.starts_with(w)) => (0.0, 1e9),
         // Unix seconds, up to the year 2286.
@@ -147,11 +160,51 @@ impl Pet {
         if m.wear > 0 {
             put("wear", m.wear.to_string());
         }
+        let g = &m.grow;
+        put("grow", "1".into());
+        if g.id > 0 {
+            put("grow.id", g.id.to_string());
+        }
+        put("grow.young", (g.young as u8).to_string());
+        put("grow.up", g.up.to_string());
+        put("grow.stage", g.stage.to_string());
+        put("grow.day", g.day.to_string());
+        put("grow.got", g.got.to_string());
+        put("grow.did", g.did.to_string());
+        put("grow.days", g.days.to_string());
+        put("grow.owes", (g.owes as u8).to_string());
+        put("pea.made", g.made.to_string());
+        put("pea.spent", g.spent.to_string());
+        put("pea.today", g.today.to_string());
+        for k in &g.own {
+            put("own", k.to_string());
+        }
+        for k in &g.set {
+            put("set", k.to_string());
+        }
+        put("nest", (g.out as u8).to_string());
+        put("class", g.class.to_string());
+        put("class.day", g.class_day.to_string());
+        if let Some((what, until)) = g.ail {
+            put("ail", what.to_string());
+            put("ail.until", until.to_string());
+        }
+        put("ail.day", g.ail_day.to_string());
+        for q in &g.pages {
+            put("page", (q.day as u64 * 10_000_000 + q.what as u64 * 10_000 + q.n as u64).to_string());
+        }
+        for q in &g.moments {
+            put("moment", (q.day as u64 * 1_000_000 + q.kind as u64 * 1000 + q.wear as u64 * 10 + q.stage as u64).to_string());
+        }
         for v in &m.souvenirs {
             put("souvenir", v.to_string());
         }
         if let Some(k) = m.gift {
             put("gift", k.to_string());
+        }
+        for line in &m.grow.spare {
+            o.push_str(line);
+            o.push('\n');
         }
         o
     }
@@ -164,12 +217,21 @@ impl Pet {
         self.memory.trip = None;
         self.memory.gift = None;
         self.memory.wear = 0;
+        self.memory.grow = Grow::default();
+        let mut grown = false;
         self.mood.small.clear();
         self.mood.meals.clear();
         self.mood.games.clear();
         // The last line has no end: it was cut off, and its number may be half a number.
         let whole = text.rfind('\n').map_or("", |end| &text[..end]);
         for line in whole.lines() {
+            if line.starts_with("x.") {
+                let spare = &mut self.memory.grow.spare;
+                if spare.len() < grow::SPARE.0 && line.len() <= grow::SPARE.1 {
+                    spare.push(line.into());
+                }
+                continue;
+            }
             let Some((k, v)) = line.split_once(' ') else { continue };
             let Ok(n) = v.trim().parse::<f64>() else { continue };
             let (low, high) = range(k);
@@ -256,6 +318,36 @@ impl Pet {
                 "balk.meek" => m.sulks.meek = n,
                 "leave.bath" => m.leave[0] = n,
                 "leave.gym" => m.leave[1] = n,
+                "grow" => grown = true,
+                "grow.id" => m.grow.id = n as u64,
+                "grow.young" => m.grow.young = n > 0.0,
+                "grow.up" => m.grow.up = n as u32,
+                "grow.stage" => m.grow.stage = n as u8,
+                "grow.day" => m.grow.day = n as u32,
+                "grow.got" => m.grow.got = n as u8,
+                "grow.did" => m.grow.did = n as u32,
+                "grow.days" => m.grow.days = n as u32,
+                "grow.owes" => m.grow.owes = n > 0.0,
+                "pea.made" => m.grow.made = n as u32,
+                "pea.spent" => m.grow.spent = n as u32,
+                "pea.today" => m.grow.today = n as u8,
+                "own" => m.grow.gain(n as u8),
+                "set" if m.grow.set.len() < grow::SHOWN && !m.grow.set.contains(&(n as u8)) => m.grow.set.push(n as u8),
+                "nest" => m.grow.out = n > 0.0,
+                "class" => m.grow.class = n as u8,
+                "class.day" => m.grow.class_day = n as u32,
+                // (Without the line that follows it, it has nothing.)
+                "ail" => m.grow.ail = Some((n as u8, 0.0)),
+                "ail.until" => m.grow.ail = m.grow.ail.map(|a| (a.0, n)),
+                "ail.day" => m.grow.ail_day = n as u32,
+                "page" if m.grow.pages.len() < grow::PAGES => {
+                    let n = n as u64;
+                    m.grow.pages.push(Page { day: (n / 10_000_000) as u32, what: (n / 10_000 % 1000) as u16, n: (n % 10_000) as u16 });
+                }
+                "moment" if m.grow.moments.len() < grow::MOMENTS => {
+                    let n = n as u64;
+                    m.grow.moments.push(Moment { day: (n / 1_000_000) as u32, kind: (n / 1000 % 1000) as u16, wear: (n / 10 % 100) as u8, stage: (n % 10) as u8 });
+                }
                 _ => {
                     // (Of something they could do together in another version nothing is kept.)
                     let Some((what, Some(i))) = k.split_once('.').map(|(what, name)| (what, together::find(name))) else { continue };
@@ -273,6 +365,15 @@ impl Pet {
                 }
             }
         }
+        if !grown {
+            // From before there was any of that.
+            let spare = std::mem::take(&mut self.memory.grow.spare);
+            self.memory.grow = Grow { spare, ..Grow::of_old(&self.memory) };
+        }
+        let g = &mut self.memory.grow;
+        g.ail = g.ail.filter(|a| a.1 > 0.0);
+        g.pages.sort_by_key(|q| q.day);
+        g.pages.dedup_by_key(|q| q.day);
         // Nights nobody can choose in the menu: it would sleep all day, or never.
         let s = &mut self.settings;
         if !(300..=810).contains(&((s.wake + 1440 - s.bed) % 1440)) {

@@ -62,6 +62,8 @@ impl Pet {
             self.act.props(&mut self.rig, &cam);
             if self.act.shows_duck() {
                 self.dress.draw(&mut self.rig, &cam);
+                self.looks.body.draw(&mut self.rig, &cam);
+                self.looks.care.draw(&mut self.rig, &cam);
             }
             if let Some(s) = &show {
                 s.draw(&mut self.rig, &cam);

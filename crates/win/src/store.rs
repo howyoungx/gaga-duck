@@ -39,6 +39,8 @@ impl Trouble {
     pub fn words(self) -> &'static str {
         match self {
             Trouble::Full => "电脑的盘满了，新的事存不下来",
+            Trouble::Shut if cfg!(target_os = "macos") => "新的事存不下来：写不进 资源库/Application Support/GAGA",
+            Trouble::Broken if cfg!(target_os = "macos") => "以前的存档读不出来了，原件在 资源库/Application Support/GAGA",
             Trouble::Shut => r"新的事存不下来：写不进 %APPDATA%\GAGA",
             Trouble::Broken => r"以前的存档读不出来了，原件在 %APPDATA%\GAGA",
         }

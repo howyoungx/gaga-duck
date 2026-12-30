@@ -1,0 +1,55 @@
+# Builds GAGA.app for both kinds of Mac on a real one, opens it there, and brings home the zip file, pictures and what it said.
+#   gh workflow run mac.yml                    from any branch; a push to the branch "mac" does the same
+#   gh run download --name GAGA-mac            the zip file people download
+#   gh run download --name mac-look            pictures: its own, and the whole screen where that computer allows it
+name: Mac 版
+on:
+  push:
+    branches: [mac]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: mac-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  RUST: 1.101.0
+jobs:
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: 工具链
+        run: |
+          rustup toolchain install "$RUST" --profile minimal --no-self-update -t aarch64-apple-darwin -t x86_64-apple-darwin
+          rustup default "$RUST"
+      - name: 编出 GAGA.app
+        run: tools/mac.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: GAGA-mac
+          path: site/GAGA-mac.zip
+          retention-days: 14
+      - name: 打开它，看一眼
+        run: |
+          mkdir -p look app; ditto -x -k site/GAGA-mac.zip app
+          sw_vers; uname -m; lipo -archs app/GAGA.app/Contents/MacOS/GAGA; codesign -dv app/GAGA.app 2>&1 || true
+          for pass in "still:" "gym:160" "tug:166"; do
+            name=${pass%%:*}; mkdir -p "look/$name"
+            GAGA_LOOK="$PWD/look/$name" GAGA_DO="${pass#*:}" app/GAGA.app/Contents/MacOS/GAGA >"look/$name/said.txt" 2>&1 & p=$!
+            sleep 8; screencapture -x "look/$name/screen.png" || true; ps -o rss=,%cpu= -p $p | tee -a "look/$name/said.txt" || true
+            for i in $(seq 60); do kill -0 $p 2>/dev/null || break; sleep 1; done
+            if kill -0 $p 2>/dev/null; then echo "still there after a minute" | tee -a "look/$name/said.txt"; kill -9 $p; fi
+            code=0; wait $p || code=$?; echo "$name: ended with $code" | tee -a look/ends.txt
+          done
+          cp ~/Library/Logs/DiagnosticReports/GAGA* look/ 2>/dev/null || true
+          ! grep -v 'ended with 0$' look/ends.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: mac-look
+          path: look
+          retention-days: 7

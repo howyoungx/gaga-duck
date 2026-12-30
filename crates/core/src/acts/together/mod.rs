@@ -20,7 +20,7 @@ mod balk;
 mod beside;
 pub mod fit;
 #[allow(dead_code)] // (Until the first deed that needs it.)
-mod grab;
+pub(crate) mod grab;
 #[allow(dead_code)]
 mod heft;
 pub mod huff;
@@ -28,11 +28,12 @@ pub mod huff;
 mod ink;
 mod mark;
 #[allow(dead_code)]
-mod nudge;
+pub(crate) mod nudge;
 mod pad;
 #[cfg(test)]
 mod scene;
-mod stop;
+#[allow(dead_code)]
+pub(crate) mod stop;
 mod stub;
 #[allow(dead_code)]
 mod tale;
@@ -49,7 +50,8 @@ mod cake;
 mod sing;
 mod pump;
 mod bowls;
-mod photo;
+pub(crate) mod photo;
+pub mod school;
 
 pub use balk::{says_no, ways, NAME as BALK};
 pub(crate) use balk::{asked, pouts, Pout};
@@ -124,7 +126,7 @@ const NONE: Deed = Deed {
 };
 
 /// All of them, as they stand in the menu. Those that are still being made stand at the end, behind the first `READY`: nobody gets
-/// to see them.
+/// to see them. New ones come last: diary and album (grow/mod.rs) know them by their place.
 const ALL: &[Deed] = &[
     gym::DEED,
     read::DEED,
@@ -139,8 +141,10 @@ const ALL: &[Deed] = &[
     pump::DEED,
     bowls::DEED,
     photo::DEED,
+    school::DEED,
 ];
-const READY: usize = 13;
+// (School has a switch of its own.)
+const READY: usize = 13 + school::READY as usize;
 // (The unit tests know them all: they borrow one to try what all have in common.)
 pub const DEEDS: &[Deed] = ALL.split_at(if cfg!(test) { ALL.len() } else { READY }).0;
 const _: () = assert!(DEEDS.len() <= SLOTS);
