@@ -6,6 +6,7 @@
 use super::keys::{k, osc};
 use super::walk::{Legs, Walk, CALM};
 use super::{gesture, rope::Rope, together, Act, Ctx, Flow};
+use crate::grow::temper;
 use crate::look;
 use crate::mood::Band;
 use crate::pet::Pet;
@@ -86,8 +87,14 @@ pub fn pick(p: &mut Pet) -> Option<Box<dyn Act>> {
 const PRACTISES: f32 = 0.25;
 fn lot(p: &mut Pet) -> Option<&'static str> {
     let (now, last) = (p.now, p.brain.film);
-    let mut draw = || p.bags.draw("big", BAG.len(), &mut p.rng);
-    let i = (0..2 * BAG.len()).map(|_| draw()).find(|&i| BAG[i] != last && suits(BAG[i], now))?;
+    // (What it leans to most comes whenever it is drawn, and all the rest so much more seldom.)
+    let leans = BAG.iter().map(|n| temper::leans(&p.memory, n)).collect::<Vec<_>>();
+    let most = leans.iter().copied().fold(0.0, f32::max);
+    let mut draw = || {
+        let i = p.bags.draw("big", BAG.len(), &mut p.rng);
+        (i, leans[i] >= most || p.rng.chance(leans[i] / most))
+    };
+    let i = (0..2 * BAG.len()).map(|_| draw()).find(|&(i, may)| may && BAG[i] != last && suits(BAG[i], now))?.0;
     p.brain.film = BAG[i];
     // A bag for each of them, too: so nobody has bad luck for months.
     let rare = p.bags.draw(RARE[i], SELDOM, &mut p.rng) == 0;

@@ -74,8 +74,46 @@ const FINE: &[(&str, f64, f64, &str)] = &[
     ("the end of do read,hat with the pointer", 28.68, 28.83, "plop, and its face looks out of the mouth of the fish"),
     ("the end of do hide,chicks", 19.85, 20.00, "it goes from one place to another behind its cloud, which is as white as its down"),
     ("egg", 2.85, 3.00, "it turns round in its egg, and the shell before it is as good as white there"),
+    ("do photo,best", 18.30, 18.50, SHOOTS),
+    ("do photo,best", 21.30, 21.45, SHOOTS),
+    ("do photo,best", 24.25, 24.40, SHOOTS),
+    ("do photo,best", 27.22, 27.38, SHOOTS),
+    ("the end of do photo,nice", 24.25, 24.40, SHOOTS),
+    ("the end of do photo,nice", 27.22, 27.38, SHOOTS),
+    ("balk bowls.stack,bowls", 0.25, 0.55, "a bowl lands on its head, and one more, and pushes that down"),
+    ("balk bowls.stack,bowls", 2.35, 2.50, "a bowl lands on its head, and one more, and pushes that down"),
+    ("do pump,leak", 16.95, 17.15, "the hose drops out of its beak"),
+    ("do pump,leak", 18.95, 19.15, "the hose drops out of its beak"),
+    ("the end of do pump,hic", 30.50, 30.65, "its curl was full of air, and bursts"),
+    ("balk bike.tyre,bike", 4.18, 4.32, KNOCKS),
+    ("do bike,sits", 19.20, 19.35, "it sees that nobody holds it any more"),
+    ("do cake,dot", 6.65, 6.80, "it lands on the dough with its behind"),
+    ("do cake,dot", 43.50, 43.65, LAUGHS),
+    ("the end of do cake,flat", 44.10, 44.25, LAUGHS),
+    ("do sing,runs", 25.00, 25.15, "the note runs right under its beak"),
+    ("do school,back", 2.75, 2.90, CHALK),
+    ("do school,back", 36.45, 36.60, CHALK),
+    ("the end of do school,nap", 36.45, 36.60, CHALK),
+    ("balk deaf,school", 5.35, 5.50, CHALK),
+    ("balk peeks,school", 5.35, 5.50, CHALK),
+    ("balk deflates,school", 5.05, 5.20, CHALK),
+    ("care 3", 12.20, 13.40, "it laughs so that all of it shakes"),
+    ("do cake,flat is cut short after 6", 5.95, 6.10, LEAPS),
+    ("do cake,dot is cut short after 9", 8.95, 9.10, LEAPS),
+    ("do cake,dot is cut short after 12", 11.95, 12.10, LEAPS),
+    ("do cake,dot is cut short after 18", 17.95, 18.10, LEAPS),
+    ("do bike,sits is cut short after 26", 25.95, 26.10, LEAPS),
+    ("do bike,brakes is cut short after 26", 25.95, 26.10, LEAPS),
     ("food 4 is held at 2.8, 1.6", 3.78, 3.93, "it stretches its neck, and gets there with three pixels in a picture"),
+    ("visit", 0.50, 1.15, "somebody knocks at the door, and it shakes"),
+    ("visit peek+corn", 24.10, 24.25, KNOCKS),
+    ("plate", 0.95, 1.05, KNOCKS),
+    ("claw task_failed", 4.45, 4.60, KNOCKS),
 ];
+const SHOOTS: &str = "that is the shutter: the corners of the finder light up";
+const LEAPS: &str = "it leaps up, as fast as it can, and in the first picture of that it is cut short";
+const LAUGHS: &str = "the red dot is there, and the chicks burst out laughing";
+const CHALK: &str = "there is something else on the board now";
 /// (Whatever the bubble hangs over pushes it aside at once: it never covers the curl.)
 const KNOCKS: &str = "it straightens up, and the curl on its head knocks against the bubble";
 
@@ -721,6 +759,18 @@ fn films() -> Vec<Vec<Film>> {
             all.push(films);
         }
     }
+    // What came with its growing up: its accounts, its notebook, what it has learnt at school, and what is done about its small complaints.
+    all.push(of("account", &["", "count"], 12.0));
+    all.extend([vec![whole("notebook", "", 40.0)], vec![whole("notebook", "album", 40.0)], vec![whole("notebook", "sits", 40.0)]]);
+    all.push(of("skill", &["signs", "pea", "teaches", "muscle", "curl", "glasses"], 12.0));
+    all.push(of("care", &["come1", "1", "1,sneeze", "back"], 25.0));
+    all.push(of("care", &["come2", "2", "come3", "3"], 25.0));
+    // Its door plate and the book of its guests; who comes to see it; its slips; and a call from a program.
+    all.extend(["", "over", "open", "new"].map(|w| vec![whole("plate", w, 45.0)]));
+    all.push(of("guests", &[""], 45.0));
+    all.extend(["mirror", "back:lanky", "corn:fluff", "peek+corn", "inside:cat", "corn:robot", ":box3"].map(|w| vec![whole("visit", w, 60.0)]));
+    all.push(of("post", &["sends", "reply", "eats", "home", "not", "no"], 20.0));
+    all.push(of("claw", &["on", "task_done:1", "task_failed:1", "need_you:1", "refused:1", "bow:1", "hop:1"], 14.0));
     all.push(vec![pressed("rope", "", 1.2, false), pressed("gloom", "", 8.3, true)]);
     all.push([0.05, 0.10, 0.15, 0.20].map(|t| cut_after_a_hop(t, id::EAT + 1)).into());
     // With its head in the water; and on its way to bed.
@@ -802,12 +852,14 @@ fn nothing_jumps() {
 fn every_act_is_looked_at() {
     // Every film ends with the first one; the others are only for the studio.
     let left_out = ["idle", "show", "fit"];
+    // (Nothing is in these yet: as soon as there is, they are to be looked at, too.)
+    let empty = |n: &str| ["habit", "recall", "keeps"].contains(&n) && acts::by_name(n, "").is_none();
     let text = include_str!("../src/acts/mod.rs");
     let text = text.split_once("pub fn by_name").unwrap().1.split_once("_ => return None").unwrap().0;
     let mut names: Vec<&str> = text.lines().filter_map(|l| l.trim().strip_prefix('"')?.split_once('"').map(|n| n.0)).collect();
     names.dedup();
     assert!(names.len() > 30, "{names:?}");
     let films: Vec<String> = films().into_iter().flatten().map(|f| f.0.replace("trip", "leave away back")).collect();
-    let missing: Vec<&str> = names.into_iter().filter(|n| !left_out.contains(n) && !films.iter().any(|f| f.split(' ').any(|w| w == *n))).collect();
+    let missing: Vec<&str> = names.into_iter().filter(|n| !left_out.contains(n) && !empty(n) && !films.iter().any(|f| f.split(' ').any(|w| w == *n))).collect();
     assert!(missing.is_empty(), "nobody looks at {missing:?}");
 }

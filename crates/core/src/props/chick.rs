@@ -214,6 +214,30 @@ impl Chick {
         }
     }
 
+    /// It gets from how it stands to how `to` stands, half of the way every `tau` seconds or so (its feet go with the beat of `to`).
+    pub fn nears(&mut self, to: &Chick, tau: f32, dt: f32) {
+        let k = 1.0 - (-dt / tau).exp();
+        let f = |a: f32, b: f32| a + (b - a) * k;
+        let two = |a: [f32; 2], b: [f32; 2]| [f(a[0], b[0]), f(a[1], b[1])];
+        *self = Chick {
+            at: self.at.lerp(to.at, k),
+            yaw: f(self.yaw, to.yaw),
+            roll: f(self.roll, to.roll),
+            pitch: f(self.pitch, to.pitch),
+            squash: f(self.squash, to.squash),
+            wing: two(self.wing, to.wing),
+            reach: two(self.reach, to.reach),
+            beak: f(self.beak, to.beak),
+            wide: f(self.wide, to.wide),
+            look: self.look.lerp(to.look, k),
+            stride: f(self.stride, to.stride),
+            head: self.head.lerp(to.head, k),
+            flap: self.flap.lerp(to.flap, k),
+            air: f(self.air, to.air),
+            ..*to
+        };
+    }
+
     /// The tip of a wing, on the stage: a rope's end goes here.
     pub fn tip(&self, wing: usize) -> Vec3 {
         let j = self.joints();

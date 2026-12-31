@@ -28,10 +28,12 @@ pub struct Balks {
     k: f32,
     gone: f32,
     packs: bool,
+    /// How much of a face the dough has.
+    face: f32,
 }
 pub fn balk(way: Way) -> Box<dyn Act> {
     LEFT.set(None);
-    Box::new(Balks { way, set: Set::new(), dough: Dough::HERE, k: 0.0, gone: 0.0, packs: false })
+    Box::new(Balks { way, set: Set::new(), dough: Dough::HERE, k: 0.0, gone: 0.0, packs: false, face: 1.0 })
 }
 impl Act for Balks {
     fn name(&self) -> &'static str {
@@ -101,6 +103,12 @@ impl Act for Balks {
             }
         }
         LEFT.set(Some(c.now.unix));
+        self.face = 1.0 - smooth(long - 0.30, long - 0.05, t);
+        if self.way == Way::Twin {
+            // (It sinks back into its tub, and was only dough.)
+            self.dough.high = lerp(Dough::HERE.high, self.dough.high, self.face);
+            self.dough.dent = lerp(Dough::HERE.dent, self.dough.dent, self.face);
+        }
         if t > long { Flow::Done } else { Flow::Stay }
     }
     fn pack(&mut self, dt: f32) -> bool {
@@ -140,10 +148,10 @@ impl Act for Balks {
         }
         self.set.draw(rig, vec3(0.0, 0.0, LANE), 0.0, self.k, cam);
         self.dough.draw(rig, cam);
-        if self.way == Way::Twin {
+        if self.way == Way::Twin && self.face > 0.02 {
             let d = &self.dough;
             let up = (d.high - d.dent * 0.8) * d.size;
-            things::likeness(rig, d.at + vec3(d.sway * (up + d.high), up, 0.0), 0.0, d.size, cam);
+            things::likeness(rig, d.at + vec3(d.sway * (up + d.high), up, 0.0), 0.0, d.size * self.face, cam);
         }
     }
 }

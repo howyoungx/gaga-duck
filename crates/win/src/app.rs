@@ -7,7 +7,9 @@
 //!
 //! All of it happens on one thread, in beats: first what people do, then time goes on, then the picture. Windows may
 //! also call us in the middle of a beat. What it says then is only noted, and the next beat sees to it.
+use crate::claw;
 use crate::clip;
+use crate::drop;
 use crate::help;
 use crate::measure::{self, Meter, Tidy};
 use crate::one::{self, answer, called, Answer, Called, CALL, CLASS, QUIT, VERSION};
@@ -21,6 +23,7 @@ use crate::store::{Kept, Store, Trouble};
 use crate::tray::{self, Icon, Tray, TRAY};
 use crate::wide;
 use crate::window::{Layer, Past};
+use gaga_core::acts::post;
 use gaga_core::glam::Vec2;
 use gaga_core::lines::Say;
 use gaga_core::menu::{id, Item};
@@ -28,6 +31,7 @@ use gaga_core::pet::{Area, Ask, Cursor, Pet, Pointer, World};
 use gaga_core::portrait::Copied;
 use gaga_core::rig::Rig;
 use gaga_core::text;
+use gaga_core::town::{claws, Mail};
 use gaga_core::util::Now;
 use std::cell::{Cell, RefCell};
 use std::io::Write;
@@ -151,6 +155,9 @@ struct App {
     look_at: f64,
     chores_at: f64,
     save_at: f64,
+    /// When it listens for other programs next, if people let those call it. Words can be dropped on it (its plate hangs).
+    claw_at: f64,
+    hung: bool,
     /// It has begun anew, because nothing of what it had kept could be read.
     lost: bool,
     /// What people should know about its memory, and what of that it has told them.
@@ -228,6 +235,10 @@ impl App {
         // One that only passes will not press.
         if self.near && t - self.hovers.0 > 0.12 && t - self.hovers.1 < 0.5 && self.volume() > 0.0 {
             self.player.warm();
+        }
+        if self.pet.settings.claw && claws(&self.pet) && t >= self.claw_at {
+            self.claw_at = t + 0.5;
+            claw::tend(&mut self.pet, &folder());
         }
         self.pet.tick(dt, date());
         // When it has gone in among the reeds, they are still there for a moment. A click on them is for the program behind.
@@ -362,6 +373,10 @@ impl App {
         }
         self.saving = on_battery() || unsafe { GetSystemMetrics(SM_REMOTESESSION) } != 0;
         self.remember(t);
+        let hung = drop::READY && self.pet.memory.town.hung();
+        if std::mem::replace(&mut self.hung, hung) != hung {
+            drop::watch(self.body.hwnd, hung);
+        }
         let icon = if self.pet.gone().is_some() { Icon::Nest } else { Icon::Duck };
         let tip = match self.trouble {
             _ if self.pet.hidden => "GAGA 藏好了，点一下就回来".to_string(),
@@ -431,6 +446,10 @@ impl App {
             Ask::Copy => {
                 let done = clip::put(self.hub, &self.pet.portrait(1.0));
                 self.pet.copied(if done { Copied::Clipboard } else { Copied::Nowhere });
+            }
+            Ask::Link => {
+                let done = clip::words(self.hub, &self.pet.link());
+                self.pet.linked(done);
             }
             Ask::Hide => {
                 self.pet.hidden = true;
@@ -677,6 +696,28 @@ impl App {
         self.display.off = false;
         self.pet.command(if seen { id::HIDE } else { id::SHOW });
     }
+}
+
+/// Words are dragged over it (`yes`), or away again (drop.rs).
+pub fn nears(yes: bool) {
+    with(|a| {
+        a.touched = clock();
+        post::nears(&mut a.pet, yes);
+    });
+    hurry();
+}
+/// People have dropped these words on it (drop.rs). False: nothing in them for the duck.
+pub fn mailed(text: &str) -> bool {
+    let done = with(|a| {
+        a.touched = clock();
+        let taken = a.pet.mail(text) != Mail::Shut;
+        if !taken {
+            post::refuses(&mut a.pet);
+        }
+        taken
+    });
+    hurry();
+    done == Some(true)
 }
 
 fn spot(p: POINT) -> Vec2 {
@@ -932,7 +973,7 @@ fn old_screen(text: &str) -> Option<Screen> {
     Some(Screen { name: String::new(), full, clear: full, area: Area { x, y, w, h, scale: 1.0 } })
 }
 
-fn folder() -> PathBuf {
+pub fn folder() -> PathBuf {
     std::env::var_os("APPDATA").map_or_else(std::env::temp_dir, PathBuf::from).join("GAGA")
 }
 
@@ -1002,6 +1043,7 @@ pub fn run() {
         let mut pet = Pet::with(rig.wait(), GetTickCount64() ^ (GetCurrentProcessId() as u64) << 32, date());
         // Here people live with it: whoever comes out of its egg grows up with them.
         pet.raises = true;
+        pet.can_claw = true;
         if !screens.is_empty() {
             pet.areas = screens.iter().map(|s| s.area).collect();
         }
@@ -1025,7 +1067,7 @@ pub fn run() {
             lost: kept == Kept::Broken, trouble: None, told: Vec::new(),
             strength: 0.0, cost: 0.0, calm: false, tidy: Tidy::default(), buried: false, meter: measure::wanted(std::env::args()).map(|s| Meter::new(clock(), s)),
             pointer: zeroed(), paw: Paw::default(), near: false, hovers: (0.0, 0.0), touched: f64::MIN, clicked: f64::MIN, closed: f64::MIN, through: None, keys: None,
-            quit_by: None, leaving: false,
+            quit_by: None, leaving: false, claw_at: 0.0, hung: false,
         };
         APP.with(|a| *a.borrow_mut() = Some(app));
 

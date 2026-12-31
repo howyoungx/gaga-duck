@@ -52,11 +52,12 @@ struct Kit {
     middle: Vec3,
     hinge: (Vec3, Vec3),
 }
-thread_local!(static KIT: RefCell<Option<Kit>> = const { RefCell::new(None) });
+// (Two at most: that of our duck, and that of its guest.)
+thread_local!(static KITS: RefCell<Vec<Kit>> = const { RefCell::new(Vec::new()) });
 
 /// Nobody wears it any more: gives its room back.
 pub fn forget() {
-    KIT.with_borrow_mut(|k| *k = None);
+    KITS.with_borrow_mut(|k| *k = Vec::new());
 }
 /// It goes over the top of its head: the curl comes out of it.
 pub fn lifts(what: usize) -> f32 {
@@ -79,11 +80,15 @@ pub fn draw(rig: &mut Rig, cam: &Cam, what: usize, s: &Sits) {
     if s.on <= 0.0 {
         return;
     }
-    KIT.with_borrow_mut(|k| {
-        if k.as_ref().is_none_or(|k| k.what != what) {
-            *k = Some(Kit::make(rig.flesh(Part::Skin), what));
-        }
-        let k = k.as_ref().unwrap();
+    KITS.with_borrow_mut(|all| {
+        let i = all.iter().position(|k| k.what == what).unwrap_or_else(|| {
+            if all.len() > 1 {
+                all.remove(0);
+            }
+            all.push(Kit::make(rig.flesh(Part::Skin), what));
+            all.len() - 1
+        });
+        let k = &all[i];
         let hook = if neck(what) { Hook::Chest } else { Hook::Crown };
         let (turn, axes) = (Mat3::from(rig.snug(hook).matrix3), Mat3::from(rig.hook(hook).matrix3));
         let skin: Vec<Vec3> = rig.now(Part::Skin, cam).collect();

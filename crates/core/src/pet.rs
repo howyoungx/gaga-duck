@@ -24,6 +24,7 @@ use crate::rig::{Cam, Part, Region, Rig, TILT};
 use crate::soft::{Feel, Node, Soft, JELLY};
 use crate::synth::{Cue, Throat};
 use crate::touch::Press;
+use crate::town::{card::{Paper, Slip}, guest::{self, Guest}};
 use crate::util::{glide, lerp, smooth, Bags, Now, Rng};
 use glam::{Vec2, Vec3};
 use std::f32::consts::{PI, TAU};
@@ -86,6 +87,8 @@ pub enum Ask {
     Keys(bool),
     /// Put its `portrait` on the clipboard, and tell it how that went (`copied`).
     Copy,
+    /// Put its `link` on the clipboard, as text, and tell it how that went (`linked`).
+    Link,
 }
 
 /// What people can choose, and what stays from day to day.
@@ -109,11 +112,13 @@ pub struct Settings {
     pub clingy: u8,
     /// How often it talks back before it does what they want: 0 never, 1 now and then, 2 often.
     pub sass: u8,
+    /// Other programs on this computer may call it (town/claw.rs).
+    pub claw: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { size: 1, sound: true, volume: 1.0, bed: 22 * 60 + 30, wake: 7 * 60 + 30, roam: true, talk: true, autostart: false, clingy: 1, sass: 1 }
+        Settings { size: 1, sound: true, volume: 1.0, bed: 22 * 60 + 30, wake: 7 * 60 + 30, roam: true, talk: true, autostart: false, clingy: 1, sass: 1, claw: false }
     }
 }
 
@@ -234,6 +239,14 @@ pub struct Pet {
     pub(crate) nest: Option<Nest>,
     /// Whoever comes out of its egg here is small, and is brought up (grow/body.rs). Said before `begin`.
     pub raises: bool,
+    /// A second duck, that has come to see it (town/guest.rs), and the sheet that is drawn on before both of them are on one.
+    pub guest: Option<Guest>,
+    other: Option<Canvas>,
+    /// The slip it has written for its last guest; the last paper that somebody has given it; and the one that is on its way to the
+    /// clipboard (town/mod.rs).
+    pub slip: Option<Slip>,
+    pub(crate) caller: Option<Paper>,
+    pub(crate) letter: Option<Paper>,
     pub(crate) seen: grow::Seen,
     pub(crate) desk: Desk,
     pub(crate) looks: Looks,
@@ -285,6 +298,10 @@ pub struct Pet {
     pub(crate) awake: [Eye; 2],
     /// It may ask whether it should start with the computer. (A page cannot.)
     pub can_autostart: bool,
+    /// The program around us can let others on this computer call it. (A page cannot.)
+    pub can_claw: bool,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) line: crate::town::claw::Line,
     pub means: Means,
     /// Seconds since the last picture of it, by the clock on the wall; None: this act has not been drawn yet. And for how long
     /// nobody could have seen one (`World::hush`).
@@ -392,6 +409,11 @@ impl Pet {
             year: None,
             nest: None,
             raises: false,
+            guest: None,
+            other: None,
+            slip: None,
+            caller: None,
+            letter: None,
             seen: Default::default(),
             desk: Desk::default(),
             looks: Looks::default(),
@@ -425,6 +447,9 @@ impl Pet {
             promised: None,
             awake: [Eye::OPEN; 2],
             can_autostart: true,
+            can_claw: false,
+            #[cfg(not(target_arch = "wasm32"))]
+            line: Default::default(),
             means: Means::default(),
             dark: None,
             hushed: 0.0,
@@ -457,6 +482,7 @@ impl Pet {
     pub fn present(&mut self) {
         let small = self.memory.grow.stage();
         self.memory = self.real();
+        self.desk.ahead = false;
         self.seen.on = false;
         let Some(b) = self.before.take() else { return };
         self.bubble.hush();
@@ -512,8 +538,10 @@ impl Pet {
             knows: m.knows & !Memory::WISHED | was.knows & Memory::WISHED,
             today: if m.touched > was.touched { today(now) } else { was.today },
             pinches: if m.touched > was.touched { was.pinched(now) + (m.touched - was.touched) } else { was.pinches },
-            // (Paid is paid; it has not grown by that hour, and nothing has happened.)
-            grow: Grow { spent: m.grow.spent, own: m.grow.own.clone(), set: m.grow.set.clone(), out: m.grow.out, ..was.grow.clone() },
+            // (Its name is its name, and whoever was there was there.)
+            town: m.town.clone(),
+            // (Paid is paid; it has not grown by that hour, and nothing has happened. Of what it will have in a year nothing is real.)
+            grow: if self.desk.ahead { was.grow.clone() } else { Grow { spent: m.grow.spent, own: m.grow.own.clone(), set: m.grow.set.clone(), out: m.grow.out, ..was.grow.clone() } },
             ..was.clone()
         }
     }
@@ -568,7 +596,7 @@ impl Pet {
 
     /// The program has started: hatches, says hello, sleeps on or is still away, whatever time and memory say.
     pub fn begin(&mut self) {
-        (self.sign, self.pines, self.worn, self.keeps) = (None, Pines::default(), [None, None], None);
+        (self.sign, self.pines, self.worn, self.keeps, self.guest) = (None, Pines::default(), [None, None], None, None);
         let off = self.now.unix - self.mood.last;
         self.memory.turns(self.now.later(-off), self.now);
         self.off = off.max(0.0);
@@ -849,6 +877,7 @@ impl Pet {
         let unit = self.unit();
         let area = self.area();
         let mut goal = Pose::default();
+        guest::begins(self);
         let mut step = Vec2::ZERO;
         let touches = std::mem::take(&mut self.touches);
         let before = self.cues.len();
@@ -906,6 +935,8 @@ impl Pet {
                 bubble: &mut self.bubble,
                 sign: &mut self.sign,
                 keeps: &mut self.keeps,
+                guest: &mut self.guest,
+                slip: &mut self.slip,
             };
             if waits { Flow::Stay } else { self.act.step(&mut c) }
         };
@@ -1016,6 +1047,7 @@ impl Pet {
         year::tend(self, dt, moved);
         together::tend(self, dt);
         grow::tend(self, dt, moved);
+        guest::tend(self, dt);
         self.bubble.step(dt);
         self.settle_up(dt);
         glide(&mut self.rig.daylight, self.act.daylight(), 0.5, dt);
@@ -1152,7 +1184,7 @@ impl Pet {
             let r = r.room();
             a.with(Room { left: r.left + more(-by.x), right: r.right + more(by.x), up: r.up + more(-by.y), down: r.down + more(by.y) })
         });
-        for s in [self.sky.room(), self.year.as_ref().map(Year::room), self.nest.as_ref().map(Nest::room), self.pad.room(self.spot, self.unit)].into_iter().flatten() {
+        for s in [self.sky.room(), self.year.as_ref().map(Year::room), self.nest.as_ref().map(Nest::room), self.guest.as_ref().map(Guest::room), self.pad.room(self.spot, self.unit)].into_iter().flatten() {
             r = r.with(s);
         }
         r = r.with(self.old);
@@ -1246,6 +1278,20 @@ impl Pet {
         }
         // Nobody sees less, however fine the screen is.
         self.raster.still = 0.2 * scale;
+        // Its guest first, on a sheet of its own; then the same rig is bent for our duck. Nothing of the last picture is of use with that.
+        let host = body::size(&self.memory.grow);
+        let mut other = None;
+        if self.guest.is_some() || self.other.is_some() {
+            self.redraw();
+            other = self.other.take();
+        }
+        if let Some(g) = &self.guest {
+            let c = other.get_or_insert_with(Canvas::default);
+            c.clear(w, h);
+            g.draw(&mut self.rig, &mut self.raster, c, &cam, host, scale);
+        } else if other.take().is_some() {
+            crate::props::dress::forget();
+        }
         self.rig.bend(&self.pose, &self.soft, &cam);
         self.lens = Some(cam);
         self.rig.pin(&self.pose, &self.soft);
@@ -1285,13 +1331,18 @@ impl Pet {
             }
             alone = false;
         }
+        if let (Some(g), Some(c)) = (&self.guest, &other) {
+            if !g.front {
+                self.body.over(c);
+            }
+        }
         let under = self.body.drawn();
         let mut flat = self.body.used();
         let duck = self.act.shows_duck();
         // What moves far has to be drawn anew anyhow. But in bed, say, the duck only breathes, and all around it stands still.
-        let calm = self.rig.stride.is_none_or(|s| s < 2.0 * scale);
+        let calm = self.rig.stride.is_none_or(|s| s < 2.0 * scale) && other.is_none();
         // Awake or in somebody's hand no moment is like another one.
-        let sleeps = self.act.asleep() && !alone && self.press == Press::None && !self.hand.busy() && self.growth == 0.0;
+        let sleeps = self.act.asleep() && other.is_none() && !alone && self.press == Press::None && !self.hand.busy() && self.growth == 0.0;
         let was_page = self.book.is_open();
         if !sleeps {
             self.book.close();
@@ -1342,11 +1393,17 @@ impl Pet {
             self.raster.tidy();
         }
         self.dark = Some(0.0);
-        self.speed = self.rig.stride.filter(|_| !turned).map(|s| s.max(self.rig.twitch) / scale / self.since.max(1e-3));
+        // (With a guest here it has always just been somebody else.)
+        self.speed = self.rig.stride.filter(|_| !turned && other.is_none()).map(|s| s.max(self.rig.twitch) / scale / self.since.max(1e-3));
         self.since = 0.0;
         // (Before anything in front of it: behind the edge of the screen there must be nothing, not even this.)
         let click = self.hand.clicked(self.area().scale).map(|h| (h.to - Vec2::new(x, y), AROUND * self.area().scale));
         let rims = if duck && !(alone && part == [0; 4] && self.rig.click == click) { self.rig.rim(&mut self.body, scale, alone, click) } else { [0; 4] };
+        if let (Some(g), Some(c)) = (&self.guest, &other) {
+            if g.front {
+                self.body.over(c);
+            }
+        }
         self.body.forget();
         acts().for_each(|(a, cam)| a.front(&mut self.body, cam));
         self.pad.draw(&mut self.body, Vec2::new(x, y));
@@ -1366,6 +1423,9 @@ impl Pet {
             }
             if let Some(n) = &self.nest {
                 n.shade(&mut self.air, &self.body, &cam);
+            }
+            if let Some(g) = &self.guest {
+                g.shade(&self.fx, &mut self.air, &self.body, &cam, host);
             }
             self.fx.lying(&mut self.air, &cam);
             self.shade = shade;
@@ -1405,6 +1465,10 @@ impl Pet {
             (true, true) => Last::Clean,
             (true, false) => Last::Lost,
         };
+        if other.is_some() {
+            self.last = Last::Lost;
+            self.other = other;
+        }
         if self.last != Last::Clean {
             self.clean = Canvas::default();
         }
@@ -1467,6 +1531,7 @@ impl Pet {
                 ("sky", self.sky.pace()),
                 ("pines", some(self.pines.lively)),
                 ("menu", some(self.reads.lively())),
+                ("guest", self.guest.as_ref().map_or(0.0, |g| g.pace(unit))),
                 ("nest", some(self.nest.as_ref().is_some_and(Nest::lively))),
                 ("sign", self.sign.as_ref().map_or(0.0, |s| s.pace(unit))),
                 ("dress", self.dress.pace()),

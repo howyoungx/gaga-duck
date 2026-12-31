@@ -49,10 +49,10 @@ fn it_is_as_old_as_they_know_it_and_forgets_nothing() {
         assert!(shot(&mut p) == shot(&mut bare), "picture {i}");
     }
     // Everything there is, read and written and read.
-    let more = "grow.young 1\ngrow.up 7\ngrow.stage 1\nown 5\nset 5\nclass 5\nclass.day 20833\nail 2\nail.until 1800003600\npage 208171030007\nmoment 20817004081\nx.town 7 K7Q2M\nx.later\n";
+    let more = "grow.young 1\ngrow.up 7\ngrow.stage 1\nown 5\nset 5\nclass 5\nclass.day 20833\nail 2\nail.until 1800003600\npage 208171030007\nmoment 20817004081\nx.hill 7 K7Q2M\nx.reeds\n";
     p.load(&(p.save() + more));
     let (text, kept) = (p.save(), p.memory.grow.clone());
-    assert!(kept.stage() == Stage::Lanky && kept.pages.contains(&Page { day: 20817, what: 103, n: 7 }) && kept.spare == ["x.town 7 K7Q2M", "x.later"]);
+    assert!(kept.stage() == Stage::Lanky && kept.pages.contains(&Page { day: 20817, what: 103, n: 7 }) && kept.spare == ["x.hill 7 K7Q2M", "x.reeds"]);
     let mut q = Pet::new(8, p.now);
     q.load(&text);
     assert_eq!((&q.memory.grow, kept.id), (&kept, g.id));

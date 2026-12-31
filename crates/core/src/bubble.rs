@@ -1966,6 +1966,10 @@ mod tests {
                     let mut was: Option<(String, Side, f32)> = None;
                     for i in 0..2700 {
                         duck.tick();
+                        // (What it says when that is over, and it brings them something from the pond, is no part of it.)
+                        if i > 60 && duck.0.together().is_none() {
+                            break;
+                        }
                         // (A picture now and then is enough to see where they hang.)
                         let Some(side) = (duck.0.words().is_some() && i % 4 == 0).then(|| duck.side()).flatten() else { continue };
                         let b = &duck.0.bubble;

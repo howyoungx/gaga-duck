@@ -42,7 +42,7 @@ export function menus(duck, chosen) {
   const take = (item, row, depth) => {
     if (item.items) return deeper(item, row, depth, true)
     const on = duck.command(item.id)
-    if (!item.kind) {
+    if (!item.kind || item.kind === 'flip') {
       close(true)
       return chosen(item.id, on)
     }
@@ -67,7 +67,7 @@ export function menus(duck, chosen) {
     }
     const r = make('button', {
       type: 'button',
-      role: item.kind ? `menuitem${item.kind === 'check' ? 'checkbox' : 'radio'}` : 'menuitem',
+      role: item.kind ? `menuitem${item.kind === 'radio' ? 'radio' : 'checkbox'}` : 'menuitem',
       tabindex: -1,
       'data-id': item.id,
       'aria-checked': item.kind && String(!!item.tick),

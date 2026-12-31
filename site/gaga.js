@@ -4,11 +4,11 @@
 // clicked as if it were not there. What the page around it does with that is up to page.js.
 //
 //   const duck = await gaga(stage, { ground: () => px, roof: () => px, zoom: () => 1.2, x: 0.6, kept: text })
-//   duck.on('ask' | 'menu' | 'cue' | 'say' | 'act' | 'pull' | 'game' | 'step', what => ...)
+//   duck.on('ask' | 'link' | 'menu' | 'cue' | 'say' | 'act' | 'pull' | 'game' | 'step', what => ...)
 
 import { snap } from './snap.js'
 
-const ASKS = [, 'hide', 'show', 'quit', 'help', 'save', 'keys', 'keys-back', 'copy']
+const ASKS = [, 'hide', 'show', 'quit', 'help', 'save', 'keys', 'keys-back', 'copy', 'link']
 /// The page's copy of w.state().
 const STATE = ['hour', 'minute', 'ahead', 'bedtime', 'asleep', 'away', 'mood', 'volume', 'hidden', 'band', 'unit', 'x', 'y', 'held', 'plays', 'both', 'grips']
 /// Pixels per duck unit that a middling phone still draws sixty times a second.
@@ -278,6 +278,16 @@ export async function gaga(stage, { program = fetch(new URL('gaga.wasm', import.
         if (gone) return
         w.copied(to)
         hurry()
+      })
+    }
+    if (what === 'link') {
+      const text = read(w.link())
+      // (At once: a browser allows it only while people click.)
+      ;(navigator.clipboard?.writeText(text) ?? Promise.reject()).then(() => true, () => false).then(done => {
+        if (gone) return
+        w.linked(done ? 1 : 0)
+        hurry()
+        tell('link', { text, done })
       })
     }
     mark()
@@ -572,6 +582,29 @@ export async function gaga(stage, { program = fetch(new URL('gaga.wasm', import.
       hurry()
     },
     how: () => gone ? '' : read(w.how()),
+    /// What stands behind the # of a link that people have opened. Comes back as 0: nothing in it for the duck, 1: somebody comes in, 2: its own
+    /// slip has come back.
+    mail(text) {
+      if (gone) return 0
+      care()
+      send(text.slice(0, 4096))
+      const what = w.mail()
+      hurry()
+      return what
+    },
+    /// The words it has just asked to have on the clipboard. They go there by themselves; `on('link', { text, done })` tells whether they have.
+    link: () => gone ? '' : read(w.link()),
+    /// They are there after all, for people have copied them in some other way.
+    linked(done) {
+      if (gone) return
+      w.linked(done ? 1 : 0)
+      hurry()
+    },
+    /// 0: nobody is here, 1: it has a guest, 2: that has just gone, and there is a slip for it. What the guest is called, and what stands on
+    /// the slip: only ever words of the program.
+    guest: () => gone ? 0 : w.guest(),
+    who: () => gone ? '' : read(w.who()),
+    note: () => gone ? '' : read(w.note()),
     /// An act by its name, like 'react beak', if it has nothing else to do.
     play(name) {
       if (gone) return false

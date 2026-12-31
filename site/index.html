@@ -53,11 +53,13 @@ document.addEventListener('click', hear)
 <link rel="modulepreload" href="menu.js">
 <link rel="modulepreload" href="snap.js">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="ages.css">
+<link rel="stylesheet" href="town.css">
 <script>
 // The numbers on this page, all in this one place. null: not measured yet, and whatever needs it stays hidden.
 const FACTS = {
-  zip: 3.4,       // MB: GAGA-windows.zip
-  mac: 7.0,      // MB: GAGA-mac.zip
+  zip: 3.6,       // MB: GAGA-windows.zip
+  mac: 7.1,      // MB: GAGA-mac.zip
   memory: 9,      // MB: private memory of GAGA.exe on the desktop, on a real Windows (tools/real.py, step `idle`); in bed `asleep`
 }
 // Who comes with a Mac is offered the one for the Mac (an iPad calls itself a Mac as well: that one has fingers).
@@ -233,6 +235,9 @@ const facts = () => document.querySelectorAll('[data-fact]').forEach(e => {
     </ul>
   </section>
 
+  <!-- ages.js fills this one, town.js the one further down (page.js shows them when they are ready). -->
+  <section class="window" id="ages" hidden></section>
+
   <section class="window" id="day" aria-labelledby="day-h">
     <div class="title"><svg aria-hidden="true"><use href="#i-day"/></svg><span>它的一天</span></div>
     <h2 id="day-h">你忙的时候，<wbr>它也有事。</h2>
@@ -259,6 +264,8 @@ const facts = () => document.querySelectorAll('[data-fact]').forEach(e => {
     </ul>
     <p class="lead rare">每一段都藏着另一个结局。演二十回，才露一回。</p>
   </section>
+
+  <section class="window" id="town" hidden></section>
 
   <section class="window" id="look" aria-labelledby="look-h">
     <div class="title"><svg aria-hidden="true"><use href="#i-look"/></svg><span>长相说明</span></div>
@@ -361,6 +368,9 @@ const facts = () => document.querySelectorAll('[data-fact]').forEach(e => {
     <details><summary>网页里这只，和下载的一样吗？</summary><p>同一只，用的是同一份代码。网页里的住在这个浏览器里，下载的才住进你的桌面。</p></details>
     <details><summary>出了新的，怎么换？</summary><p class="for-mac">先右键退出旧的，再用新的 <kbd>GAGA</kbd> 换掉「应用程序」里那只。它还认得你。</p><p class="for-win">双击新的 <kbd>GAGA.exe</kbd>，旧的自己让位，它还认得你。再把旧文件删掉。想拿新的直接盖掉旧的，先右键退出。</p></details>
     <details><summary>哪些电脑能养？</summary><p>Windows 10、11，还有 macOS 11 以后的 Mac。别的电脑和手机，先在网页里捏。</p></details>
+    <details><summary>串门的链接里有什么？</summary><p>一张门牌：它叫什么、戴着什么、多大、什么性子。没有你的名字，没有日记。链接 # 后面那段不会发给网站，谁点开，它就去谁家。</p></details>
+    <details><summary>朋友的回条，怎么给桌面上那只？</summary><p>在电脑上点开回条的链接，纸条会贴在它旁边。把纸条拖到桌面那只身上，它倒着看完，吃了，留下礼物。</p></details>
+    <details><summary>我的 agent 能叫它吗？</summary><p>能，下载的那只可以。右键「设置」里勾上「让我的 agent 叫它」，它掏出一只纸杯。agent 干完活打给它，它转告你：「哦，做完了。一般。」<a href="https://github.com/howyoungx/gaga-duck/blob/main/docs/town/小爪.md" target="_blank" rel="noopener">怎么接，看这儿</a>。</p></details>
     <details><summary>收钱吗？</summary><p>不收。没有广告，没有等级，没有每日任务，也没有抽卡。</p></details>
     <details><summary>源代码能看吗？</summary><p>能看，能改，拿去用也行，都在 <a href="https://github.com/howyoungx/gaga-duck" target="_blank" rel="noopener">GitHub</a> 上。它的名字和长相，要拿去卖先问一声。改坏了，它也不怪你。</p></details>
     <details><summary>上班用会不会被发现？</summary><p>放着不管，它就不出声。右键点「隐藏」，它就收起来了。被发现了，就说是同事的。</p></details>

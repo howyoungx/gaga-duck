@@ -712,7 +712,11 @@ impl Act for Photo {
             if still && !held || self.cards[k].age <= 0.0 {
                 continue;
             }
-            let mut to = if held { at } else { cam.place(vec2(cam.x + at.x * cam.unit, cam.y - at.y * cam.unit), cam.near + at.z) };
+            let mut to = cam.place(vec2(cam.x + at.x * cam.unit, cam.y - at.y * cam.unit), cam.near + at.z);
+            if held {
+                // (Out of the strip, which hangs on the glass, over to where it stands.)
+                to = to.lerp(at, self.held.map_or(1.0, |h| smooth(0.0, 0.32, h.1)));
+            }
             if self.at == At::Bye {
                 if held {
                     // It goes on its chest.
@@ -736,17 +740,18 @@ impl Act for Photo {
             if k > 0.03 {
                 let s = [-1.0, 1.0][i];
                 let home = vec3(-0.46 + 0.28 * s, 0.0, -0.80);
-                let mut q = Chick { at: vec3(0.3, 0.0, -1.1).lerp(home, k), ..Chick::new(i) };
+                let mut q = Chick { at: vec3(0.0, 0.0, -1.1).lerp(home, k), ..Chick::new(i) };
                 if k < 0.97 {
                     q.yaw = s * (1.0 - k);
                     q = q.run(self.t, 2.4);
-                } else {
+                }
+                if self.at == At::Mine {
                     // Three, two, one; and they know how to stand for a photograph.
                     for at in [1.05, 1.45, 1.85] {
-                        q.at.y += 0.24 * bump((self.u - at) / 0.30);
-                        q.wing.iter_mut().for_each(|w| *w += 1.3 * bump((self.u - at) / 0.30));
+                        q.at.y += 0.24 * left * bump((self.u - at) / 0.30);
+                        q.wing.iter_mut().for_each(|w| *w += 1.3 * left * bump((self.u - at) / 0.30));
                     }
-                    let posed = smooth(TIMER - 0.25, TIMER - 0.10, self.u);
+                    let posed = left * smooth(TIMER - 0.25, TIMER - 0.10, self.u);
                     q.wing[usize::from(i == 0)] += 1.7 * posed;
                     q.head.z += 0.16 * s * posed;
                     q.beak = 0.4 * posed;

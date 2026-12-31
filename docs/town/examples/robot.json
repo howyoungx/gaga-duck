@@ -1,0 +1,9 @@
+{
+  "v": 1,
+  "kind": "card",
+  "species": "robot",
+  "name": [11, 36],
+  "can": ["wave", "sit", "beep"],
+  "door": "r2v9k4",
+  "battery": 88
+}

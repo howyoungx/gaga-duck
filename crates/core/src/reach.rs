@@ -253,6 +253,7 @@ mod films {
         ("sleep", "asleep day morning", 8, 7.0), ("sleep", "asleep day groggy", 5, 7.0), ("sleep", "kicks night", 23, 8.0),
         ("do", "belly,portrait", 15, 34.0), ("do", "belly,asleep", 15, 33.0), ("balk", "belly.covers,belly", 15, 2.3), ("balk", "belly.dot,belly", 15, 2.3),
         ("do", "work,snatch+face", 15, 34.0), ("do", "work/next", 15, 3.0), ("do", "work/along", 15, 10.0), ("balk", "work.closed,work", 15, 2.7),
+        ("claw", "task_failed", 15, 4.2), ("claw", "need_you", 15, 4.2), ("claw", "hello", 15, 4.2), ("claw", "refused", 15, 4.2), ("claw", "wave", 15, 4.2), ("claw", "on", 15, 4.2),
         ("balk", "work.jam,work", 15, 2.5), ("balk", "work.meets,work", 15, 2.5), ("balk", "paper,bath", 15, 2.5),
     ];
 

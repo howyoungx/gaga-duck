@@ -45,7 +45,7 @@ pub const DEED: Deed = Deed {
         ("pump.next", &["昨天那口气还在走。", "脚问你今天打不打。", "今天我是瘪的，正好。", "把手说它想你了。"]),
     ],
     ends: &["leak", "hic"],
-    low: 0.0,
+    low: 0.33,
     balks: &[("pump.sip", || Box::<after::Sip>::default())],
     mark: Some((20.0 * 60.0, || Box::<after::Foot>::default())),
     new: |with| Box::new(Pumps::new(with)),
@@ -72,7 +72,9 @@ fn face(p: &mut Pose, m: &Mien, right: f32, up: f32, k: f32) {
 
 const CROSS: Vec2 = Vec2::new(1.15, 2.15);
 /// So much of the screen it wants on its right and on its left.
-const REACHES: [f32; 2] = [1.38, 1.05];
+const REACHES: [f32; 2] = [1.60, 1.05];
+/// So high the top of its head gets, with its curl.
+const CROWN: f32 = 2.3;
 const ROOM: Room = Room { left: 1.9, right: 1.9, up: 3.7, down: 0.55 };
 const PLACE: Vec3 = Vec3::new(1.10, 0.0, 0.10);
 
@@ -140,6 +142,8 @@ pub struct Pumps {
     shows: f32,
     /// Is the hose in its beak (1)? And until when it has it out, to say something.
     mouth: f32,
+    /// It stood there already: it has taken a sip out of it.
+    stood: bool,
     out: f32,
 
     /// So many breaths are in each place, and how large that is; and those on their way: how many, from where, to where, since when.
@@ -175,7 +179,7 @@ impl Pumps {
     fn new(with: &str) -> Self {
         Pumps {
             both: Both::new("pump", with), at: At::Fetch, u: 0.0, dt: 0.0, t: 0.0, begun: false, over: false, old: None, hops: 0.0, wait: Wait::new(false),
-            pump: Pump { at: PLACE, size: 0.0, down: 0.0, end: PLACE, lump: 1.0 }, down: Wob::default(), holds: false, beat: 9.0, shows: 9.0, mouth: 0.0, out: 0.0,
+            pump: Pump { at: PLACE, size: 0.0, down: 0.0, end: PLACE, lump: 1.0 }, down: Wob::default(), holds: false, beat: 9.0, shows: 9.0, mouth: 0.0, stood: false, out: 0.0,
             fill: [0; SPOTS], size: [Wob::default(); SPOTS], flies: None, last: SPOTS, todo: VecDeque::new(), idle: 0.0, all: 0, moves: 0, sits: 0, helps: false,
             said: [false; 4], waddle: 9.0, since: 9.0, looks: 0, ball: Wob::default(), small: Wob { x: 1.0, v: 0.0 }, pose: Pose::default(), gone: 0.0,
         }
@@ -361,13 +365,15 @@ impl Pumps {
     #[optimize(size)]
     fn fetches(&mut self, c: &mut Ctx) {
         let t = self.u;
-        self.pump.size = self.pump.size.max(back_out(part(0.05, 0.35, t)));
+        self.pump.size = if self.stood { 1.0 } else { back_out(part(0.05, 0.35, t)) };
         self.pump.at.y = 0.55 * bump(part(0.08, 0.44, t));
         c.walk.x += if t < 0.6 { self.hops * self.dt / 0.6 } else { 0.0 };
-        self.mouth = smooth(1.75, 1.95, t);
+        // (After a sip it has the hose in its beak still.)
+        self.mouth = smooth(1.75, 1.95, t).max(if self.stood { 1.0 - smooth(0.55, 0.85, t) } else { 0.0 });
         let p = &mut *c.pose;
-        face(p, &mien::CURIOUS, 1.0, -0.5, hold(t, 0.85, 0.12, 0.12));
-        p.head.y += 0.30 * hold(t, 0.85, 0.12, 0.12);
+        let looks = if self.stood { 0.0 } else { hold(t, 0.85, 0.12, 0.12) };
+        face(p, &mien::CURIOUS, 1.0, -0.5, looks);
+        p.head.y += 0.30 * looks;
         face(p, &mien::SMUG, 0.0, 0.1, smooth(0.80, 0.92, t));
         // Out with the belly: that is what will grow.
         p.lean.x -= 0.10 * smooth(1.9, 2.2, t);
@@ -381,6 +387,8 @@ impl Pumps {
         }
         if self.now(0.55) {
             self.both.say(c, "ready");
+            // (The pump is on its right.)
+            super::hangs(c, CROWN, true);
         }
         if self.now(1.90) {
             c.sound(Sound::Tick, 0.8, 0.5);
@@ -467,7 +475,7 @@ impl Pumps {
         if !busy && since > 0.9 && (self.wait.alone() && since > 1.0 || full && since > 2.7) {
             c.bubble.hush_read();
             self.sits += 1;
-            self.go(At::Sit, 0.0);
+            self.go(At::Sit, 0.10);
         }
     }
     /// Up, down on the bar with its behind, and back. Nothing has happened.
@@ -511,8 +519,8 @@ impl Pumps {
         if t > DOWN + 0.25 {
             self.pump.at = PLACE;
             self.holds = false;
-            // (Three of its own are enough, if nobody lends a hand.)
-            if self.wait.alone() && self.sits >= 3 {
+            // (Three of its own are enough, if nobody lends a hand; two when it is tired of this.)
+            if self.wait.alone() && self.sits >= if self.both.tired() { 2 } else { 3 } {
                 self.go(At::Ball, 0.10);
             } else {
                 self.go(At::Pump, 0.12);
@@ -653,7 +661,7 @@ impl Pumps {
         if asked || t > 6.0 {
             self.helps |= asked;
             c.bubble.hush_read();
-            self.go(At::Again, 0.0);
+            self.go(At::Again, 0.12);
             self.sits = if asked { 0 } else { 1 };
         }
     }
@@ -676,6 +684,7 @@ impl Pumps {
             let k = smooth(0.0, 0.45, t) * f32::from(jump > 0.0);
             p.at.x = 0.95 * PLACE.x * f32::from(jump > 0.0) * (1.0 - k);
             p.at.y = (HIGH - things::DEEP) * f32::from(jump > 0.0) * (1.0 - k * k) + 0.3 * bump(k);
+            p.squash *= 1.0 - 0.15 * f32::from(jump > 0.0) * (1.0 - smooth(0.0, 0.16, t));
             self.holds = t < 0.15;
         }
         glide(&mut self.mouth, if t > -0.25 { 1.0 } else { 0.0 }, 0.03, self.dt);
@@ -762,7 +771,7 @@ impl Pumps {
     fn ends(&mut self, c: &mut Ctx, leaked: bool) {
         let t = self.u;
         self.pump.size = 1.0 - smooth(0.05, 0.35, t);
-        self.mouth = 0.0;
+        glide(&mut self.mouth, 0.0, 0.05, self.dt);
         if !leaked {
             c.pose.tuft = vec2(0.9, 0.35) * (1.0 - smooth(0.2, 0.7, t));
         }
@@ -778,7 +787,10 @@ impl Pumps {
         face(p, &mien::SMUG, 0.0, 0.1, smooth(1.15, 1.28, t));
         p.foot[0].pitch += 0.40 * bump((t * 1.6).fract()) * hold(t - 1.4, 1.9, 0.05, 0.1);
         if self.now(1.25) {
-            self.both.recite(c, "lend");
+            // (Left alone it has said enough by now: its foot tells that, too.)
+            if self.helps {
+                self.both.recite(c, "lend");
+            }
             self.both.earn(c, 19.0 + if self.helps { 6.0 } else { 0.0 });
         }
         self.over = t > 3.4;
@@ -818,6 +830,7 @@ impl Act for Pumps {
             self.hops = makes_room(c, REACHES);
             if after::stood(c) {
                 self.pump.size = 1.0;
+                (self.stood, self.mouth) = (true, 1.0);
                 self.u = 0.5;
                 c.walk.x += self.hops;
             }

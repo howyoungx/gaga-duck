@@ -1050,20 +1050,24 @@ fn the_menu_tells_how_far_they_have_got() {
         let games = m.iter().position(|i| matches!(i, Item::Sub { text, .. } if text == "一起玩")).unwrap();
         let n = DEEDS.iter().filter(|d| d.first).count();
         let mut all = words(&m[games + 1..][..n]);
-        if n < DEEDS.len() {
+        if n + 1 < DEEDS.len() {
             assert!(matches!(&m[games + 1 + n], Item::Sub { text, .. } if text == "一起做"));
             all.extend(words(sub(m, "一起做")));
         }
+        // School is in its drawer, with all that comes of it.
+        all.push(words(sub(m, "它的抽屉")).into_iter().find(|t| t.starts_with("上学")).unwrap());
         all
     };
+    let school = |d: &&gaga_core::acts::together::Deed| d.name == "school";
     // Before the first time it boasts; afterwards it is the truth.
     let boasts = all(&menu);
     for p in &mut l.p.memory.deeds {
         *p = Past { times: 9999, far: 99_999, last: 1.0, ..Past::default() };
     }
+    l.p.memory.grow.class = 5;
     let truth = all(&l.p.menu());
     assert!(boasts.len() == DEEDS.len() && truth.len() == DEEDS.len());
-    for (d, (a, b)) in DEEDS.iter().filter(|d| d.first).chain(DEEDS.iter().filter(|d| !d.first)).zip(boasts.iter().zip(&truth)) {
+    for (d, (a, b)) in DEEDS.iter().filter(|d| d.first).chain(DEEDS.iter().filter(|d| !d.first && !school(d))).chain(DEEDS.iter().filter(school)).zip(boasts.iter().zip(&truth)) {
         for t in [a, b] {
             assert!(t.starts_with(d.menu) && t.chars().count() <= 14, "{t}");
         }

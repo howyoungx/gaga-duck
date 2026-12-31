@@ -877,14 +877,14 @@ fn until_it_goes(l: &mut Life, secs: f64) -> Option<f64> {
 fn whatever_people_want_with_it_keeps_it_here() {
     let mut l = Life::new(monday());
     sets_out(&mut l);
-    let mut all: Vec<u32> = choices(&l.p.menu()).into_iter().map(|c| c.0).filter(|i| !(id::HOURS..=id::EVE).contains(i)).collect();
+    let mut all: Vec<u32> = choices(&l.p.menu()).into_iter().map(|c| c.0).filter(|i| !(id::HOURS..=id::EVE).contains(i) && !(id::SMALL..=id::HALF).contains(i)).collect();
     // From the icon beside the clock; and from a menu that has been open since it was at the pond.
     all.extend([id::SHOW, id::CALL, id::SNACK, id::UP]);
     let mut kept = 0;
     // It packs, it walks, it steps between the reeds.
     for after in [1.0, 10.0, 15.5] {
         for &i in &all {
-            let wants = matches!(i, id::SHOW | id::CALL | id::BED | id::UP | id::ROPE | id::CATCH | id::SIT | id::SNACK | id::EAT..=49 | id::QUIET..=id::ENOUGH | id::SIGN..=149 | id::DO..=179);
+            let wants = matches!(i, id::BOOK | id::ALBUM | id::CURE | id::SHOW_OFF | id::BUY..id::PUT | id::SHOW | id::CALL | id::BED | id::UP | id::ROPE | id::CATCH | id::SIT | id::SNACK | id::EAT..=49 | id::QUIET..=id::ENOUGH | id::SIGN..=149 | id::DO..=179 | id::PLATE | id::NAME | id::KNOCK | id::GUESTS);
             if matches!(i, id::HIDE | id::QUIT) {
                 continue;
             }

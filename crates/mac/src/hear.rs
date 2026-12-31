@@ -2,6 +2,7 @@
 //! app.rs. Everything in here runs on the main thread, as AppKit wants it.
 use crate::app::{self, note};
 use crate::desk;
+use crate::drop;
 use crate::popup::Key;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol, ProtocolObject};
@@ -125,6 +126,19 @@ define_class!(
             if notches != 0.0 {
                 app::wheel(place(e), notches);
             }
+        }
+        /// Words are dragged over it, or let go there. (Nobody tells us before drop.rs has asked for that.)
+        #[unsafe(method(draggingEntered:))]
+        fn enters(&self, what: &ProtocolObject<dyn NSDraggingInfo>) -> NSDragOperation {
+            drop::enters(what)
+        }
+        #[unsafe(method(draggingExited:))]
+        fn leaves(&self, _what: Option<&ProtocolObject<dyn NSDraggingInfo>>) {
+            drop::leaves();
+        }
+        #[unsafe(method(performDragOperation:))]
+        fn lets(&self, what: &ProtocolObject<dyn NSDraggingInfo>) -> bool {
+            drop::lets(what)
         }
     }
 

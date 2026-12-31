@@ -343,6 +343,9 @@ pub(super) struct Rub {
     /// How far the lump has come up, 0 to 1; and since when it is in its face.
     done: f32,
     up: Option<f32>,
+    /// How far its own wings are at it; and how it stood last.
+    mine: f32,
+    pose: Pose,
 }
 /// So many seconds of rubbing it takes.
 const RUBS: f32 = 3.0;
@@ -355,7 +358,7 @@ impl Rub {
             "hide" => Some(false),
             _ => None,
         };
-        Rub { common: Common::new(), end, t: 0.0, hand: None, fast: 0.0, done: 0.0, up: None }
+        Rub { common: Common::new(), end, t: 0.0, hand: None, fast: 0.0, done: 0.0, up: None, mine: 0.0, pose: Pose::default() }
     }
 }
 impl Act for Rub {
@@ -393,7 +396,9 @@ impl Act for Rub {
         }
         if let Some(was) = self.up {
             self.up = Some(was + c.dt);
-            return self.burps(c, was, was + c.dt);
+            let flow = self.burps(c, was, was + c.dt);
+            *c.pose = self.pose.mix(c.pose, smooth(0.0, 0.18, was + c.dt));
+            return flow;
         }
         let mut went = Vec2::ZERO;
         for t in c.touches {
@@ -440,12 +445,12 @@ impl Act for Rub {
         p.beak *= smooth(1.0, 0.7, self.done);
         p.lean.z += 0.10 * went.x / c.dt.max(1e-3) * 0.12;
         p.hips.x += 0.02 * osc(self.t, 1.2) * rubs;
-        if own {
-            for (i, w) in p.wing.iter_mut().enumerate() {
-                w.raise = -0.10 + 0.12 * osc(self.t + 0.4 * i as f32, 1.2);
-                w.swing = 1.75 + 0.18 * osc(self.t + 0.2 + 0.4 * i as f32, 1.2);
-            }
+        glide(&mut self.mine, f32::from(own), 0.08, c.dt);
+        for (i, w) in p.wing.iter_mut().enumerate() {
+            w.raise = lerp(w.raise, -0.10 + 0.12 * osc(self.t + 0.4 * i as f32, 1.2), self.mine);
+            w.swing = lerp(w.swing, 1.75 + 0.18 * osc(self.t + 0.2 + 0.4 * i as f32, 1.2), self.mine);
         }
+        self.pose = *c.pose;
         if self.done >= 1.0 {
             self.up = Some(0.0);
             self.hand = None;

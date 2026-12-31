@@ -94,11 +94,13 @@ const SAYS: &[(&str, &[&str])] = &[
 
 /// People have their pointer on it in the menu: it draws its belly in, holds its breath, and both wings go down to cover it.
 fn seen(p: &mut Pose, t: f32, k: f32, you: f32) {
-    let there = k * smooth(0.0, 0.22, t);
+    let there = k * smooth(0.0, 0.40, t);
     mien::HUFFY.looking(0.7 * you, 0.1).on(p, there);
     p.squash += (0.075 + 0.006 * osc(t, 7.0)) * there;
     p.head += glam::Vec3::new(0.10, 0.22 * you, 0.0) * there;
+    // (That is a long way for a wing. It goes there and back at an even pace, or it would jerk: `k` straightened out.)
+    let even = (0.5 - ((1.0 - 2.0 * k.clamp(0.0, 1.0)).asin() / 3.0).sin()) * smooth(0.0, 0.40, t);
     for w in &mut p.wing {
-        (w.raise, w.swing) = (w.raise + 0.42 * there, w.swing + 1.25 * there);
+        (w.raise, w.swing) = (w.raise + 0.42 * there, w.swing + 1.25 * even);
     }
 }

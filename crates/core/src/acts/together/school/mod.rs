@@ -88,6 +88,8 @@ const REACHES: [f32; 2] = [1.10, 1.78];
 /// Where the board stands, and how high its lower edge is; the teacher, on the ground under the books.
 const BOARD: Vec3 = vec3(-1.24, 1.02, -0.40);
 const TEACHER: Vec3 = vec3(-1.20, 0.0, 0.62);
+/// Behind the duck nobody sees him.
+const BEHIND: Vec3 = vec3(0.0, 0.0, -1.0);
 /// The table is as small as it is, there; and how high it is after somebody has leant on it.
 const SMALL: f32 = 0.80;
 const DESK: f32 = 0.98;
@@ -576,10 +578,10 @@ impl School {
         let to_board = |k: f32| lerp(0.45, 2.75, k);
         match self.at {
             At::In => {
-                // Up onto the books, and knock at the board.
-                let k = part(0.25, 0.55, t);
+                // Out from behind it, up onto the books, and knock at the board.
+                let k = part(0.22, 0.55, t);
                 let knocks = hold(t - 1.35, 0.35, 0.10, 0.10);
-                Chick { at: up + Vec3::Y * 0.5 * bump(k) - Vec3::Y * BOOKS * (1.0 - k), wing: [0.0, 1.3 * knocks + 0.3 * osc(t, 7.0) * knocks], beak: knocks * osc(t, 4.0).max(0.0), squash: 1.0 - 0.2 * bump(part(0.55, 0.75, t)), ..still }
+                Chick { at: BEHIND.lerp(up, k) + Vec3::Y * 0.5 * bump(k), wing: [0.0, 1.3 * knocks + 0.3 * osc(t, 7.0) * knocks], beak: knocks * osc(t, 4.0).max(0.0), squash: 1.0 - 0.2 * bump(part(0.55, 0.75, t)), ..still }
             }
             At::Ask => {
                 let knocks = hold(t, 0.6, 0.10, 0.15);
@@ -740,8 +742,10 @@ impl Act for School {
         // The table gives a little when it sits down there.
         let sinks = if self.at == At::In { SINKS + 0.22 * (1.0 - smooth(1.80, 1.92, t)) } else { SINKS };
         desk::table(rig, &(place(vec3(0.0, 0.0, DESK), Vec3::ZERO, SMALL * size) * Affine3A::from_scale(vec3(1.0, sinks, 1.0))), cam);
-        if left > 0.4 && self.t > 0.22 && (self.at != At::Hat || self.size > 0.98) {
-            let k = self.teacher();
+        if self.t > 0.22 && (self.at != At::Hat || self.size > 0.98) {
+            let mut k = self.teacher();
+            // (When it is cut short he runs behind it.)
+            k.at = k.at.lerp(BEHIND, 1.0 - left);
             k.draw(rig, cam);
             if matches!(self.at, At::Ask | At::In) && k.wing[1] > 0.4 {
                 popup::stick(rig, k.tip(1), k.tip(1) + vec3(-0.10, 0.34, -0.22), cam);

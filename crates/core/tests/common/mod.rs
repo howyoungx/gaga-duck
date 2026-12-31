@@ -4,7 +4,9 @@
 use gaga_core::acts;
 use gaga_core::acts::together::DEEDS;
 use gaga_core::brain::Brain;
+use gaga_core::dress::THINGS;
 use gaga_core::glam::Vec2;
+use gaga_core::grow::{PEAS, SHOWN};
 use gaga_core::memory::Memory;
 use gaga_core::menu::{id, Item};
 use gaga_core::mood::{today, Mood};
@@ -176,7 +178,8 @@ pub fn choices(items: &[Item]) -> Vec<(u32, String)> {
 pub fn sane(l: &Life, what: &str) {
     let text = l.p.save();
     let (now, today) = (l.p.now.unix, today(l.p.now) as f64);
-    for line in text.lines().skip(1) {
+    // (Lines of a later version are given back as they are.)
+    for line in text.lines().skip(1).filter(|l| !l.starts_with("x.")) {
         let (k, v) = line.split_once(' ').unwrap_or_else(|| panic!("{what}: wrote {line:?}"));
         let n: f64 = v.parse().unwrap_or_else(|_| panic!("{what}: wrote {line:?}"));
         let (low, high) = match k {
@@ -188,7 +191,7 @@ pub fn sane(l: &Life, what: &str) {
             "mood" => (0.0, 100.0),
             "last" => (now, now),
             "day" => (today, today),
-            "record" | "greeted" | "torn" | "hellos" | "today" | "found" => (0.0, 1e6),
+            "record" | "greeted" | "torn" | "hellos" | "today" | "found" => (0.0, 1e6 + 10.0),
             // No longer than until it goes to bed.
             "quiet" => (0.0, now + 24.0 * HOUR),
             "seen" | "since" => (0.0, 24.1),
@@ -212,14 +215,32 @@ pub fn sane(l: &Life, what: &str) {
             "meals" | "touched" | "jumps" | "trips" | "pinches" => (0.0, 1e9 + 10.0),
             "balk.asked" | "balk.waits" => (0.0, 1e9 + 10.0),
             "balk.times" | "rare" => (0.0, 255.0),
-            "balk.day" => (0.0, 1e6),
+            "balk.day" => (0.0, 1e6 + 10.0),
             "balk.last" | "balk.told" | "leave.bath" | "leave.gym" => (0.0, now),
             "balk.balked" | "balk.cut" => (0.0, 1.0),
             // No longer than a few days it leaves it at words.
             "balk.meek" => (0.0, now + 4.0 * 24.0 * HOUR),
+            "wear" => (1.0, THINGS.len() as f64),
+            "claw" | "grow" => (1.0, 1.0),
+            "grow.id" => (1.0, ((1u64 << 50) - 1) as f64),
+            "grow.young" | "grow.owes" | "nest" => (0.0, 1.0),
+            "grow.stage" => (0.0, 2.0),
+            "grow.got" => (0.0, 7.0),
+            "grow.did" => (0.0, u32::MAX as f64),
+            // (Days it has grown by; and days as `today` counts them.)
+            "grow.up" | "grow.days" | "grow.day" | "class.day" | "ail.day" => (0.0, 1e6 + 10.0),
+            "pea.made" | "pea.spent" => (0.0, 1e9 + 100.0),
+            "pea.today" => (0.0, PEAS as f64),
+            "own" | "set" => (0.0, 63.0),
+            "class" => (0.0, 12.0),
+            "ail" => (1.0, 3.0),
+            // It is over by itself, soon.
+            "ail.until" => (0.0, now + 24.0 * HOUR),
+            // A day, and what was on it (grow/mod.rs, `Page` and `Moment`).
+            "page" | "moment" => (1.0, 1e13),
             _ if k.starts_with("did.") => (1.0, 1e9 + 10.0),
             _ if k.starts_with("step.") => (0.0, 1e9 + 10.0),
-            _ if k.starts_with("on.") || k.starts_with("tale.") => (0.0, 1e6),
+            _ if k.starts_with("on.") || k.starts_with("tale.") => (0.0, 1e6 + 10.0),
             _ if k.starts_with("far.") => (0.0, 1e10),
             _ if k.starts_with("last.") => (0.0, now),
             _ if k.starts_with("mark.") => (now, now + 86_400.0),
@@ -227,6 +248,9 @@ pub fn sane(l: &Life, what: &str) {
         };
         assert!((low..=high).contains(&n), "{what}: wrote {line:?}, and it should be from {low} to {high}");
     }
+    let g = &l.p.memory.grow;
+    assert!(g.set.len() <= SHOWN + 1 && g.own.len() <= 64 && g.pages.len() <= 400 && g.moments.len() <= 200, "{what}: {g:?}");
+    assert!(g.pages.windows(2).all(|q| q[0].day < q[1].day), "{what}: not one page a day, one after the other: {:?}", g.pages);
     // It sleeps at night, not all day, and it does sleep.
     let s = &l.p.settings;
     let night = (s.wake + 1440 - s.bed) % 1440;

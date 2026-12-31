@@ -227,6 +227,8 @@ pub fn thing(rig: &mut Rig, place: &Affine3A, no: u8, s: &Stir, cam: &Cam) {
             DOOR.with(|d| d.get_or_init(|| Board::new(vec2(0.37, 0.23), 0.0, Stuff::Wood)).draw(rig, &p, Side::Words("GAGA", 0.115), Side::Words("不在", 0.115), cam));
         }
         12 => egg::cap(rig, &toys::at(place, vec3(0.0, 0.01 + hop(0.05), 0.0), Quat::from_rotation_z(0.10 + rocks(0.15)), Vec3::splat(0.20)), cam),
+        16..=23 if crate::grow::later::READY => super::later::draw(no as usize - 16, rig, place, s, cam),
+        24..=31 if super::gifts::READY => super::gifts::draw(no as usize - 24, rig, place, cam),
         _ if no >= 32 => souvenir::draw(no as usize - 32, rig, &toys::at(place, vec3(0.0, 0.155 + hop(0.12), 0.0), Quat::from_rotation_z(rocks(0.15)), Vec3::splat(0.95)), cam),
         _ => {}
     }

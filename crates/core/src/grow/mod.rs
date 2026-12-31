@@ -12,8 +12,13 @@
 //! | peas, the shop, its corner | grow/shop.rs, grow/nest.rs, props/nest.rs, acts/deliver.rs | `nest::READY` |
 //! | small troubles, and people who have been away | acts/care/ | `care::READY` |
 //! | diary, album, card | grow/diary.rs, grow/card.rs, acts/notebook.rs | `notebook::READY` |
+//! | what it is like, and shows | grow/temper.rs, acts/habit.rs | `temper::READY` |
+//! | old accounts | grow/old.rs, acts/recall.rs | `old::READY` |
+//! | what comes once it is grown | grow/later.rs, acts/keeps.rs, props/later.rs | `later::READY` |
+//!
+//! Of other pets and other programs nothing in here knows: that is town/.
 use crate::acts::together::{school, DEEDS};
-use crate::acts::{account, care, deliver, meet::Feast, molt, notebook, skill, Act, Ctx};
+use crate::acts::{account, care, deliver, meet::Feast, molt, notebook, plate, post, skill, visit, Act, Ctx};
 use crate::canvas::Canvas;
 use crate::memory::{Memory, DEEDS as SLOTS};
 use crate::menu::id;
@@ -25,8 +30,11 @@ use glam::Vec2;
 pub mod body;
 pub mod card;
 pub mod diary;
+pub mod later;
 pub mod nest;
+pub mod old;
 pub mod shop;
+pub mod temper;
 
 /// `Default` is a grown one, that has nothing yet: it looks as it always has.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -71,7 +79,13 @@ pub struct Grow {
     pub moments: Vec<Moment>,
     /// It has known these people since before it kept accounts, and has not told them yet that it does.
     pub owes: bool,
-    /// Lines of the file that begin with "x.": a later version has written them, and gets them back as they are.
+    /// What it has become (`nature`), and the day on which that was seen first (temper.rs).
+    pub temper: (u8, u32),
+    /// The day on which it last brought up an old account, and the days of the last eight pages that were about (old.rs).
+    pub told: [u32; 9],
+    /// When things came last that come when it is grown (later.rs).
+    pub late: [u32; 3],
+    /// Lines of the file that begin with "x.", and that we do not know: a later version has written them, and gets them back as they are.
     pub spare: Vec<String>,
 }
 /// On this day this has happened, and so many times (`rank` knows what there is).
@@ -143,6 +157,24 @@ impl Grow {
             1 => Stage::Lanky,
             _ => Stage::Grown,
         }
+    }
+    /// What of it is written as lines that begin with "x.": so versions that do not know them keep them. The name of each, and its numbers.
+    pub(crate) fn rows(&self) -> Vec<(&'static str, Vec<u32>)> {
+        let mut o = vec![("x.temper", vec![self.temper.0 as u32, self.temper.1]), ("x.old", self.told.to_vec()), ("x.late", self.late.to_vec())];
+        o.retain(|q| q.1.iter().any(|n| *n > 0));
+        o
+    }
+    /// Such a line has been read. False: it is none of these. (With one number wrong in it, it is as good as none.)
+    pub(crate) fn takes(&mut self, name: &str, n: &[u32]) -> bool {
+        let days = n.iter().all(|n| *n <= 1_000_000);
+        match (name, n) {
+            ("x.temper", &[what, day]) if days && (what as usize) < NATURES.len() => self.temper = (what as u8, day),
+            ("x.old", all) if days => self.told = all.try_into().unwrap_or(self.told),
+            ("x.late", all) if days => self.late = all.try_into().unwrap_or(self.late),
+            ("x.temper" | "x.old" | "x.late", _) => {}
+            _ => return false,
+        }
+        true
     }
     pub fn peas(&self) -> u32 {
         self.made.saturating_sub(self.spent)
@@ -262,6 +294,8 @@ pub struct Desk {
     pub card: bool,
     /// They have been away for days, or it is to look as if (acts/care/back.rs).
     pub webs: bool,
+    /// The time machine has gone a year ahead (later.rs): what it has there, and what stands in its corner, is not real.
+    pub ahead: bool,
 }
 
 /// What is on it that is no part of any act: a shell on its head, a web.
@@ -387,6 +421,7 @@ pub(crate) fn tend(p: &mut Pet, dt: f32, went: Vec2) {
             p.ask(Ask::Save);
         }
     }
+    later::tend(p, dt);
     nest::tend(p, dt, went);
     care::tend(p, dt);
     card::develops(p);
@@ -508,14 +543,16 @@ pub(crate) fn due(p: &mut Pet) -> Option<Box<dyn Act>> {
     if let Some(a) = molt::due(p).or_else(|| care::due(p)).or_else(|| deliver::due(p)) {
         return Some(a);
     }
-    if !nest::READY || !p.settings.talk {
-        return None;
+    if nest::READY && p.settings.talk {
+        if std::mem::take(&mut p.memory.grow.owes) {
+            p.ask(Ask::Save);
+            return Some(Box::new(account::Account::new("grow.first")));
+        }
+        if std::mem::take(&mut p.seen.full) {
+            return Some(Box::new(account::Account::new("grow.count")));
+        }
     }
-    if std::mem::take(&mut p.memory.grow.owes) {
-        p.ask(Ask::Save);
-        return Some(Box::new(account::Account::new("grow.first")));
-    }
-    std::mem::take(&mut p.seen.full).then(|| Box::new(account::Account::new("grow.count")) as Box<dyn Act>)
+    temper::due(p).or_else(|| later::due(p)).or_else(|| old::due(p))
 }
 
 /// Is what this line of the menu stands for there already?
@@ -525,6 +562,7 @@ pub fn ready(line: u32) -> bool {
         id::CURE => care::READY,
         id::SHOW_OFF => school::READY,
         id::SMALL..=id::HALF => body::READY,
+        id::AHEAD => later::READY,
         id::NEST | id::BUY..id::TOWN => nest::READY,
         _ => false,
     }
@@ -548,9 +586,13 @@ const SAYS: Says = &[
     ("grow.first", &["以前的活，也该结账了。", "这抽屉一直在，你没问。", "我攒的。不是给你看的。", "别翻。……翻吧，很乱。"]),
     ("grow.count", &["今天的份，我自己记了。", "豆子我数过，反正够。", "记账的是我，赖账的也是。", "够了，再多我背不动。"]),
 ];
-pub const ALL_SAYS: &[Says] = &[SAYS, body::SAYS, skill::SAYS, nest::SAYS, care::SAYS, notebook::SAYS];
+pub const ALL_SAYS: &[Says] = &[
+    SAYS, body::SAYS, skill::SAYS, nest::SAYS, care::SAYS, notebook::SAYS, temper::SAYS, old::SAYS, later::SAYS, plate::SAYS, visit::SAYS, post::SAYS,
+    #[cfg(not(target_arch = "wasm32"))]
+    crate::acts::claw::SAYS,
+];
 
-/// One of its lines for the occasion; all come once before one comes again.
+/// One of its lines for the occasion (a `%` in it stands for a number, and whoever says it puts that there); all come once before one comes again.
 pub fn line(occasion: &str, bags: &mut Bags, rng: &mut Rng) -> &'static str {
     let Some((name, all)) = ALL_SAYS.iter().flat_map(|s| s.iter()).find(|s| s.0 == occasion) else {
         debug_assert!(false, "{occasion}");
@@ -564,7 +606,6 @@ pub fn tell(c: &mut Ctx, occasion: &str) {
     c.say(words);
 }
 /// The same where there is no act.
-#[allow(dead_code)] // (Until the first part that needs it.)
 pub(crate) fn says(p: &mut Pet, occasion: &str) {
     let words = line(occasion, &mut p.bags, &mut p.rng);
     p.bubble.say(words);

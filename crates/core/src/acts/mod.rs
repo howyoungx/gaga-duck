@@ -14,6 +14,7 @@ use crate::reach::Reach;
 use crate::rig::{Cam, Dot, Region, Rig};
 use crate::soft::Soft;
 use crate::synth::{Cue, Sound};
+use crate::town::{card::Slip, guest::Guest};
 use crate::util::{Bags, Now, Rng};
 use glam::{Vec2, Vec3};
 
@@ -25,6 +26,8 @@ pub mod care;
 pub mod carry;
 pub mod catch;
 pub mod ceiling;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod claw;
 pub mod daily;
 pub mod deliver;
 pub mod edge;
@@ -32,15 +35,21 @@ pub mod feed;
 pub mod follow;
 pub mod gesture;
 pub mod gloom;
+pub mod guests;
+pub mod habit;
 pub mod here;
 pub mod idle;
+pub mod keeps;
 pub mod keys;
 pub mod leap;
 pub mod meet;
 pub mod molt;
 pub mod notebook;
+pub mod plate;
 pub mod pond;
+pub mod post;
 pub mod react;
+pub mod recall;
 pub mod rope;
 pub mod show;
 pub mod sign;
@@ -48,6 +57,7 @@ pub mod skill;
 pub mod sleep;
 pub mod together;
 pub mod trip;
+pub mod visit;
 pub mod walk;
 pub mod weather;
 pub mod year;
@@ -129,6 +139,9 @@ pub struct Ctx<'a> {
     pub sign: &'a mut Option<sign::Held>,
     /// What a deed leaves for its mark (together/mark.rs, `Near::keeps`).
     pub keeps: &'a mut Keeps,
+    /// A second duck beside it (acts/visit/, town/guest.rs), and the slip that goes home with that.
+    pub guest: &'a mut Option<Guest>,
+    pub slip: &'a mut Option<Slip>,
 }
 
 /// Something that is only kept in memory, never on disk, whatever it is: what people have drawn on it, say.
@@ -179,6 +192,8 @@ pub enum Touch {
     /// It hides behind the edge of the screen, or is coming out of its shell, and something waits for which there is no
     /// room there: its bed, a meal.
     Out,
+    /// People send its guest home (`id::HOME`).
+    Home,
     /// It has put its sign away for this, and they have had enough of that: it does not take it out again.
     Bare,
 }
@@ -559,6 +574,15 @@ pub fn by_name(name: &str, with: &str) -> Option<Box<dyn Act>> {
         "midnight" if with == "late" => Box::new(year::Midnight::new(false, Some(Say::NewYear))),
         "midnight" => Box::new(year::Midnight::new(true, Some(Say::Midnight))),
         "peek" => Box::new(year::Peek::default()),
+        "habit" => return habit::by_name(with),
+        "recall" => return recall::by_name(with),
+        "keeps" => return keeps::by_name(with),
+        "plate" => return plate::by_name(with),
+        "guests" => return guests::by_name(with),
+        visit::NAME => return visit::by_name(with),
+        "post" => return post::by_name(with),
+        #[cfg(not(target_arch = "wasm32"))]
+        "claw" => return claw::by_name(with),
         _ => return None,
     })
 }

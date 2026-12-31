@@ -4,6 +4,7 @@ use super::pond::{Pond, DIVE};
 use super::{Act, Ctx, Flow};
 use crate::canvas::Canvas;
 use crate::face::Eye;
+use crate::grow::temper;
 use crate::mien;
 use crate::mood::Band;
 use crate::pet::Pet;
@@ -399,6 +400,9 @@ pub fn small(p: &mut Pet) -> Option<Box<dyn Act>> {
     if bed < 10 && p.rng.chance(0.5) {
         return by_name("yawn");
     }
+    if let Some(a) = temper::habit(p) {
+        return Some(a);
+    }
     for _ in 0..4 * SMALL.len() {
         let (name, w) = SMALL[p.bags.draw("small", SMALL.len(), &mut p.rng)];
         let hour = match name {
@@ -408,7 +412,7 @@ pub fn small(p: &mut Pet) -> Option<Box<dyn Act>> {
             "squat" | "yawn" if (750..870).contains(&now) => 2.5,
             _ => 1.0,
         };
-        if p.rng.unit() < w[band] * hour && !p.brain.recent.contains(&name) {
+        if p.rng.unit() < w[band] * hour * temper::leans(&p.memory, name) && !p.brain.recent.contains(&name) {
             p.brain.recent.rotate_right(1);
             p.brain.recent[0] = name;
             return by_name(name);

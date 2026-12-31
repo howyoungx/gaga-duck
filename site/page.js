@@ -1,6 +1,8 @@
 // The page around the duck: taskbar, wallpaper, windows, notes. The duck itself is in gaga.js, its menu in menu.js.
 import { gaga } from './gaga.js'
 import { menus } from './menu.js'
+import * as strip from './ages.js'
+import * as pond from './town.js'
 
 const $ = (s, at = document) => at.querySelector(s)
 const $$ = (s, at = document) => [...at.querySelectorAll(s)]
@@ -625,6 +627,12 @@ const wake = async () => {
   })
   mirror(duck.state)
   choose?.(duck)
+  // Two parts that build themselves, each as soon as it is done (`READY` in its file).
+  const kit = { say, next, see, act, copy }
+  if (strip.READY) strip.ages(duck, kit)
+  if (pond.READY) pond.town(duck, kit)
+  $('#ages').hidden = !strip.READY
+  $('#town').hidden = !pond.READY
   out()
   follow()
   more.addEventListener('click', e => {

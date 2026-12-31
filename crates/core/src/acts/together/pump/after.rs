@@ -122,7 +122,7 @@ impl Act for Sip {
     }
     fn props(&self, rig: &mut Rig, cam: &Cam) {
         if self.gone == 0.0 || STOOD.get().is_some() {
-            Pump { at: PLACE, size: self.size, down: 0.0, end: self.end, lump: 1.0 - (self.t * 2.0).fract() }.draw(rig, cam);
+            Pump { at: PLACE, size: self.size, down: 0.0, end: self.end, lump: if self.t < 2.5 { 1.0 - (self.t * 2.0).fract() } else { 1.0 } }.draw(rig, cam);
         }
     }
 }

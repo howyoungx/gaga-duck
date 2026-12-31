@@ -38,7 +38,13 @@ pub struct Peep {
     pub look: Vec2,
 }
 
+/// What is written on its front: the lines, how high the letters are, and whether that stands on its head.
+#[derive(Clone, Copy)]
+pub struct Words(pub &'static [&'static str], pub f32, pub bool);
+const EMPTY: Words = Words(&["空的"], 0.40, false);
+
 pub struct CrateBox {
+    words: Words,
     walls: Mesh,
     /// Its front: where there is nothing on it, and where there is.
     plain: Mesh,
@@ -135,9 +141,9 @@ fn walls() -> Mesh {
 /// Its front, one plate with a picture on it: what is plain, and what is not. (A picture costs five times as much to draw as a colour,
 /// and two thirds of this one are bare cardboard.)
 #[optimize(size)]
-fn front() -> [Mesh; 2] {
+fn front(wide: f32) -> [Mesh; 2] {
     let (w, low, high) = (WIDE - ROUND, THICK * 0.5, HIGH - THICK * 0.5);
-    let (across, up) = ([-w, -0.38, -0.25, 0.25, 0.38, w], [(low, 0.88), (0.16, 1.0), (0.64, 1.0), (high, 1.0f32)]);
+    let (across, up) = ([-w, -wide, -0.25, 0.25, wide, w], [(low, 0.88), (0.16, 1.0), (0.64, 1.0), (high, 1.0f32)]);
     // The words, and above them the hole and the tape.
     let painted = |i: usize, k: usize| k == 1 && (1..4).contains(&i) || k == 2 && i == 2;
     let bare = |colour: Vec3| {
@@ -163,7 +169,7 @@ fn front() -> [Mesh; 2] {
 
 /// A flat piece with sharp edges, and the same with corners that look outwards, for the line around it.
 #[optimize(size)]
-fn plate(from: Vec3, to: Vec3, colour: Vec3) -> [Mesh; 2] {
+pub(super) fn plate(from: Vec3, to: Vec3, colour: Vec3) -> [Mesh; 2] {
     let (mid, half) = ((from + to) * 0.5, (to - from) * 0.5);
     let mut m = Mesh::default();
     for k in 0..6 {
@@ -201,8 +207,15 @@ fn solid() -> Mesh {
 }
 
 impl Default for CrateBox {
-    #[optimize(size)]
     fn default() -> Self {
+        CrateBox::saying(EMPTY)
+    }
+}
+
+impl CrateBox {
+    /// One with other words on it.
+    #[optimize(size)]
+    pub fn saying(words: Words) -> Self {
         // The flap on the right, its hinge at the origin.
         let [flap, round] = plate(vec3(GAP - WIDE, 0.0, 0.015 - DEEP), vec3(-0.01, FLAP, DEEP - 0.015), hex(0xE2BE93));
         let mut disc = Mesh::default();
@@ -211,8 +224,9 @@ impl Default for CrateBox {
             corner(&mut disc, Vec2::from_angle(i as f32 / 20.0 * TAU).extend(0.0), Vec3::Z, Vec3::ONE);
             disc.idx.extend_from_slice(&[0, 1 + i, 1 + (i + 1) % 20]);
         }
-        let [plain, front] = front();
-        CrateBox { walls: walls(), plain, front, line: Line::around(&[&solid()]), edge: Line::around(&[&round]), flap, disc, kept: RefCell::default() }
+        let long = words.0.iter().map(|l| text::measure(l, 100.0).x * words.1 * 0.01).fold(0.0, f32::max);
+        let [plain, front] = front((long * 0.5 + 0.02).clamp(0.38, WIDE - ROUND - 0.01));
+        CrateBox { words, walls: walls(), plain, front, line: Line::around(&[&solid()]), edge: Line::around(&[&round]), flap, disc, kept: RefCell::default() }
     }
 }
 
@@ -287,15 +301,15 @@ impl CrateBox {
         let fine = (64.0 * 1.25f32.powf(((unit * 1.15 / 64.0).ln() / 1.25f32.ln()).ceil())).round();
         let mut kept = self.kept.borrow_mut();
         if kept.as_ref().is_none_or(|k| k.0 != fine as u32) {
-            *kept = Some((fine as u32, Rc::new(paint(fine))));
+            *kept = Some((fine as u32, Rc::new(paint(fine, self.words))));
         }
-        kept.as_ref().map(|k| k.1.clone()).unwrap_or_else(|| Rc::new(paint(fine)))
+        kept.as_ref().map(|k| k.1.clone()).unwrap_or_else(|| Rc::new(paint(fine, self.words)))
     }
 }
 
 /// `fine`: pixels of the picture for one duck unit.
 #[optimize(size)]
-fn paint(fine: f32) -> Texture {
+fn paint(fine: f32, Words(lines, high, upside): Words) -> Texture {
     let size = vec2(2.0 * (WIDE - ROUND), HIGH - THICK);
     let (w, h) = ((size.x * fine).round() as usize, (size.y * fine).round() as usize);
     let mut c = Canvas::new(w, h);
@@ -315,9 +329,25 @@ fn paint(fine: f32) -> Texture {
         if k > 0.0 { (crate::text::tint(DARK, -0.35 * (1.0 - deep)), k) } else { (if p.y > 0.0 { 0xF1D7B0 } else { 0xB98D5E }, (0.5 - edge).clamp(0.0, 1.0)) }
     });
     // What it says: a stamp that has not taken everywhere.
-    let (words, high) = ("空的", 0.40 * fine);
-    let long = text::measure(words, high).x;
-    text::write(&mut c, at(0.0, 0.40) - Vec2::X * long * 0.5, high, ink(0x7A4C26, 0.92), words);
+    let high = high * fine;
+    let mut paper = c.clone();
+    for (i, words) in lines.iter().enumerate() {
+        let long = text::measure(words, high).x;
+        let down = (i as f32 - (lines.len() - 1) as f32 * 0.5) * high * 1.12;
+        text::write(&mut paper, at(0.0, 0.40) + vec2(-long * 0.5, down), high, ink(0x7A4C26, 0.92), words);
+    }
+    if upside {
+        // (Only the part with the words is turned round.)
+        let (mid, half) = (at(0.0, 0.40), 0.23 * fine);
+        for y in (mid.y - half) as usize..(mid.y + half) as usize {
+            for x in 0..w {
+                let from = ((2.0 * mid.y) as usize - y).min(h - 1) * w + w - 1 - x;
+                c.px[y * w + x] = paper.px[from];
+            }
+        }
+    } else {
+        c = paper;
+    }
     let rgb: Vec<u8> = c.px.iter().flat_map(|p| [p[0], p[1], p[2]]).collect();
     debug_assert!(c.px.iter().all(|p| p[3] == 255) && tone(CARD).w == 255.0);
     Texture::new(w, h, &rgb, size.x)

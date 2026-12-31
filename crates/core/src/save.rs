@@ -13,7 +13,7 @@ const LEAVE: [&str; 2] = ["leave.bath", "leave.gym"];
 fn range(k: &str) -> (f64, f64) {
     match k {
         "size" | "clingy" | "sass" => (0.0, 2.0),
-        "sound" | "volume" | "roam" | "talk" | "autostart" | "kind" | "trip.snack" | "trip.lamp" | "balk.balked" | "balk.cut" => (0.0, 1.0),
+        "sound" | "volume" | "roam" | "talk" | "autostart" | "claw" | "kind" | "trip.snack" | "trip.lamp" | "balk.balked" | "balk.cut" => (0.0, 1.0),
         "bed" | "wake" => (0.0, 1439.0),
         "x" | "y" => (-1e6, 1e6),
         "mood" => (0.0, 100.0),
@@ -202,6 +202,13 @@ impl Pet {
         if let Some(k) = m.gift {
             put("gift", k.to_string());
         }
+        // (Whoever goes back to a version without that finds it switched off here again afterwards.)
+        if s.claw {
+            put("claw", "1".into());
+        }
+        for (k, all) in g.rows().into_iter().chain(m.town.rows()) {
+            put(k, all.iter().map(u32::to_string).collect::<Vec<_>>().join(" "));
+        }
         for line in &m.grow.spare {
             o.push_str(line);
             o.push('\n');
@@ -217,7 +224,8 @@ impl Pet {
         self.memory.trip = None;
         self.memory.gift = None;
         self.memory.wear = 0;
-        self.memory.grow = Grow::default();
+        (self.memory.grow, self.memory.town) = Default::default();
+        self.settings.claw = false;
         let mut grown = false;
         self.mood.small.clear();
         self.mood.meals.clear();
@@ -226,10 +234,7 @@ impl Pet {
         let whole = text.rfind('\n').map_or("", |end| &text[..end]);
         for line in whole.lines() {
             if line.starts_with("x.") {
-                let spare = &mut self.memory.grow.spare;
-                if spare.len() < grow::SPARE.0 && line.len() <= grow::SPARE.1 {
-                    spare.push(line.into());
-                }
+                self.spares(line);
                 continue;
             }
             let Some((k, v)) = line.split_once(' ') else { continue };
@@ -252,6 +257,7 @@ impl Pet {
                 "roam" => s.roam = n != 0.0,
                 "talk" => s.talk = n != 0.0,
                 "autostart" => s.autostart = n != 0.0,
+                "claw" => s.claw = n != 0.0,
                 "clingy" => s.clingy = n as u8,
                 "sass" => s.sass = n as u8,
                 "x" => self.spot.x = n as f32,
@@ -367,8 +373,8 @@ impl Pet {
         }
         if !grown {
             // From before there was any of that.
-            let spare = std::mem::take(&mut self.memory.grow.spare);
-            self.memory.grow = Grow { spare, ..Grow::of_old(&self.memory) };
+            let g = std::mem::take(&mut self.memory.grow);
+            self.memory.grow = Grow { temper: g.temper, told: g.told, late: g.late, spare: g.spare, ..Grow::of_old(&self.memory) };
         }
         let g = &mut self.memory.grow;
         g.ail = g.ail.filter(|a| a.1 > 0.0);
@@ -379,6 +385,22 @@ impl Pet {
         if !(300..=810).contains(&((s.wake + 1440 - s.bed) % 1440)) {
             let d = Settings::default();
             (s.bed, s.wake) = (d.bed, d.wake);
+        }
+    }
+    /// A line that begins with "x.": a name, and whole numbers. Those that we know go where they belong, or nowhere, if anything is wrong
+    /// with them; the others have been written by a later version, and are kept for that as they are.
+    fn spares(&mut self, line: &str) {
+        if line.len() > grow::SPARE.1 {
+            return;
+        }
+        let mut words = line.split(' ');
+        let name = words.next().unwrap_or_default();
+        let whole = |w: &str| w.parse::<u32>().ok().filter(|_| w.bytes().all(|c| c.is_ascii_digit()));
+        // (None of ours has as many as that: so one that cannot be read has a wrong number of them.)
+        let n = words.map(whole).collect::<Option<Vec<u32>>>().unwrap_or_else(|| vec![0; 99]);
+        let m = &mut self.memory;
+        if !m.grow.takes(name, &n) && !m.town.takes(name, &n) && m.grow.spare.len() < grow::SPARE.0 {
+            m.grow.spare.push(line.into());
         }
     }
 }

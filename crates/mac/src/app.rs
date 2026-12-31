@@ -7,8 +7,10 @@
 //!
 //! All of it happens on the main thread, in beats: first what people do, then time goes on, then the picture. macOS may also call us in
 //! the middle of a beat. What it says then is only noted, and the next beat sees to it.
+use crate::claw;
 use crate::clip;
 use crate::desk;
+use crate::drop;
 use crate::first::{answer, called as calls, Answer, Called};
 use crate::hear::{Hub, Panel};
 use crate::help;
@@ -27,6 +29,7 @@ use crate::startup;
 use crate::store::{Kept, Store, Trouble};
 use crate::tray::{Icon, Tray};
 use crate::window::Past;
+use gaga_core::acts::post;
 use gaga_core::glam::Vec2;
 use gaga_core::lines::Say;
 use gaga_core::menu::id;
@@ -34,6 +37,7 @@ use gaga_core::pet::{Area, Ask, Cursor, Pet, Pointer, World};
 use gaga_core::portrait::Copied;
 use gaga_core::rig::Rig;
 use gaga_core::text;
+use gaga_core::town::{claws, Mail};
 use gaga_core::util::Now;
 use objc2::rc::{autoreleasepool, Retained};
 use objc2::MainThreadMarker;
@@ -167,6 +171,9 @@ struct App {
     look_at: f64,
     chores_at: f64,
     save_at: f64,
+    /// When it listens for other programs next, if people let those call it. Words can be dropped on it (its plate hangs).
+    claw_at: f64,
+    hung: bool,
     /// It has begun anew, because nothing of what it had kept could be read.
     lost: bool,
     trouble: Option<Trouble>,
@@ -246,6 +253,10 @@ impl App {
         // One that only passes will not press.
         if self.near && t - self.hovers.0 > 0.12 && t - self.hovers.1 < 0.5 && self.volume() > 0.0 {
             self.player.warm();
+        }
+        if self.pet.settings.claw && claws(&self.pet) && t >= self.claw_at {
+            self.claw_at = t + 0.5;
+            claw::tend(&mut self.pet, &folder());
         }
         self.pet.tick(dt, date());
         // When it has gone in among the reeds, they are still there for a moment. A click on them is for the program behind.
@@ -357,6 +368,12 @@ impl App {
         unsafe { tzset() };
         self.saving = look::saving();
         self.remember(t);
+        let hung = drop::READY && self.pet.memory.town.hung();
+        if std::mem::replace(&mut self.hung, hung) != hung {
+            if let Some(v) = self.body.panel.contentView() {
+                drop::watch(&v, hung);
+            }
+        }
         let icon = if self.pet.gone().is_some() { Icon::Nest } else { Icon::Duck };
         let tip = match self.trouble {
             _ if self.pet.hidden => "GAGA 藏好了，点它选「叫到眼前来」就回来".to_string(),
@@ -419,6 +436,10 @@ impl App {
             Ask::Copy => {
                 let done = clip::put(&self.pet.portrait(1.0), None);
                 self.pet.copied(if done { Copied::Clipboard } else { Copied::Nowhere });
+            }
+            Ask::Link => {
+                let done = clip::words(&self.pet.link());
+                self.pet.linked(done);
             }
             Ask::Hide => {
                 self.pet.hidden = true;
@@ -812,6 +833,27 @@ fn arm() {
 
 // What hear.rs brings.
 
+/// Words are dragged over it (`yes`), or away again (drop.rs).
+pub fn nears(yes: bool) {
+    with(|a| {
+        a.touched = clock();
+        post::nears(&mut a.pet, yes);
+    });
+    hurry();
+}
+/// People have dropped these words on it (drop.rs). False: nothing in them for the duck.
+pub fn mailed(text: &str) -> bool {
+    let done = with(|a| {
+        a.touched = clock();
+        let taken = a.pet.mail(text) != Mail::Shut;
+        if !taken {
+            post::refuses(&mut a.pet);
+        }
+        taken
+    });
+    hurry();
+    done == Some(true)
+}
 pub fn press(p: Vec2) {
     with(|a| a.press(p));
     hurry();
@@ -944,7 +986,7 @@ fn old_screen(text: &str) -> Option<Screen> {
     Some(Screen { name: String::new(), full, clear: full, area: Area { x, y, w, h, scale: 1.0 } })
 }
 
-fn folder() -> PathBuf {
+pub fn folder() -> PathBuf {
     std::env::home_dir().map_or_else(std::env::temp_dir, |h| h.join("Library/Application Support")).join("GAGA")
 }
 
@@ -1008,6 +1050,7 @@ fn begin(mtm: MainThreadMarker) -> Option<(Retained<NSApplication>, one::Place)>
     let mut pet = Pet::with(rig, one::unix().to_bits() ^ (std::process::id() as u64) << 32, date());
     // Here people live with it: whoever comes out of its egg grows up with them.
     pet.raises = true;
+    pet.can_claw = true;
     if !screens.is_empty() {
         pet.areas = screens.iter().map(|s| s.area).collect();
     }
@@ -1032,7 +1075,7 @@ fn begin(mtm: MainThreadMarker) -> Option<(Retained<NSApplication>, one::Place)>
         strength: 0.0, cost: 0.0,
         pointer: desk::pointer(), moved: t, paw: Paw::default(), near: false, hovers: (0.0, 0.0), pointed: false, up: None,
         touched: f64::MIN, closed: f64::MIN, through: None, typed: None,
-        quit_by: None, leaving: false, mirror: Mirror::wanted(t), hub: hub.clone(),
+        quit_by: None, leaving: false, claw_at: 0.0, hung: false, mirror: Mirror::wanted(t), hub: hub.clone(),
     };
     APP.set(Some(it));
     HEART.set(Some(hub.heart()));
