@@ -1,0 +1,12 @@
+{
+  // For this computer only (tools/pond.sh). How it goes online is nobody's business but that of whoever puts it there.
+  "name": "gaga-pond",
+  "main": "worker.js",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  // Nothing is written down about anybody.
+  "observability": { "enabled": false },
+  "durable_objects": { "bindings": [{ "name": "POND", "class_name": "Pond" }, { "name": "METER", "class_name": "Meter" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Pond"] }, { "tag": "v2", "new_sqlite_classes": ["Meter"] }]
+}

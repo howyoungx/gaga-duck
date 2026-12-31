@@ -680,7 +680,7 @@ export async function gaga(stage, { program = fetch(new URL('gaga.wasm', import.
 /// that takes longer than a frame lasts, but stays silent until the page has been touched; and it is shut again when
 /// nothing has been heard for a while: an open one keeps computers from falling asleep. When a hand comes near the duck
 /// once more, it opens before that is there.
-function speaker(volume, make) {
+export function speaker(volume, make) {
   /// Of every sound: the takes that lie ready, and the number of the next one. No take is ever heard twice.
   const shelf = [], takes = []
   /// What the shelf still lacks; ordered one by one, so that what is needed at once never waits for more than one.

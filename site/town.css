@@ -12,6 +12,12 @@
 #town li b { font-size: 20px; line-height: 1.4 }
 #town li span { font-size: 15px; line-height: 1.5 }
 #town .lead { margin-top: 16px; font-size: 14px }
+/* The door to the pond of friends. */
+#town .pond-door { margin-top: 22px; padding: 16px 56px 17px 20px; display: grid; gap: 2px; position: relative; border-radius: 20px; background: var(--orange); color: #fff8ec; text-decoration: none; box-shadow: 0 5px 0 var(--orange-dark); transition: transform .5s var(--spring), box-shadow .5s var(--spring) }
+#town .pond-door:active { transform: translateY(5px); box-shadow: 0 0 0 var(--orange-dark); transition-duration: .06s }
+#town .pond-door b { font-size: 20px; line-height: 1.4 }
+#town .pond-door span { font-size: 15px; line-height: 1.5 }
+#town .pond-door::after { content: ""; position: absolute; right: 24px; top: 50%; width: 12px; height: 12px; border: solid; border-width: 4px 4px 0 0; border-radius: 3px; transform: translateY(-50%) rotate(45deg) }
 
 .pond-bar {
   position: fixed; z-index: 13; top: max(8px, env(safe-area-inset-top)); left: 50%; translate: -50% 0; height: 44px; max-width: calc(100vw - 16px); padding-left: 18px; display: flex; align-items: center; gap: 12px;

@@ -156,6 +156,9 @@ export const town = (duck, { say, next, act }) => {
     make('div', { className: 'title' }, picture, make('span', { textContent: '芦苇塘' })),
     make('h2', { id: 'town-h' }, '它说不熟，', make('wbr'), '门牌已经挂好了。'),
     make('ul', {}, ...shown.map(([, name, about, does]) => make('li', {}, make('button', { type: 'button', onclick: does }, make('b', { textContent: name }), make('span', { textContent: about }))))),
-    make('p', { className: 'lead', textContent: '名字和去过哪儿，都只在你自己的浏览器里。链接 # 后面那段，不会发给网站。' }),
+    make('p', { className: 'lead', textContent: '名字和去过哪儿，都只在你自己的浏览器里。串门链接 # 后面那段，不会发给网站。' }),
+    // (A page of its own: site/tang.html. The one thing here that talks to a server, and it says so.)
+    make('a', { className: 'pond-door', href: 'tang' }, make('b', { textContent: '朋友池塘' }), make('span', { textContent: '发链接给朋友，点开就在同一片塘里。二十只，都说不熟。' })),
+    make('p', { className: 'lead', textContent: '这一页要联网：塘号、长相和动作经过服务器，转给同一个塘的人。不用注册，不存资料。人走光，塘就没了。' }),
   )
 }

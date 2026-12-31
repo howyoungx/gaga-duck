@@ -1,0 +1,147 @@
+/* The pond of friends (tang.html). Colours, corners and the four skies are those of style.css; nothing else of it is needed here.
+   What moves are `transform` and `opacity` only. tang.js says where the far shore is (--shore) and how large a duck is (--u). */
+@font-face { font-family: "GAGA Round"; font-weight: 500; font-display: swap; src: url(font/gaga-medium.woff2) format("woff2") }
+@font-face { font-family: "GAGA Round"; font-weight: 900; font-display: swap; src: url(font/gaga-heavy.woff2) format("woff2") }
+
+:root {
+  --ink: #45301f; --soft: #7d6450; --paper: #fffaf0; --orange: #c94a12; --orange-dark: #9e3508;
+  --spring: linear(0, .28 7%, 1.12 19%, 1.27 25%, 1.21 32%, .95 47%, .92 53%, 1.01 72%, 1.02 80%, 1);
+  --sky-1: #bfe1e3; --sky-3: #fcf2d8; --orb: #ffe9a6; --glow: #fff6d0; --cloud: #ffffffd9;
+  --hill-1: #c3dcc0; --hill-2: #a5cba3; --water-1: #b9e2df; --water-2: #8fcdcd; --ripple: #ffffff9e; --reed: #6f9f6b; --tail: #9a6a42;
+  --on-water: #45301f; --mine: #b03c0a; --bar-face: #fff8ea; --bar-ink: #45301f;
+  --u: 9.26vw; --shore: 21vh; --low: 104px; --sign-x: 0px; --sign-y: .45;
+}
+[data-sky="dawn"] {
+  --sky-1: #f8cdb8; --sky-3: #fff5dc; --orb: #ffd488; --glow: #ffe9bb; --cloud: #fff6ecd9;
+  --hill-1: #dcd5b0; --hill-2: #bccb9f; --water-1: #f3dfc8; --water-2: #b9d8cc; --reed: #7f9f6a;
+}
+[data-sky="dusk"] {
+  --sky-1: #ee9c84; --sky-3: #ffe3ae; --orb: #ff9a57; --glow: #ffcf8e; --cloud: #ffe2c6cc;
+  --hill-1: #d3a98a; --hill-2: #aa9f7e; --water-1: #f8c99a; --water-2: #cf9d8d; --ripple: #fff0d290; --reed: #75784f; --tail: #7c4d30; --mine: #8a2604;
+}
+[data-sky="night"] {
+  --sky-1: #161e3d; --sky-3: #585788; --orb: #ffefc6; --glow: #7f82b8; --cloud: #46507fb0;
+  --hill-1: #2f3d64; --hill-2: #263557; --water-1: #4b5b8e; --water-2: #2c3d6b; --ripple: #ffe9b86e; --reed: #4a6590; --tail: #6b5a80;
+  --on-water: #fff1d6; --mine: #ffb27d; --bar-face: #2a3560; --bar-ink: #fff1d6;
+}
+
+* { box-sizing: border-box; margin: 0 }
+html, body { height: 100%; overflow: hidden; overscroll-behavior: none; -webkit-text-size-adjust: 100% }
+body {
+  font: 500 16px/1.5 "GAGA Round", ui-rounded, "Yuanti SC", "HarmonyOS Sans SC", MiSans, "PingFang SC", "Microsoft YaHei UI", "Noto Sans CJK SC", sans-serif;
+  color: var(--ink); background: var(--water-2); font-synthesis: none; -webkit-font-smoothing: antialiased; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+}
+button { border: 0; padding: 0; background: none; color: inherit; font: inherit; font-weight: 900; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; transition: transform .5s var(--spring) }
+button:active { transform: scale(1.06, .9); transition-duration: .06s }
+:focus-visible { outline: 3px solid var(--orange); outline-offset: 2px }
+[data-sky="night"] :focus-visible { outline-color: #ffb27d }
+[hidden] { display: none !important }
+.kit { position: absolute }
+
+/* ---- the pond ---- */
+#pond {
+  position: fixed; inset: 0; overflow: hidden; touch-action: none; -webkit-tap-highlight-color: transparent;
+  background: linear-gradient(var(--water-1), var(--water-2)) 0 var(--shore) / 100% calc(100% - var(--shore)) no-repeat, linear-gradient(var(--sky-1), var(--sky-3)) 0 0 / 100% var(--shore) no-repeat;
+}
+#pond > * { pointer-events: none }
+#pond[data-under="1"] { cursor: grab }
+#pond.holds { cursor: grabbing }
+#pond[data-under="2"], #pond[data-under="3"] { cursor: pointer }
+.sky { position: absolute; left: 0; top: 0; width: 100%; height: var(--shore) }
+.stars { fill: #fff3d2; opacity: 0 }
+.glow { fill: var(--glow); opacity: .42 } .sun { fill: var(--orb) }
+.orb { transform: translate(1010px, 250px) }
+[data-sky="dawn"] .orb, [data-sky="dusk"] .orb { transform: translate(1010px, 400px) }
+[data-sky="night"] .stars { opacity: 1 }
+/* (What moves is an <svg> of its own: inside of one, the browser would paint all of that again each time.) */
+.cloud { position: absolute; left: 34%; top: calc(.12 * var(--shore)); height: calc(.24 * var(--shore)); fill: var(--cloud); animation: drift 80s ease-in-out infinite alternate }
+@keyframes drift { to { transform: translateX(120px) } }
+.hill-1 { fill: var(--hill-1) } .hill-2 { fill: var(--hill-2) }
+#reed path { stroke: var(--reed) } #reed .tail { stroke: var(--tail) }
+.row { position: absolute; left: 50%; bottom: calc(100% - var(--shore) - .06 * var(--u)); width: max(100%, 11.6 * var(--u)); aspect-ratio: 1600 / 250; translate: -50% 0; max-height: none }
+.water { position: absolute; left: calc(50% - 5 * var(--u)); top: var(--shore); width: calc(10 * var(--u)); height: calc(100% - var(--shore) - var(--low)) }
+.water ellipse { fill: var(--hill-2); opacity: .8 }
+.water path { fill: none; stroke: var(--ripple); stroke-width: 3; stroke-linecap: round; vector-effect: non-scaling-stroke }
+.wave { animation: wave 6s ease-in-out infinite alternate }
+.wave + .wave { animation-delay: -3.5s }
+@keyframes wave { from { transform: translateX(-14px); opacity: .45 } to { transform: translateX(14px) } }
+.near { position: absolute; z-index: 850; bottom: calc(var(--low) - 6px); width: clamp(74px, 1.9 * var(--u), 170px); overflow: visible; transform-origin: 50% 100%; animation: sway 7s ease-in-out infinite alternate }
+.near.left { left: -18px } .near.right { right: -18px; animation-delay: -3s }
+@keyframes sway { from { transform: rotate(-1.6deg) } to { transform: rotate(2deg) } }
+.fly { display: none }
+[data-sky="night"] .fly { display: block; position: absolute; z-index: 851; left: 16%; bottom: calc(var(--low) + 70px); width: 6px; height: 6px; border-radius: 50%; background: #ffe98f; box-shadow: 0 0 10px 3px #ffe98f8c; animation: fly 5s ease-in-out infinite alternate }
+[data-sky="night"] .fly:nth-of-type(2) { left: 82%; bottom: calc(var(--low) + 110px); animation-duration: 7s }
+[data-sky="night"] .fly:nth-of-type(3) { left: 91%; bottom: calc(var(--low) + 40px); animation-duration: 6s }
+@keyframes fly { from { opacity: .15; transform: none } to { opacity: 1; transform: translate(-26px, -34px) } }
+
+/* ---- everybody ---- */
+.one { position: absolute; left: 0; top: 0; will-change: transform }
+.one.new { animation: comes .5s ease-out }
+@keyframes comes { from { opacity: 0 } }
+.one canvas { position: absolute }
+/* Rings in the water, where they stand. */
+.shade { position: absolute; left: calc(-.72 * var(--u)); top: calc(-.17 * var(--u)); width: calc(1.44 * var(--u)); height: calc(.36 * var(--u)); border-radius: 50%; background: radial-gradient(closest-side, #35281c55, #35281c24 62%, #35281c00 68%, #fff0 80%, var(--ripple) 86%, var(--ripple) 92%, #fff0 100%) }
+.mine .shade::after { content: ""; position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--ripple); animation: ring 2.6s ease-out infinite }
+@keyframes ring { from { transform: scale(.7); opacity: 1 } to { transform: scale(1.45); opacity: 0 } }
+.name { position: absolute; top: calc(.17 * var(--u)); left: 0; translate: -50% 0; font-size: 12px; line-height: 1.3; font-weight: 900; white-space: nowrap; color: var(--on-water); transition: margin-top .2s }
+.crowd .name { opacity: 0 }
+.crowd .mine .name, .crowd .look .name { opacity: 1 }
+.mine .name { color: var(--mine) }
+.says { position: absolute; left: 0; padding: 5px 12px 6px; border-radius: 16px; background: #fffaf0; color: #45301f; box-shadow: 0 4px 12px -4px #2b1b1066, 0 0 0 1px #45301f14; white-space: nowrap; font-size: 15px; line-height: 1.45; transition: transform .12s }
+#rope { position: absolute; inset: 0; width: 100%; height: 100% }
+#rope.lies { opacity: .5 }
+#rope path { fill: none; stroke: #b0713a; stroke-width: 5; stroke-linecap: round }
+
+/* ---- what lies above it ---- */
+#top { position: fixed; z-index: 9001; top: max(8px, env(safe-area-inset-top)); left: max(10px, env(safe-area-inset-left)); right: max(10px, env(safe-area-inset-right)); display: flex; align-items: center; gap: 10px; pointer-events: none }
+#top button { min-width: 48px; height: 48px; padding: 0 17px; border-radius: 99px; background: var(--bar-face); color: var(--bar-ink); pointer-events: auto; box-shadow: 0 6px 16px -10px #2b1b1099 }
+#top button:last-child { margin-left: auto; padding: 0 12px }
+#top svg { display: block; width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round }
+#top .horn { fill: currentColor }
+#top [aria-pressed="false"] .cross, #top [aria-pressed="true"] .waves { display: none }
+#many { font-size: 14px; font-weight: 900; color: var(--on-water) }
+#count { position: fixed; z-index: 9000; top: max(8px, env(safe-area-inset-top)); left: 50%; translate: -50% 0; font-size: 60px; line-height: 1; color: var(--orange); -webkit-text-stroke: 8px #fffaf0; paint-order: stroke fill; pointer-events: none }
+#count.other { font-size: 40px; opacity: .8 }
+#count.fell { animation: fell 1.5s cubic-bezier(.5, 0, .9, .6) forwards }
+@keyframes fell { 18% { transform: rotate(-24deg) } 34% { transform: rotate(-17deg) } to { transform: translateY(calc(var(--shore) + 1.6 * var(--u))) rotate(-40deg) scale(.7); opacity: 0 } }
+#hint { position: fixed; z-index: 9000; top: calc(max(8px, env(safe-area-inset-top)) + 62px); left: 50%; translate: -50% 0; padding: 8px 18px 9px; border-radius: 99px; background: #fffaf0; color: #45301f; white-space: nowrap; pointer-events: none; box-shadow: 0 8px 20px -12px #2b1b1099; animation: comes .4s }
+
+#sign { position: fixed; z-index: 8000; left: calc(50% + var(--sign-x)); top: calc(var(--shore) + (100% - var(--shore) - var(--low)) * var(--sign-y)); width: max-content; max-width: calc(100vw - 48px); min-width: 212px; translate: -50% -50%; padding: 15px 20px 18px; border-radius: 16px; background: linear-gradient(#e6b77d, #d79f60); color: #45301f; text-align: center; box-shadow: inset 0 0 0 3px #b0713a59, 0 16px 26px -18px #2b1b10; transition: transform .7s cubic-bezier(.5, -.3, .8, .5), opacity .5s .2s, visibility 0s .7s; pointer-events: none }
+#sign::before, #sign::after { content: ""; position: absolute; z-index: -1; bottom: -30px; left: 24%; width: 13px; height: 34px; background: #a9713d; border-radius: 0 0 6px 6px }
+#sign::after { left: auto; right: 24% }
+#sign p { font-size: 22px; font-weight: 900; line-height: 1.35 }
+#sign small { display: block; margin-top: 3px; font-size: 14px }
+#sign div { display: flex; justify-content: center; gap: 10px }
+#sign button { min-height: 48px; margin-top: 12px; padding: 0 18px; border-radius: 99px; background: #fff3da; pointer-events: auto; white-space: nowrap }
+#sign button:first-child { padding: 0 26px; background: var(--orange); color: #fff8ec; font-size: 18px; box-shadow: 0 4px 0 var(--orange-dark) }
+#sign input { width: 100%; height: 44px; margin-top: 10px; padding: 0 10px; border: 0; border-radius: 10px; background: #fffaf0; color: inherit; font: 14px/1 monospace; user-select: text; -webkit-user-select: text; pointer-events: auto }
+#sign.sunk { transform: translateY(70px) scaleY(.6); opacity: 0; visibility: hidden }
+#sign.waits { animation: comes .4s 1.2s backwards }
+/* Nobody of ours is in there any more. */
+.ashore .one, .ashore #rope { opacity: .35; transition: opacity .6s }
+.ashore #low button { opacity: .45; pointer-events: none }
+.ashore #top button:first-child, .ashore #many { visibility: hidden }
+
+#weed { position: fixed; z-index: 7000; left: 0; right: 0; bottom: var(--low); height: 96px; pointer-events: none; transform: translateY(120%); opacity: 0; transition: transform .8s cubic-bezier(.3, 1.3, .6, 1), opacity .3s }
+#weed.up { transform: none; opacity: 1 }
+#weed svg { width: 100%; height: 100%; fill: #4f7f55 }
+#weed p { position: absolute; left: 0; right: 0; bottom: 10px; text-align: center; font-weight: 900; color: #fffaf0 }
+
+#low { position: fixed; z-index: 9000; left: 0; right: 0; bottom: 0; padding: 9px max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left)); display: grid; grid-template-columns: repeat(5, minmax(0, 128px)); gap: 6px; justify-content: center; border-radius: 22px 22px 0 0; background: var(--bar-face); color: var(--bar-ink) }
+#low button { min-height: 58px; padding: 5px 0 6px; display: flex; flex-direction: column; align-items: center; justify-content: center; border-radius: 18px; background: #bfe0de; color: #45301f; font-size: 14.5px; line-height: 1.3; white-space: nowrap }
+#low button:nth-child(1) { background: var(--orange); color: #fff8ec } #low button:nth-child(2) { background: #ffdc85 } #low button:nth-child(3) { background: #f0e2c4 } #low button:nth-child(5) { background: #cbdfc0 }
+#low svg { width: 28px; height: 28px }
+#low p { grid-column: 1 / -1; font-size: 12px; line-height: 1.45; text-align: center; text-wrap: balance; word-break: keep-all; opacity: .85 }
+#low .calls svg { animation: calls .5s ease-in-out infinite alternate }
+@keyframes calls { from { transform: rotate(-9deg) } to { transform: rotate(9deg) scale(1.2) } }
+symbol .y { fill: #ffd05c; stroke: #45301f33 } symbol .o { fill: #dd5418 } symbol .k { fill: #45301f } symbol .n { fill: #7fae78 } symbol .w { fill: #fffaf0; stroke: #45301f33 }
+symbol .l { fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round } symbol .thin { stroke-width: 1.6; stroke: #45301f66 } symbol .r { fill: none; stroke: #c94a12; stroke-width: 5; stroke-linecap: round }
+#news { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+.none { position: fixed; inset: auto 0 45%; text-align: center; font-weight: 900 }
+
+@media (min-width: 700px) and (min-height: 480px) { [data-sky] .orb { transform: translate(1130px, 430px) } #low button { min-height: 52px; flex-direction: row; gap: 8px; font-size: 17px } #low { grid-template-columns: repeat(5, minmax(0, 158px)); gap: 10px } }
+/* There is no room beside the rope's number. */
+@media (max-width: 699px) { body:has(#count:not(:empty)) #many { visibility: hidden } }
+/* A telephone held sideways. */
+@media (max-height: 479px) { #low { padding-top: 6px; gap: 4px 8px } #low button { min-height: 48px; flex-direction: row; gap: 6px } #low svg { width: 24px; height: 24px } #low p { font-size: 11.5px } #hint { top: 12px } #count:not(:empty) ~ #hint { top: 62px } #count { font-size: 44px } #sign { padding: 10px 18px 12px } #sign p { font-size: 19px } #sign button { margin-top: 8px } }
+@media (prefers-reduced-motion: reduce) { .cloud, .wave, .near, .fly, .mine .shade::after, #low .calls svg { animation: none !important } #count.fell { opacity: 0 } }
