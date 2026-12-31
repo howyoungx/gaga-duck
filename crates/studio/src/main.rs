@@ -36,12 +36,14 @@
 //!                                     DIR/hand-*.wav: pinches, a long pull, up the scale, three moods, as a hand would
 //!                                     do it; DIR/hoarse.wav: made to quack without end
 //!   studio signs [DIR]                everything it can hold up: at its real size, and as people can copy it
+//!   studio ages [DIR]                 how it grows up, for the page (see ages.rs)
 //!   studio bench                      milliseconds per picture
 //!   studio face lids|miens|mixes|gaze|pull|blind ...                 every degree of the lids, every mien, ... (faces.rs)
 //!   studio rest | memory | same       what a duck costs that nobody plays with (see rest.rs)
 //!   studio bed [with=asleep] [zoom=2.5] [hour=14] [t=4.9] [bg=e2e8ee] [out=...]   the bed, one picture
 //!   studio bed all [DIR] | bed bench  the sheets to judge it by; what it costs next to the duck alone
 //!   studio shots DIR, studio diff OLD NEW     has the renderer changed the picture? (see compare.rs)
+mod ages;
 mod clock;
 #[path = "../../core/tests/common/heap.rs"]
 mod heap;
@@ -999,6 +1001,7 @@ fn main() {
         Some("game") => game::run(&a[1..]),
         Some("sounds") => sounds(s(1).unwrap_or("shots/sounds")),
         Some("signs") => signs::signs(s(1).unwrap_or("shots/signs")),
+        Some("ages") => ages::ages(s(1).unwrap_or("shots/ages")),
         Some("bench") => bench(),
         Some("pulls") => pulls::pulls(&a[1..]),
         Some("rest") => rest::rest(num(1, 8.0), num(2, 1.0), s(3).map(|a| (a, s(4).unwrap_or("")))),

@@ -81,10 +81,12 @@ pub struct Grow {
     pub owes: bool,
     /// What it has become (`nature`), and the day on which that was seen first (temper.rs).
     pub temper: (u8, u32),
-    /// The day on which it last brought up an old account, and the days of the last eight pages that were about (old.rs).
+    /// The day on which it last brought up an old account (times 4, and in which way), and the days of the last eight pages that were about (old.rs).
     pub told: [u32; 9],
     /// When things came last that come when it is grown (later.rs).
     pub late: [u32; 3],
+    /// The day on which one of them came last; and so many times it has added to its ball of fluff.
+    pub came: [u32; 2],
     /// Lines of the file that begin with "x.", and that we do not know: a later version has written them, and gets them back as they are.
     pub spare: Vec<String>,
 }
@@ -160,7 +162,7 @@ impl Grow {
     }
     /// What of it is written as lines that begin with "x.": so versions that do not know them keep them. The name of each, and its numbers.
     pub(crate) fn rows(&self) -> Vec<(&'static str, Vec<u32>)> {
-        let mut o = vec![("x.temper", vec![self.temper.0 as u32, self.temper.1]), ("x.old", self.told.to_vec()), ("x.late", self.late.to_vec())];
+        let mut o = vec![("x.temper", vec![self.temper.0 as u32, self.temper.1]), ("x.old", self.told.to_vec()), ("x.late", self.late.to_vec()), ("x.came", self.came.to_vec())];
         o.retain(|q| q.1.iter().any(|n| *n > 0));
         o
     }
@@ -171,7 +173,8 @@ impl Grow {
             ("x.temper", &[what, day]) if days && (what as usize) < NATURES.len() => self.temper = (what as u8, day),
             ("x.old", all) if days => self.told = all.try_into().unwrap_or(self.told),
             ("x.late", all) if days => self.late = all.try_into().unwrap_or(self.late),
-            ("x.temper" | "x.old" | "x.late", _) => {}
+            ("x.came", &[day, rings]) if days && rings <= later::RINGS => self.came = [day, rings],
+            ("x.temper" | "x.old" | "x.late" | "x.came", _) => {}
             _ => return false,
         }
         true
@@ -261,9 +264,12 @@ pub fn traits(m: &Memory) -> [u32; 3] {
 }
 /// What it has become, by what they do most.
 pub const NATURES: [&str; 7] = ["没想好的", "爱读书的", "有力气的", "有派头的", "爱吃的", "爱蹦的", "好捏的"];
-pub fn nature(m: &Memory) -> usize {
+pub(crate) fn scores(m: &Memory) -> [u32; 6] {
     let [clever, strong, grand] = traits(m);
-    let all = [clever, strong, grand, m.meals / 10, m.jumps / 150, m.touched / 60];
+    [clever, strong, grand, m.meals / 10, m.jumps / 150, m.touched / 60]
+}
+pub fn nature(m: &Memory) -> usize {
+    let all = scores(m);
     let most = all.into_iter().max().unwrap_or(0);
     if most < 3 { 0 } else { 1 + all.iter().position(|&n| n == most).unwrap_or(0) }
 }
@@ -294,8 +300,16 @@ pub struct Desk {
     pub card: bool,
     /// They have been away for days, or it is to look as if (acts/care/back.rs).
     pub webs: bool,
+    /// When it had one of its habits last (temper.rs; unix seconds).
+    pub habit: f64,
     /// The time machine has gone a year ahead (later.rs): what it has there, and what stands in its corner, is not real.
     pub ahead: bool,
+    /// It has taken this out of its corner for now (0: one of its peas); an act says so in every step.
+    pub lent: Option<u8>,
+    /// This one there gets a knock.
+    pub knocks: Option<u8>,
+    /// So many seconds until it is up to something again while nobody is there (later.rs).
+    pub rests: f32,
 }
 
 /// What is on it that is no part of any act: a shell on its head, a web.

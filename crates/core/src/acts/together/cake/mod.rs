@@ -9,6 +9,7 @@ use crate::acts::keys::{osc, wings};
 use crate::acts::{Act, Ctx, Flow, Room, Touch};
 use crate::canvas::Canvas;
 use crate::fx::Bit;
+use crate::grow::Stage;
 use crate::mien::{self, Mien};
 use crate::pose::Pose;
 use crate::props::chick::{Chick, Eyes};
@@ -22,6 +23,7 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use things::{Dough, Set, BED, CAKE, MORTAR};
 
 mod aside;
+mod half;
 mod things;
 
 pub const DEED: Deed = Deed {
@@ -44,6 +46,7 @@ pub const DEED: Deed = Deed {
         ("cake.rest", &["面要醒，我替它睡。", "嘘。面在睡。", "等它醒。我不急。", "它醒了叫我。"]),
         ("cake.foot", &["打好了。一个脚印的。", "一下就够。收工。", "脚印也是花纹。", "踩过了，算打过了。"]),
         ("cake.no", &["不打。……坐一下不算。", "屁股今天放假。", "让它自己打自己。", "年糕放着会自己好。"]),
+        ("cake.half", &["新鞋。软的。", "脚自己先到的。", "合脚。就是有点粘。", "这叫增高鞋。"]),
         ("cake.next", &["昨天那块还粘着我。", "屁股说它想年糕了。", "面团问你手酸不酸。", "昨天我数到一百了。"]),
     ],
     ends: &["dot", "flat"],
@@ -111,6 +114,8 @@ enum At {
     Pound,
     /// There is a hand: it comes down beside it.
     Aside,
+    /// Its feet were there first: it wears it.
+    Shoes,
     /// It cannot get up. Then it can, and that is worse.
     Stuck,
     Fly,
@@ -171,6 +176,7 @@ pub struct Pound {
     cakes: [(f32, f32); 3],
     flat: f32,
     dot: Option<f32>,
+    shoes: half::Shoes,
     pose: Pose,
     gone: f32,
 }
@@ -182,7 +188,7 @@ impl Pound {
             both: Both::new("cake", with), at: At::Fetch, u: 0.0, dt: 0.0, t: 0.0, begun: false, over: false, old: None, side: 1.0, hops: 0.0, high: 0.9, wait: Wait::new(false),
             set: Set::new(), tub: (vec3(0.0, 0.0, LANE), 0.0, 0.0), dough: Dough { size: 0.0, ..Dough::HERE }, jelly: Wob::default(), sat: 0.0, turn: None, turned: false, early: 0.0, flips: 0, blows: 0,
             hovers: 0.0, shows: 9.0, helps: false, asides: 0, hand: None, swipe: 0.0, press: None, lift: Wob::default(), tugs: 0, cut: f32::MIN, beat: 9.0, out: 0.0, cheer: 0.0,
-            leaf: (Vec3::ZERO, 0.0), cakes: [(0.0, 1.0); 3], flat: 0.0, dot: None, pose: Pose::default(), gone: 0.0,
+            leaf: (Vec3::ZERO, 0.0), cakes: [(0.0, 1.0); 3], flat: 0.0, dot: None, shoes: half::Shoes::default(), pose: Pose::default(), gone: 0.0,
         }
     }
     fn go(&mut self, at: At, glides: f32) {
@@ -196,6 +202,7 @@ impl Pound {
     fn begin(&mut self, c: &mut Ctx) {
         let past = self.both.past(c);
         self.wait = Wait::new(past.times >= 2);
+        self.shoes.half = c.memory.grow.stage() == Stage::Lanky;
         self.side = c.side(1.6, 1.4);
         self.hops = makes_room(c, [REACHES; 2]);
         self.high = ((c.spot.y - c.area.y) / c.full() - 2.45).clamp(0.35, 0.92);
@@ -279,6 +286,7 @@ impl Pound {
         let best = helped && (self.u - OFF - 0.5 * AIR).abs() < 0.11;
         (self.turn, self.turned, self.early) = (Some((0.0, if best { 3.0 } else { 1.0 })), true, 0.0);
         self.flips += 1;
+        half::turned(self);
         c.sound(Sound::Whoosh, 1.3, 0.5);
         c.sound(Sound::Pop, 0.9 + 0.09 * self.flips.min(8) as f32, 0.6);
         if helped {
@@ -499,6 +507,10 @@ impl Pound {
             self.blows += u32::from(sure);
             self.turned = false;
             self.blow(c, 1.0);
+            if half::lands(self) {
+                self.go(At::Shoes, 0.06);
+                return;
+            }
             if self.blows > if self.both.tired() { 0 } else { MORE } {
                 c.bubble.hush_read();
                 self.wait = Wait::new(true);
@@ -899,6 +911,7 @@ impl Act for Pound {
             At::Jump => self.jumps(c),
             At::Pound => self.pounds(c),
             At::Aside => self.drifts(c),
+            At::Shoes => half::wears(self, c),
             At::Stuck => self.sticks(c),
             At::Fly => self.plunges(c),
             At::Sunk => self.drowns(c),
@@ -947,6 +960,7 @@ impl Act for Pound {
         self.both.wants(at) || match self.at {
             // (Whoever takes its belly means that.)
             At::Pound => self.over(at) && (at.y < 0.62 || on.is_none_or(|r| matches!(r, Region::FootL | Region::FootR | Region::Butt))),
+            At::Shoes => self.over(at),
             At::Stuck => at.x.abs() < 1.15 && at.y < 2.7,
             _ => false,
         }
@@ -980,6 +994,7 @@ impl Act for Pound {
         }
         self.set.draw(rig, self.tub.0, self.tub.1, self.tub.2, cam);
         self.dough.draw(rig, cam);
+        half::props(self, rig, left, cam);
         if self.at == At::Stuck && self.lift.x > 0.06 && left > 0.9 {
             // From its behind and from both its feet.
             let (p, up) = (&self.pose, self.lift.x);

@@ -26,6 +26,7 @@ impl Show {
             "tub" => props::tub::show(with),
             "crate" => props::crate_box::show(with),
             "board" => props::board::show(with),
+            "later" => props::later::display(with),
             "foam" => props::foam::show(with),
             "gifts" => props::gifts::show(with),
             "plate" => Box::new(props::plate::show_all),

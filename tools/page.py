@@ -20,7 +20,7 @@ be read. Whoever goes through the page with the keyboard sees the ring round wha
 Every letter comes out of the page's own fonts. And how a new duck takes the place of the old one is written wherever people look for it.
 
    python3 tools/page.py [low] [hint] [steps] [hides] [home] [away] [cards] [day] [games] [deeds] [small] [first] [keys] [words]
-                         [report] [pick] [tabs] [menu] [site=FOLDER] [shots=FOLDER]
+                         [report] [pick] [tabs] [menu] [ages] [site=FOLDER] [shots=FOLDER]
                          all, on site/, unless told otherwise; `cards` with all=1: every card there is; `signs`: the last part of
                          `deeds` by itself; `rings`: the last part of `keys` by itself
 
@@ -34,7 +34,7 @@ WORDS = [a for a in sys.argv[1:] if '=' not in a]
 GIVEN = dict(a.split('=', 1) for a in sys.argv[1:] if '=' in a)
 SITE = Path(GIVEN.get('site') or Path(__file__).resolve().parent.parent / 'site').resolve()
 SHOTS = GIVEN.get('shots')
-PARTS = WORDS or ['low', 'hint', 'steps', 'hides', 'home', 'away', 'cards', 'day', 'games', 'deeds', 'small', 'first', 'keys', 'words', 'report', 'pick', 'tabs', 'menu']
+PARTS = WORDS or ['low', 'hint', 'steps', 'hides', 'home', 'away', 'cards', 'day', 'games', 'deeds', 'small', 'first', 'keys', 'words', 'report', 'pick', 'tabs', 'menu', 'ages']
 SIZE, MEAL = 20, 41     # menu.rs
 
 # Width, height, and whether it is a telephone.
@@ -2277,13 +2277,47 @@ def menu(b, url):
     page.context.close()
 
 
+def ages(b, url):
+    """The row of ages: the duck itself is what they press, as large as that is, with what is funniest then; whoever changes their mind gets the last
+    one; back in the present it has what it had."""
+    high = 'gaga.state.unit'
+    own = 'gaga.memory.split("\\n").filter(l => /^(own|set|nest|pea|grow|x\\.)/.test(l)).join()'
+    is_ = lambda page: page.locator('#ages .row [aria-pressed=true]').inner_text()
+    for name, kind in (('a mouse', DESK), ('fingers', PHONE)):
+        page = visit(seeded(b, kept(70, 'talk 0\n'), **kind), url)
+        page.wait_for_selector('#ages .row button', state='attached')
+        n, had, tall = page.locator('#ages .row button').count(), page.evaluate(own), {}
+        press = lambda i: page.locator('#ages .row button').nth(i).click()
+        for i in [*range(1, n), 1, 3]:
+            press(i)
+            page.wait_for_timeout(6000)
+            tall[i] = page.evaluate(high)
+            check(f'ages, {name}: it is {is_(page)}', is_(page) == page.locator('#ages .row button').nth(i).inner_text() and page.evaluate('!!gaga.state.ahead') == (i != 3), f'{tall[i]:.0f} pixels')
+            if i == 2:
+                page.locator('#ages .does').click()
+                page.wait_for_function('gaga.act === "sing" || gaga.act === "balk"')
+        check(f'ages, {name}: small, larger, large', 1.1 * tall[1] < tall[2] < 0.95 * tall[3], f'{tall}')
+        for i in (2, 3, 1):
+            press(i)
+            page.wait_for_timeout(120)
+        page.wait_for_timeout(4000)
+        check(f'ages, {name}: the last one that they press is what comes', is_(page) == '小毛球' and page.evaluate(high) < 0.95 * tall[2], is_(page))
+        page.locator('#ages .now').click()
+        page.wait_for_timeout(4000)
+        check(f'ages, {name}: back in the present it has what it had', is_(page) == '大鸭' and page.evaluate(own) == had and not page.complaints, f'{page.complaints[:3]}')
+        room = page.evaluate("""() => { const r = [...document.querySelectorAll('#ages button')].filter(b => b.offsetWidth).map(b => b.getBoundingClientRect())
+          return [Math.min(...r.map(r => Math.min(r.width, r.height))), Math.max(...r.map(r => r.right)), document.documentElement.scrollWidth, innerWidth] }""")
+        check(f'ages, {name}: everything there is large enough for a finger, and in the window', room[0] >= 43.9 and room[1] <= room[3] and room[2] <= room[3], f'{room}')
+        page.context.close()
+
+
 server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(Quiet, directory=SITE))
 threading.Thread(target=server.serve_forever, daemon=True).start()
 with sync_playwright() as p:
     b = browser(p.chromium)
     for part in PARTS:
         {'low': low, 'hint': hint, 'steps': steps, 'hides': hides, 'home': home, 'away': away, 'cards': cards, 'day': day, 'games': games, 'deeds': deeds, 'signs': signs, 'small': small, 'first': first, 'keys': keys, 'rings': rings, 'words': words, 'report': report, 'pick': pick,
-         'tabs': tabs, 'menu': menu}[part](b, f'http://127.0.0.1:{server.server_port}/index.html')
+         'tabs': tabs, 'menu': menu, 'ages': ages}[part](b, f'http://127.0.0.1:{server.server_port}/index.html')
     b.close()
 server.shutdown()
 sys.exit(not all(checks))

@@ -141,6 +141,7 @@ pub fn ruined(p: &mut Pose, look: usize, u: f32) {
             p.tuft += LIMP;
             p.foot.iter_mut().for_each(|f| f.yaw += 0.5);
         }
+        20..=29 => super::half::ruined(p, look, u),
         _ => {
             // Between two blinks, and it was just about to say something.
             let lid = |upper, lower, tilt| Eye { upper, lower, tilt, size: 1.06, ..Eye::OPEN };
@@ -173,6 +174,8 @@ pub fn again(p: &mut Pose, look: usize, t: f32, long: f32) {
         return;
     }
     let mut to = *p;
+    // (Falling over for every press would be too much.)
+    let look = if (20..30).contains(&look) { FLIES } else { look };
     ruined(&mut to, if look < 100 { look } else { BACK }, t);
     *p = p.mix(&to, crate::util::hold(t, long, 0.06, 0.25));
 }

@@ -29,6 +29,7 @@ use std::f32::consts::{PI, TAU};
 
 mod aside;
 mod ends;
+mod small;
 mod who;
 
 pub const DEED: Deed = Deed {
@@ -59,6 +60,7 @@ pub const DEED: Deed = Deed {
         ("bath.hangs", &["我就看看，不下去。", "脚说太湿了。", "盆太小，水太大。", "再等等，水还没醒。"]),
         ("bath.washed", &["还差一粒。", "这粒是备用的。", "就漏了这里。", "好吧，洗第二遍。"]),
         ("bath.no", &["我是水鸟。", "就洗脚。", "我自带防水。", "昨天下过雨，算洗了。"]),
+        ("bath.small", &["船长不洗澡。", "水太高，不是我矮。", "船没沉，它在潜水。", "这叫靠岸，很稳。"]),
         ("bath.next", &["昨天的香，我还没用完。", "不是怕水，是水怕我。", "盆今天也想我了。", "泡泡还住在我肚子里。"]),
     ],
     ends: &["skirt", "fluff", "tower"],
@@ -322,6 +324,7 @@ pub struct Bath {
     /// For so long it has been rubbing itself on the sponge in their hand (`LEANS`: not at all).
     leans: f32,
     tale: ends::Tale,
+    boat: small::Boat,
     heaps: RefCell<[Heap; 4]>,
     pose: Pose,
     gone: f32,
@@ -338,7 +341,7 @@ impl Bath {
             sponge: Sponge::Gone, bar: (BRIM.0, BRIM.1, 0.0, 0.0), held: Vec3::ZERO, missed: 9.0,
             hand: None, moved: Vec2::ZERO, still: 9.0, press: None, rest: 9.0, place: Vec2::ZERO, fills: None, on_it: Cell::new(false), put: false, pinches: false, hands: false, touch: false, away: 0.0, drawn: 0.0,
             on: None, off: None, askew: Wob::default(), suds: 0.0, path: 0.0, noise: 0.0, way: Vec2::X, turn: false, push: Vec2::ZERO, mid: Vec2::ZERO, turned: Vec2::ZERO, since: 0.0, elsewhere: (0, 0.0), lost: 0.0,
-            loose: Default::default(), next: 0, soaps: Vec::new(), wet: 0.0, reach: Default::default(), leans: LEANS, tale: ends::Tale::default(), heaps: RefCell::default(), pose: Pose::default(), gone: 0.0,
+            loose: Default::default(), next: 0, soaps: Vec::new(), wet: 0.0, reach: Default::default(), leans: LEANS, tale: ends::Tale::default(), boat: small::Boat::default(), heaps: RefCell::default(), pose: Pose::default(), gone: 0.0,
         }
     }
     fn go(&mut self, at: At, glides: f32) {
@@ -1144,7 +1147,7 @@ impl Bath {
         if self.hands && !half {
             if !self.slipped && slip < 99.0 && (self.turns > 0 && (self.rubbed > slip || enough) || old) && t > 0.5 {
                 self.slipped = true;
-                let k = self.both.pick(c, "bath.slip", &SLIPS);
+                let k = if self.boat.small { 0 } else { self.both.pick(c, "bath.slip", &SLIPS) };
                 self.turns_to(c, At::Slip(k), 0.18);
             } else if self.rubbed > crown || self.turns > 3 || enough || old {
                 self.finishes(c);
@@ -1868,6 +1871,7 @@ impl Act for Bath {
                 self.old = None;
             }
         }
+        small::floats(self, c);
         ends::tugs(self, c);
         self.pose = *c.pose;
         self.both.wear(c.pose);
@@ -2017,6 +2021,7 @@ impl Act for Bath {
             suds::sponge(rig, &place, self.bar.2, &sponge);
         }
         ends::props(self, rig, cam);
+        small::props(self, rig, cam);
     }
     fn front(&self, c: &mut Canvas, cam: &Cam) {
         self.both.front(c, cam);

@@ -10,6 +10,7 @@ use crate::acts::keys::{osc, wig, wings};
 use crate::acts::{Act, Ctx, Flow, Reach, Room, Touch};
 use crate::canvas::Canvas;
 use crate::fx::Bit;
+use crate::grow::Stage;
 use crate::mien::{self, Mien};
 use crate::pace::{QUICK, USUAL};
 use crate::pet::Means;
@@ -26,6 +27,7 @@ use std::f32::consts::{PI, TAU};
 mod aside;
 mod ends;
 mod icon;
+mod small;
 mod things;
 use icon::{Icon, Tip};
 use things::{blind, giggles, hush, spot, visor, Hand, Things, HEM};
@@ -51,6 +53,9 @@ pub const DEED: Deed = Deed {
         ("hide.first", &["我先数。你藏。", "我当找的那个。", "你藏，我闭眼。", "我数到二就来。"]),
         ("hide.no", &["不玩。……我藏了。", "找不着可别急。", "我只藏一次。", "脚不想藏。"]),
         ("hide.next", &["昨天我笑得太早了。", "昨天藏得好，我都忘了。", "昨天的地方，还热着。", "我今天哪儿都没藏。"]),
+        // (While it is small: small.rs. The second one when nobody comes.)
+        ("hide.small", &["壳里没有鸭。", "蛋壳自己会走。", "路过的壳，别看。", "风吹的。……没有风？"]),
+        ("hide.shell", &["还没找到？", "提示：不在壳里。", "壳里很黑，我不怕。", "喂，壳要走远了。"]),
         ("hide.behind", &["借鼠标挡一下。", "这个箭头，够大了。", "它细了点，没关系。", "有它挡着，放心了。"]),
     ],
     ends: &["box", "early", "screen"],
@@ -1260,6 +1265,9 @@ impl Act for Hide {
     }
     #[optimize(size)]
     fn step(&mut self, c: &mut Ctx) -> Flow {
+        if !self.begun && c.memory.grow.stage() == Stage::Fluff {
+            return Flow::Then(Box::new(small::Small::new(&self.both.with)));
+        }
         // To be found is what a press means here; only when that is over it is a poke like any other.
         let plays = !matches!(self.at, At::End(_) | At::Solo);
         self.hand.step(c, plays);

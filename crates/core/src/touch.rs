@@ -64,7 +64,7 @@ impl Pet {
         self.soft.curl = self.rig.curl;
         let Some(h) = self.hand.hold else {
             // (Its head may stick to a hand that has let go. What cuts in there does not take that along.)
-            if self.act.name() != daily::STUCK {
+            if !matches!(self.act.name(), daily::STUCK | "keeps") {
                 self.soft.let_go(Vec3::ZERO);
             }
             return false;

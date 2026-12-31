@@ -221,7 +221,7 @@ pub(in crate::acts) fn fetch(p: &mut Pose, u: f32, s: f32) -> bool {
 pub(in crate::acts) const FETCH: f32 = 1.10;
 
 /// Sits down on its behind, the soles of its feet towards us.
-fn sit(p: &mut Pose, k: f32) {
+pub(in crate::acts) fn sit(p: &mut Pose, k: f32) {
     p.hips.y -= 0.07 * k;
     p.squash *= 1.0 - 0.07 * k;
     for (f, m) in p.foot.iter_mut().zip([1.0, -1.0]) {

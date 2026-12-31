@@ -255,6 +255,9 @@ mod films {
         ("do", "work,snatch+face", 15, 34.0), ("do", "work/next", 15, 3.0), ("do", "work/along", 15, 10.0), ("balk", "work.closed,work", 15, 2.7),
         ("claw", "task_failed", 15, 4.2), ("claw", "need_you", 15, 4.2), ("claw", "hello", 15, 4.2), ("claw", "refused", 15, 4.2), ("claw", "wave", 15, 4.2), ("claw", "on", 15, 4.2),
         ("balk", "work.jam,work", 15, 2.5), ("balk", "work.meets,work", 15, 2.5), ("balk", "paper,bath", 15, 2.5),
+        ("habit", "read:3", 12, 6.2), ("habit", "strong:3", 12, 6.2), ("habit", "grand:3", 12, 6.2), ("habit", "eat:3", 12, 6.2), ("habit", "hop:3", 12, 6.2),
+        ("habit", "soft:3", 12, 6.2), ("recall", "book", 12, 10.0), ("recall", "photo", 12, 10.4),
+        ("keeps", "you", 15, 12.0), ("keeps", "play", 15, 12.0), ("keeps", "fluff", 15, 8.0), ("keeps", "fluff:9", 15, 6.0), ("keeps", "made", 15, 10.0), ("keeps", "egg", 15, 7.0),
     ];
 
     /// Plays one of them; `each` sees every picture: seconds since it began, and the duck.
