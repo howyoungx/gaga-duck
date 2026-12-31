@@ -1,14 +1,15 @@
 //! The right-click menu, as a list. The Windows program shows it as a native menu, the page as its own.
-use crate::acts::{care, gloom, idle::Idle, notebook, sign, skill, together::{school, DEEDS}, trip, year, Touch};
+use crate::acts::{care, gloom, idle::Idle, notebook, sign, skill, together::{school, DEEDS}, trip, visit, year, Touch};
 use crate::brain::{night, Wish};
 use crate::dress::THINGS;
-use crate::grow::{self, body, nest, shop, Stage};
+use crate::grow::{self, body, later, nest, shop, Stage};
 use crate::lines::{self, Lately};
 use crate::memory::Memory;
 use crate::mood::{today, Band};
 use crate::pet::{Ask, Pet};
 use crate::pond::LETTERS;
 use crate::props::{food, souvenir};
+use crate::town::{self, words};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Item {
@@ -96,11 +97,28 @@ pub mod id {
     /// The time machine: when it was small; half grown.
     pub const SMALL: u32 = 210;
     pub const HALF: u32 = 211;
+    /// And a year from now (grow/later.rs).
+    pub const AHEAD: u32 = 212;
     /// + which thing (grow/shop.rs): it is bought; it is put into its corner, or taken away.
     pub const BUY: u32 = 300;
     pub const PUT: u32 = 400;
     /// From here to 599 the numbers are kept for the town: nothing else may have them.
     pub const TOWN: u32 = 500;
+    /// Its door plate (town/mod.rs): it hangs there, or its back is to the front; and it is to have another name.
+    pub const PLATE: u32 = 500;
+    pub const NAME: u32 = 501;
+    /// A neighbour is called; a guest is sent home.
+    pub const KNOCK: u32 = 502;
+    pub const HOME: u32 = 503;
+    /// The link for a friend, and the slip for the last guest: on the clipboard.
+    pub const SEND: u32 = 504;
+    pub const REPLY: u32 = 505;
+    /// The book of its guests; + which of them, the last one first: they are not let in any more.
+    pub const GUESTS: u32 = 506;
+    pub const GUEST: u32 = 510;
+    pub const LAST_GUEST: u32 = 529;
+    /// Other programs on this computer may call it.
+    pub const CLAW: u32 = 540;
 }
 
 /// Bedtimes and times to get up that can be chosen, in minutes.
@@ -250,6 +268,10 @@ impl Pet {
                 o.push(sub("换装", all));
             }
             o.push(self.drawer());
+            let town = self.town();
+            if !town.is_empty() {
+                o.push(sub("芦苇塘（它说不熟）", town));
+            }
             if self.mood.level < 50.0 {
                 o.push(item(id::SIT, "陪它坐会儿"));
             }
@@ -278,6 +300,9 @@ impl Pet {
             if body::READY {
                 later.extend([item(id::SMALL, "看它小时候"), item(id::HALF, "看它半大时")]);
             }
+            if later::READY {
+                later.push(item(id::AHEAD, "看它一年以后"));
+            }
         }
         if self.skew != 0.0 {
             later.extend([Item::Line, item(id::NOW, "回到现在")]);
@@ -294,6 +319,9 @@ impl Pet {
             choice(id::ROAM, "自己溜达", s.roam),
             choice(id::AUTOSTART, "开机时叫我", s.autostart),
         ];
+        if town::claws(self) {
+            set.extend([choice(id::CLAW, "让我的 agent 叫它", s.claw), note("agent 会知道它在干嘛".into())]);
+        }
         if !egg {
             set.extend([Item::Line, sub("时光机（试试看）", later)]);
         }
@@ -361,6 +389,36 @@ impl Pet {
         sub("它的抽屉", all)
     }
 
+    /// Its plate, its guests, and what goes to and fro: as much of that as there is.
+    fn town(&self) -> Vec<Item> {
+        let t = &self.memory.town;
+        let plate = t.door > 0;
+        let mut all = vec![choice(id::PLATE, "挂门牌", t.open)];
+        if plate {
+            all.push(item(id::NAME, "换个名字"));
+        }
+        all.push(item(id::KNOCK, "喊邻居来"));
+        if self.doing() == visit::NAME {
+            all.push(item(id::HOME, "送客"));
+        }
+        if plate {
+            all.push(item(id::SEND, "叫它去串门"));
+        }
+        if self.slip.is_some() {
+            all.push(item(id::REPLY, "抄回条"));
+        }
+        if plate {
+            all.push(item(id::GUESTS, "翻来客本"));
+        }
+        all.retain(|i| matches!(i, Item::Do { id, .. } if town::ready(*id)));
+        if town::ready(id::GUEST) && !t.guests.is_empty() {
+            let mut them = vec![note("打勾就是不接他了".into())];
+            them.extend((id::GUEST..=id::LAST_GUEST).zip(t.guests.iter().rev()).map(|(id, g)| choice(id, &words::name(g.name), t.shut.contains(&g.door))));
+            all.push(sub("不接谁", them));
+        }
+        all
+    }
+
     /// What it can hold up for people.
     fn signs(&self) -> Item {
         let up = self.sign.as_ref().filter(|s| s.stays()).map(|s| s.text());
@@ -392,7 +450,7 @@ impl Pet {
         self.alone = 0.0;
         self.chose();
         let nth = |base: u32, n: usize| (base..base + n as u32).contains(&id).then(|| (id - base) as usize);
-        let turns = (id::HOURS..=id::EVE).contains(&id) || (id::SMALL..=id::HALF).contains(&id) && body::READY;
+        let turns = (id::HOURS..=id::EVE).contains(&id) || (id::SMALL..=id::HALF).contains(&id) && body::READY || id == id::AHEAD && later::READY;
         if self.unborn() && turns {
             return;
         }
@@ -403,6 +461,7 @@ impl Pet {
         if turns && !away && !greets && !self.held() && !self.holds() && self.busy() && self.doing() != "sleep" {
             self.play(Box::new(Idle::default()), 0.35);
         }
+        let claws = town::claws(self);
         let s = &mut self.settings;
         match id {
             id::HIDE => return self.wish(Wish::Hide),
@@ -467,6 +526,7 @@ impl Pet {
             }
             id::NOW => return self.present(),
             id::SMALL | id::HALF if turns && !away => return body::turns(self, (id - id::SMALL) as u8),
+            id::AHEAD if turns && !away => return later::ahead(self),
             // (At once, like its picture.)
             id::CARD if !away && notebook::READY => {
                 self.desk.card = true;
@@ -481,6 +541,11 @@ impl Pet {
                 self.memory.knows |= Memory::ASKED;
                 self.ask(Ask::Autostart(on));
             }
+            id::CLAW if claws => {
+                self.settings.claw = !self.settings.claw;
+                town::clawed(self);
+            }
+            id::TOWN..=id::LAST_GUEST => return town::command(self, id),
             _ => {
                 if let Some(i) = nth(id::EAT, food::NAMES.len()) {
                     return self.wish(Wish::Eat(i as u8));

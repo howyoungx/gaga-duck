@@ -31,7 +31,7 @@ Windows 和 Mac 桌面宠物，用 Rust 从头写的：下载 3 MB，不用安�
 
 1. **启动**：下载 `GAGA-windows.zip`，解压，双击 `GAGA.exe`。不用安装；Windows 10、11 都行。跳出蓝框就点「更多信息 → 仍要运行」（程序没有签名，电脑不认识它）。
    **Mac**（macOS 11 以后，M 芯片和 Intel 都行）：下载 `GAGA-mac.zip`，双击解压，把 `GAGA` 拖进「应用程序」，双击。第一次会说打不开：点「完成」，再到「系统设置 → 隐私与安全性」往下翻，点「仍要打开」。以后就不问了。
-2. **使用**：按住身上哪儿都能捏，拉远就整只拎起来，放哪儿它就住哪儿（放到屏幕最左边或最右边，它会躲出去只露半张脸，点一下就回来）；右键是菜单：喂它、一起玩、健身（按住杠铃往下压，松手，它举一下）、读书（你翻页，它念）、一起做（捉迷藏、上班、洗澡、画肚皮）、举个牌（去开会、去吃饭，它替你站着；两个新年前后多一块「新年好」）、哄它睡、换大小、关声音、改作息、嘴硬不嘴硬。
+2. **使用**：按住身上哪儿都能捏，拉远就整只拎起来，放哪儿它就住哪儿（放到屏幕最左边或最右边，它会躲出去只露半张脸，点一下就回来）；右键是菜单：喂它、一起玩、健身（按住杠铃往下压，松手，它举一下）、读书（你翻页，它念）、一起做（捉迷藏、上班、洗澡、画肚皮）、举个牌（去开会、去吃饭，它替你站着；两个新年前后多一块「新年好」）、芦苇塘（挂门牌、喊邻居来、去朋友家串门）、哄它睡、换大小、关声音、改作息、嘴硬不嘴硬。
 3. **隐藏**：右键 → 隐藏；点右下角的鸭子头，或再双击一次 `GAGA.exe`，它就回来。
 4. **退出**：右键 → 退出，说声再见就走（不到一秒），后台不留东西。
 5. **换新的**：解压以后双击新的 `GAGA.exe`，旧的自己让位，它记得的事都在；再把旧文件删掉。想拿新的直接盖掉旧的，先右键退出。
@@ -69,6 +69,20 @@ Windows 和 Mac 桌面宠物，用 Rust 从头写的：下载 3 MB，不用安�
 - **三只碗**：猜豆子扣在哪只碗下面。三只都是空的，豆子明明鼓在它自己脸上。
 
 - **证件照**：不拍的时候它完美无缺，快门一按就毁。四张印出来排成一条，能复制了发给朋友。
+
+## 芦苇塘：它去串门，它说不熟
+
+- **挂门牌**：给它的家起个名字，拨两格转轮就行，不用打字。它凑近念一遍，一个都不满意，趁你不看自己多拨一格；钉的时候钉歪、砸扁，最后一下砸在自己脚趾上。
+
+- **来客人**：有人敲门，它装不在家，脚边的玉米已经推过去了。两只都说自己是路过的，照镜子、背对背坐着、把一根玉米让来让去，谁也没吃着。来的还有纸箱邻居，箱子上写着「不是快递」，洞里有两只眼睛在看你。
+
+- **叫它去串门**：抄一条链接贴给朋友，朋友点开，它就到了；走的时候带一张回条。回条拖到桌面那只身上，它倒着看完，吃了，留下礼物。不用账号，也不经过服务器：东西都写在链接 `#` 后面，那一段不会发给网站。
+
+- **来客本**：谁来过、戴了什么、留了什么。它写的评语拿胶带挡着，你一点，它就去挡下一行。
+
+- **别的宠物也能来**：门牌长什么样是公开的，照着 [docs/town/门牌格式.md](docs/town/门牌格式.md) 做一张，猫、青蛙、机器人都进得了门。做好了用 `python3 tools/town/check.py` 查一遍。
+
+- **让你的 agent 叫它**：设置里勾上，它掏出一只纸杯。agent 干完活打个纸杯电话给它，它听完告诉你：「哦，做完了。一般。」用的是 MCP，在 agent 那边加一个服务，命令是 GAGA 程序自己，后面加 `--claw`。平时关着，不开端口；Windows 和 Mac 版有，网页版没有。写法和它能做的几件事在 [docs/town/小爪.md](docs/town/小爪.md)。
 
 ## 它不做什么
 
@@ -145,6 +159,8 @@ cargo run --profile quick -p studio -- looks        # 把所有表情画成一�
 - **Try it in the browser**: <https://nm-technology.com/gaga/> · **Download**: [latest release](../../releases/latest) (Windows 10/11, a 3 MB zip, nothing to install; it is not signed, so Windows asks once: *More info → Run anyway*). It speaks Chinese.
 - **To update**, unpack the new zip and double-click the new `GAGA.exe`: the old one makes way, and nothing is forgotten. Then delete the old file. (To copy the new file over the old one, quit the duck first.)
 - **No network, no keyboard hooks, no ads.** The build refuses a program that contains any such system call.
+- **It goes visiting.** Give its home a name with two wheels, call for a neighbour (who comes as a box on two feet, marked "not a parcel"), or copy a link for a friend: they open it, and your duck walks in through the door. Both insist that they are only passing by. There is no account and no server: everything is in the link, behind the `#`. The format is open to other pets ([docs/town/门牌格式.md](docs/town/门牌格式.md), in Chinese).
+- **Your agent can call it.** Tick one line in its settings (it is off by default) and add `GAGA --claw` as an MCP server over stdio. When the work is done it takes the call on a paper cup, and tells you in its own words: "Oh. Done. Average." It passes on none of the agent's words, and gives away nothing but how it is. See [docs/town/小爪.md](docs/town/小爪.md).
 - **Light**: 1% to 3% of one core when left alone. 9 MB of memory at first, 25 to 30 once everything has been played, and no more after five hours of that; some ten more while it is in bed. Measure it yourself with `.\GAGA --measure 60`. No browser engine and no GPU: a small software renderer of its own draws every picture.
 - **One duck, two shells**: `crates/core` is the whole duck in plain Rust without platform code; `crates/win` puts it on a Windows desktop, `crates/web` into a page as WebAssembly.
 - **Build** (on Linux): Rust with the targets `x86_64-pc-windows-gnullvm` and `wasm32-unknown-unknown`, [llvm-mingw](https://github.com/mstorsjo/llvm-mingw/releases) in your `PATH`, a C compiler (`cc`), Python 3; then `tools/build.sh`. Tests: `cargo test --profile quick -p gaga-core --lib`.

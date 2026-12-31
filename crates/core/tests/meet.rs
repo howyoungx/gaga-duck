@@ -760,6 +760,8 @@ fn goodbye_takes_no_time_and_can_be_read() {
             let mut s = Stage::duck(40 + seed, three());
             s.p.settings.roam = false;
             s.go(12.0);
+            // (It may be busy with its accounts just then, and that has words, too.)
+            s.until(30.0, |s| s.p.doing() == "idle" && s.p.words().is_none()).expect("it does not come to rest");
             s.asked.clear();
             s.said.clear();
             s.p.command(what);
@@ -778,7 +780,7 @@ fn goodbye_takes_no_time_and_can_be_read() {
             assert!(s.p.words().is_some() && !s.asked.contains(&ask), "nobody can read that");
             let all = left + s.until(3.0, |s| s.asked.contains(&ask)).expect("it is kept");
             assert!((0.7..=most).contains(&all), "{ask:?} after {all} seconds");
-            assert_eq!((s.asked.iter().filter(|a| **a == ask).count(), s.said.len()), (1, 1));
+            assert_eq!((s.asked.iter().filter(|a| **a == ask).count(), s.said.len()), (1, 1), "{ask:?}, {seed}: {:?} {:?}", s.asked, s.said);
         }
         // Without words it does not wait.
         let mut s = Stage::duck(41, three());

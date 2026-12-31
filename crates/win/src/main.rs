@@ -3,11 +3,12 @@
 //! app.rs runs it. window.rs shows the pictures, paw.rs the hand that points, sound.rs and mixer.rs play the sounds.
 //! scene.rs knows when to keep out of the way, screens.rs where there is room. tray.rs, popup.rs (with panel.rs, its
 //! looks) and help.rs are for people. store.rs keeps what the duck remembers, one.rs and startup.rs are about starting. clip.rs puts its picture on
-//! the clipboard. heap.rs is where its memory comes from, measure.rs tells what all of that costs.
+//! the clipboard. claw.rs is for other programs that call it, drop.rs for words that people drop on it. heap.rs is where its memory comes from, measure.rs tells what all of that costs.
 #![windows_subsystem = "windows"]
 // Elsewhere only the rules are built, for their tests.
 #![cfg_attr(not(windows), allow(dead_code))]
 
+mod claw;
 mod measure;
 mod mixer;
 mod one;
@@ -23,6 +24,8 @@ mod window;
 mod app;
 #[cfg(windows)]
 mod clip;
+#[cfg(windows)]
+mod drop;
 #[cfg(windows)]
 mod heap;
 #[cfg(windows)]
@@ -46,7 +49,10 @@ fn wide(s: &str) -> Vec<u16> {
 
 fn main() {
     #[cfg(windows)]
-    if one::claim() {
+    if claw::called() {
+        // Another program talks to the duck through this one: no window, and it does not take the place of the one that is there.
+        claw::serve(&app::folder());
+    } else if one::claim() {
         app::run();
     }
     #[cfg(not(windows))]

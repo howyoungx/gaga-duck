@@ -88,6 +88,9 @@ const BUMPS: f32 = 1.00;
 const SAYS: f32 = 1.95;
 const RISES: f32 = 3.15;
 
+/// So high the top of its head gets on it, with its curl.
+const CROWN: f32 = 2.6;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum At {
     Fetch,
@@ -135,6 +138,8 @@ pub struct Bike {
     reach: [Reach; 2],
     /// Somebody's pointer has a seat: where, and how large it is.
     guest: Option<(Vec3, f32, f32)>,
+    /// How often it has shoved the ground with a foot.
+    kick: f32,
     pose: Pose,
     gone: f32,
 }
@@ -146,7 +151,7 @@ impl Bike {
             both: Both::new("bike", with), at: At::Fetch, u: 0.0, dt: 0.0, t: 0.0, begun: false, over: false, old: None, wood: Wood::new(),
             cart: Cart { size: 0.0, ..Cart::new(1.0) }, side: 1.0, long: FAR[1], hops: 0.0, d: 0.0, v: 0.0, x: 0.0, wait: Wait::new(false),
             hand: None, held: false, hands: false, pushed: false, shown: 9.0, said: false, far: 0.0, bend: Wob::default(), lean: 0.0, grip: 0.0,
-            reach: Default::default(), guest: None, pose: Pose::default(), gone: 0.0,
+            reach: Default::default(), guest: None, kick: 0.0, pose: Pose::default(), gone: 0.0,
         }
     }
     fn go(&mut self, at: At, glides: f32) {
@@ -163,7 +168,13 @@ impl Bike {
     fn tells(&mut self, c: &mut Ctx, what: &str, from: f32, till: f32) {
         if !self.said && self.u >= from && self.u < till {
             self.said = self.both.recite(c, what);
+            if self.said {
+                self.hangs(c);
+            }
         }
+    }
+    fn hangs(&self, c: &mut Ctx) {
+        super::hangs(c, CROWN, c.free(1.0) < c.free(-1.0));
     }
     /// So much has to be seen on its right, and on its left.
     fn reaches(&self) -> [f32; 2] {
@@ -353,7 +364,8 @@ impl Bike {
         let invites = !self.pushed as u8 as f32 * smooth(0.3, 0.8, t);
         self.cart.ball = 1.0 + 0.30 * bump((self.shown * 2.2).fract()) * shows + 0.07 * osc(t, 1.1) * invites;
         // It shoves the ground with both feet, one after the other.
-        let kicks = if alone { (t * 2.2).fract() } else { 1.0 };
+        self.kick = if alone { self.kick + 2.2 * self.dt } else { self.kick.ceil() };
+        let kicks = self.kick.fract();
         if alone && kicks - 2.2 * self.dt < 0.0 {
             self.v += 0.62;
             c.sound(Sound::Step, 1.1, 0.4);
@@ -363,7 +375,7 @@ impl Bike {
         self.stands(way);
         let p = &mut *c.pose;
         self.rides(p, dir, 1.0);
-        let row = (t * 2.2) as usize % 2;
+        let row = self.kick as usize % 2;
         if alone {
             p.foot[row].at += vec3(0.0, -0.10, -0.25) * bump(kicks);
             p.foot[row].pitch -= 0.5 * bump(kicks);
@@ -517,7 +529,7 @@ impl Bike {
         let on = if self.hands { RISES } else { SAYS + 0.5 };
         if t > on {
             self.pose = *c.pose;
-            self.go(At::Again, 0.0);
+            self.go(At::Again, 0.15);
         }
     }
     /// It hops up, and the cart is under it, the other way round.
@@ -677,6 +689,7 @@ impl Bike {
                 ]);
                 if self.now(OFF[1] + 0.10) {
                     self.both.say(c, "stands");
+                    self.hangs(c);
                 }
                 if self.now(DUANG) {
                     c.bubble.hush_read();
@@ -718,7 +731,12 @@ impl Bike {
                     wings(p, 0.5 + 0.6 * bump(k), 0.3);
                     let there = t - OFF[1] - 0.50;
                     p.squash *= 1.0 - 0.10 * bump(k) - 0.18 * hold(there, 0.28, 0.03, 0.22);
-                    face(p, &mien::TICKLED.shut(), 0.0, 0.0, 1.0);
+                    // (What the brake has done to it does not end all at once.)
+                    let still = 1.0 - smooth(0.0, 0.3, k);
+                    p.lean.x += 0.35 * still;
+                    p.head.y -= 0.30 * dir * still;
+                    face(p, &mien::STARTLED, 0.8 * dir, 0.0, 1.0);
+                    face(p, &mien::TICKLED.shut(), 0.0, 0.0, 1.0 - still);
                     mien::dizzy(t).on(p, smooth(0.0, 0.08, there));
                     let z = hold(there, 1.1, 0.1, 0.3);
                     p.lean.z += 0.10 * osc(t, 0.9) * z;

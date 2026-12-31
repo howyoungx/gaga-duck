@@ -315,15 +315,14 @@ impl Act for Skill {
                 if points > 0.3 {
                     popup::stick(rig, tip, tip + vec3(-0.20, 0.26, -0.10) * points, cam);
                 }
-                if self.gone > 0.12 || self.lasts() - t < 0.15 {
-                    return;
-                }
+                let left = smooth(0.0, 0.3, self.lasts() - t) * (1.0 - smooth(0.0, 0.2, self.gone));
                 for (who, x) in [-0.72f32, 0.80].into_iter().enumerate() {
                     let on = part(0.10 + 0.12 * who as f32, 0.45 + 0.12 * who as f32, t);
                     let z = smooth(2.6, 3.1, t - 0.6 * who as f32);
                     let off = smooth(0.35, 0.15, self.lasts() - t);
                     let q = Chick {
-                        at: vec3(x, 0.45 * bump(on), 1.0),
+                        // (When it is over they run behind it.)
+                        at: vec3(x, 0.45 * bump(on), 1.0).lerp(vec3(0.0, 0.0, -1.0), 1.0 - left),
                         yaw: lerp(-1.4, 0.35 - 0.7 * who as f32, z),
                         squash: (1.0 - (0.10 + 0.03 * osc(t, 0.4)) * z) * lerp(0.4, 1.0, on) * (1.0 - 0.5 * off),
                         blink: z,

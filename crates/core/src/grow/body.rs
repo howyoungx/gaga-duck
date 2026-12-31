@@ -6,6 +6,7 @@ use crate::acts::molt;
 use crate::pet::Pet;
 use crate::pose::{Pose, LIMP};
 use crate::props::egg;
+use crate::reach::Reach;
 use crate::rig::{Cam, Hook, Rig};
 use crate::synth::Cue;
 use crate::util::{glide, Rng};
@@ -52,6 +53,10 @@ impl Default for Look {
 }
 
 impl Look {
+    /// Of one that people see for the first time: with its shell on, if it is so small and has nothing else on its head.
+    pub(crate) fn capped(g: &Grow, wear: u8) -> Self {
+        Look { on: (g.stage() == Stage::Fluff && wear == 0) as u8 as f32, ..Look::default() }
+    }
     pub fn draw(&self, rig: &mut Rig, cam: &Cam) {
         if self.on > 0.0 {
             let place = sits(rig, self.slid) * Affine3A::from_scale(Vec3::splat(CAP * self.on * (1.0 + 0.95 * self.slid)));
@@ -62,6 +67,39 @@ impl Look {
 /// Where the shell is on its head, `slid` down over its eyes so far.
 pub(crate) fn sits(rig: &Rig, slid: f32) -> Affine3A {
     rig.hook(Hook::Crown) * Affine3A::from_rotation_translation(Quat::from_rotation_x(0.95 * slid) * Quat::from_rotation_z(0.22 * (1.0 - slid)), vec3(-0.10 * (1.0 - slid), -0.06 - 0.28 * slid, 0.30 * slid))
+}
+
+/// The shape of one that is so old. `reach`: what its wings hold.
+pub(crate) fn shapes(g: &Grow, reach: &[Reach; 2], pose: &mut Pose) {
+    let stage = g.stage();
+    if stage == Stage::Grown {
+        return;
+    }
+    let u = within(g);
+    let fluff = stage == Stage::Fluff;
+    // [round the middle, wings, feet, tail, curl]
+    let by = if fluff { [1.0, -0.35, -0.10, -0.45, -0.50] } else { [0.25 - 0.25 * u, 0.18 * u - 0.18, 0.40 - 0.28 * u, -0.20 * (1.0 - u), -0.10 * (1.0 - u)] };
+    let s = &mut pose.swell;
+    s.young += by[0];
+    for i in 0..2 {
+        // (What holds something has to be long enough for it.)
+        s.wing[i] += by[1] * (1.0 - reach[i].grip.clamp(0.0, 1.0));
+        s.foot[i] += by[2];
+    }
+    s.tail += by[3];
+    s.tuft += by[4];
+    if fluff {
+        // (So short they are, folded, that nobody would see them.)
+        pose.wing.iter_mut().for_each(|w| w.raise += 0.22);
+        pose.crane.y -= 0.04;
+        pose.face.eye.iter_mut().for_each(|e| e.size *= 1.12);
+    } else {
+        // It has shot up, and it will be a while until there is anything round again. Its curl does not know yet where to go.
+        let odd = 1.0 - u;
+        pose.squash *= 1.0 + 0.07 * odd;
+        pose.crane.y += 0.05 * odd;
+        pose.tuft += LIMP * 0.75 * odd;
+    }
 }
 
 /// Its shape, added to the pose at the very end.
@@ -81,31 +119,8 @@ pub(crate) fn wear(p: &mut Pet, pose: &mut Pose, dt: f32) {
         look.on = 0.0;
         return;
     }
-    let u = within(g);
     let fluff = stage == Stage::Fluff;
-    // [round the middle, wings, feet, tail, curl]
-    let by = if fluff { [1.0, -0.35, -0.10, -0.45, -0.50] } else { [0.25 - 0.25 * u, 0.18 * u - 0.18, 0.40 - 0.28 * u, -0.20 * (1.0 - u), -0.10 * (1.0 - u)] };
-    let s = &mut pose.swell;
-    s.young += by[0];
-    for i in 0..2 {
-        // (What holds something has to be long enough for it.)
-        s.wing[i] += by[1] * (1.0 - p.rig.reach[i].grip.clamp(0.0, 1.0));
-        s.foot[i] += by[2];
-    }
-    s.tail += by[3];
-    s.tuft += by[4];
-    if fluff {
-        // (So short they are, folded, that nobody would see them.)
-        pose.wing.iter_mut().for_each(|w| w.raise += 0.22);
-        pose.crane.y -= 0.04;
-        pose.face.eye.iter_mut().for_each(|e| e.size *= 1.12);
-    } else {
-        // It has shot up, and it will be a while until there is anything round again. Its curl does not know yet where to go.
-        let odd = 1.0 - u;
-        pose.squash *= 1.0 + 0.07 * odd;
-        pose.crane.y += 0.05 * odd;
-        pose.tuft += LIMP * 0.75 * odd;
-    }
+    shapes(g, &p.rig.reach, pose);
     if doing == "idle" {
         look.wait -= dt;
         // It does not take long to miss its shell; and what itches does not wait for minutes.
@@ -140,7 +155,7 @@ pub(crate) fn voice(g: &Grow, cues: &mut [Cue], rng: &mut Rng) {
 }
 
 /// The time machine: as small as it was (0), or half grown (1): that one they see come out of its fluff, if it has nothing else to do.
-/// `Pet::present` brings back what it is.
+/// `Pet::present` brings back what it is. (A year from now: later.rs.)
 pub(crate) fn turns(p: &mut Pet, stage: u8) {
     p.jump(1.0, false);
     let shows = stage > 0 && free(p);

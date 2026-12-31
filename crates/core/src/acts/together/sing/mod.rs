@@ -117,6 +117,8 @@ pub struct Sing {
     begun: bool,
     old: Option<Pose>,
     pose: Pose,
+    /// How the two of them stand just now: whatever they do next, they get into that, and do not snap into it.
+    pair: [Option<Chick>; 2],
     things: Rc<Things>,
     end: &'static str,
     /// Where the chicks stand, and how far to the sides there is something to be seen.
@@ -171,6 +173,7 @@ impl Sing {
             u: 0.0,
             dt: 0.0,
             begun: false,
+            pair: [None; 2],
             old: None,
             pose: Pose::default(),
             things: things(),
@@ -923,6 +926,13 @@ impl Act for Sing {
         self.both.wear(c.pose);
         let p = *c.pose;
         self.holds(&p);
+        for i in 0..2 {
+            let to = self.chick(i);
+            match (&mut self.pair[i], &to) {
+                (Some(k), Some(to)) => k.nears(to, 0.035, self.dt),
+                (k, _) => *k = to,
+            }
+        }
         if stop || over { Flow::Done } else { Flow::Stay }
     }
     fn pack(&mut self, dt: f32) -> bool {
@@ -962,7 +972,7 @@ impl Act for Sing {
             return;
         }
         for i in 0..2 {
-            if let Some(mut k) = self.chick(i) {
+            if let Some(mut k) = self.pair[i] {
                 if self.gone > 0.0 {
                     // They run behind it.
                     k.at = k.at.lerp(vec3(0.0, 0.0, -1.0), 1.0 - left);

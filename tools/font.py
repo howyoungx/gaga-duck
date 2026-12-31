@@ -10,8 +10,8 @@ root = Path(__file__).resolve().parent.parent
 page = (root / 'site/index.html').read_text()
 page = re.sub(r'<(script|svg)\b.*?</\1>|<!--.*?-->', ' ', page, flags=re.S)
 # Whatever is not English in the scripts and in the core's menu is there to be read.
-code = [root / 'site' / f for f in ('page.js', 'menu.js', 'pick.js', 'style.css')]
-code += [root / 'crates/core/src' / f for f in ('menu.rs', 'pond.rs', 'acts/sign.rs', 'props/food/mod.rs', 'props/souvenir.rs')]
+code = [root / 'site' / f for f in ('page.js', 'menu.js', 'pick.js', 'ages.js', 'town.js', 'style.css', 'ages.css', 'town.css')]
+code += [root / 'crates/core/src' / f for f in ('menu.rs', 'pond.rs', 'acts/sign.rs', 'props/food/mod.rs', 'props/souvenir.rs', 'town/words.rs')]
 strings = ''.join(f.read_text() for f in code)
 # What can be done together stands in the menu, too, and above it while they do it.
 for f in sorted((root / 'crates/core/src/acts/together').rglob('*.rs')):

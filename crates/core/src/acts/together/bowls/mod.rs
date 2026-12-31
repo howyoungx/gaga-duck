@@ -17,7 +17,7 @@ use crate::rig::{Cam, Hook, Region, Rig, TILT};
 use crate::synth::Sound;
 use crate::util::{self, bump, glide, hold, lerp};
 use glam::{vec2, vec3, Vec2, Vec3};
-use std::f32::consts::TAU;
+use std::f32::consts::{PI, TAU};
 use things::{bowl, HIGH, WIDE};
 
 mod things;
@@ -156,7 +156,8 @@ impl Bowls {
     }
     fn go(&mut self, at: At, glides: f32) {
         (self.at, self.u) = (at, 0.0);
-        self.old = Some((self.pose, glides));
+        // (Once round is where it was: it does not whirl back.)
+        self.old = Some((Pose { roll: (self.pose.roll + PI).rem_euclid(TAU) - PI, ..self.pose }, glides));
     }
     fn now(&self, at: f32) -> bool {
         self.u >= at && self.u - self.dt < at
@@ -328,7 +329,7 @@ impl Bowls {
             (self.helps, self.solo) = (true, None);
             self.both.earn(c, (3.0 + 3.0 * self.round as f32 + self.seen.count_ones() as f32).min(12.0));
         }
-        let shut = self.bowls.iter().all(|b| b.open > 0.95);
+        let shut = self.bowls.iter().all(|b| b.open > UP + STANDS + 0.16);
         if let Some(r) = poked {
             if self.round == 2 {
                 self.hits += 1;
@@ -640,10 +641,15 @@ impl Bowls {
     #[optimize(size)]
     fn thieves(&self) -> Option<([Chick; 2], Vec3)> {
         let (t, s) = (self.u, self.side);
-        if self.at != At::Caught || t > 3.2 {
+        if self.at != At::Caught || t > 2.95 {
             return None;
         }
-        let far = 3.4 * part(1.25, 2.75, t);
+        // Off to the side with it, and round, and behind its back: there it does not look.
+        const ROUND: f32 = 1.60;
+        let far = part(1.25, 2.95, t);
+        let (sin, cos) = (PI * far).sin_cos();
+        let goes = vec3(s * (0.38 * far - ROUND * sin), 0.0, -1.62 * far * far * (3.0 - 2.0 * far));
+        let heads = vec2(s * (0.38 - PI * ROUND * cos), -1.62 * 6.0 * far * (1.0 - far));
         let lifts = smooth(0.95, 1.20, t);
         let mut mid = Vec3::ZERO;
         let both = [0, 1].map(|who| {
@@ -651,7 +657,7 @@ impl Bowls {
             // Out from behind it, on both sides of the pea.
             let k = smooth(0.0, 0.9, t);
             let stand = vec3(0.34 * m, 0.0, 0.62);
-            let at = vec3(OFF * s, 0.0, -1.0).lerp(stand, k) + vec3(-0.9 * s, 0.0, 0.0) * bump(k) * 0.7 - Vec3::X * s * far;
+            let at = vec3(OFF * s, 0.0, -1.0).lerp(stand, k) + vec3(-0.9 * s, 0.0, 0.0) * bump(k) * 0.7 + goes - Vec3::X * 0.18 * m * far;
             mid += at * 0.5;
             let q = Chick { at, ..Chick::new(who) };
             if k < 0.98 {
@@ -659,7 +665,7 @@ impl Bowls {
             }
             let carries = Chick { wing: [1.1 * lifts; 2], reach: [0.9 * lifts; 2], ..q };
             if far > 0.0 {
-                return Chick { yaw: -1.2 * s, eyes: Eyes::Laughing, ..carries }.run(t, 2.8);
+                return Chick { yaw: heads.x.atan2(heads.y), eyes: Eyes::Laughing, ..carries }.run(t, 2.8);
             }
             Chick { yaw: -0.8 * m, squash: 1.0 - 0.18 * bump(part(0.85, 1.1, t)), beak: bump(part(0.9, 1.2, t)), ..carries }
         });
@@ -858,7 +864,7 @@ impl Act for Bowls {
             _ => false,
         };
         if nest {
-            let (at, tucked) = thieves.as_ref().map_or((vec3(0.0, LIES, 0.62), 1.0), |q| (if t > 0.95 { q.1 } else { vec3(0.0, LIES, 0.62) }, 1.0 - smooth(0.95, 1.1, t)));
+            let (at, tucked) = thieves.as_ref().map_or((vec3(0.0, LIES, 0.62), f32::from(self.at != At::Caught)), |q| (if t > 0.95 { q.1 } else { vec3(0.0, LIES, 0.62) }, 1.0 - smooth(0.95, 1.1, t)));
             if self.at != At::Caught || thieves.is_some() {
                 pea(rig, cam, at + Vec3::Y * 0.10 * tucked, 1.25 * PEA * left, 0.0);
             }
@@ -866,8 +872,9 @@ impl Act for Bowls {
             let lies = if self.at == At::Caught { self.bowls[0].size } else { 1.0 };
             blanket(rig, cam, vec3(0.0, lerp(0.05, 0.135, tucked), 0.78), 0.85 * left * lies);
         }
-        if let Some((both, _)) = thieves.filter(|_| left > 0.5) {
-            both.iter().for_each(|k| k.draw(rig, cam));
+        if let Some((both, _)) = thieves {
+            // (When it is cut short they run behind it.)
+            both.iter().for_each(|k| Chick { at: k.at.lerp(vec3(0.0, 0.0, -1.0), 1.0 - left), ..*k }.draw(rig, cam));
         }
     }
     fn front(&self, c: &mut Canvas, cam: &Cam) {

@@ -1,9 +1,9 @@
 //! What it can have for its corner, and what that costs.
-use super::{owns, POND};
+use super::{later, owns, POND};
 use crate::acts::{deliver, Act};
 use crate::memory::Memory;
 use crate::pet::{Ask, Pet};
-use crate::props::souvenir;
+use crate::props::{gifts, souvenir};
 
 /// Its number never changes: that is on disk.
 pub struct Item {
@@ -23,6 +23,11 @@ pub const ITEMS: [Item; 12] = [
 
 /// What the menu calls it. None: a number this version does not know, or one that is not to be chosen.
 pub fn name(no: u8) -> Option<&'static str> {
+    match no {
+        16..=23 => return later::NAMES.get(no as usize - 16).filter(|_| later::READY).copied(),
+        24..=31 => return gifts::NAMES.get(no as usize - 24).filter(|_| gifts::READY).copied(),
+        _ => {}
+    }
     if no >= POND {
         return souvenir::NAMES.get((no - POND) as usize).copied();
     }

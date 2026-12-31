@@ -47,4 +47,6 @@ jobs:
       - name: 两个外壳的测试
         run: cargo test --profile quick -p gaga-web -p gaga-win
       - name: 规则、手感、画图的测试
-        run: cargo test --profile quick -p gaga-core
+        # (Also when one of the shells has failed: whoever has broken something hears about all of it at once.)
+        if: ${{ !cancelled() }}
+        run: cargo test --profile quick --no-fail-fast -p gaga-core

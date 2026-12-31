@@ -90,14 +90,14 @@ impl Scene {
 
 /// The reeds: how far they have come up, how they sway, how far they are parted.
 #[derive(Clone, Copy, Default)]
-struct Reeds {
-    up: f32,
-    sway: f32,
-    open: f32,
+pub(super) struct Reeds {
+    pub(super) up: f32,
+    pub(super) sway: f32,
+    pub(super) open: f32,
 }
 
 impl Reeds {
-    fn draw(&self, rig: &mut Rig, x: f32, cam: &Cam) {
+    pub(super) fn draw(&self, rig: &mut Rig, x: f32, cam: &Cam) {
         if self.up > 0.01 {
             bundle::stand(rig, Vec3::ZERO, self.up, self.sway, self.open, &cam.before(x));
         }
@@ -105,7 +105,7 @@ impl Reeds {
 }
 
 /// Dying away: `n` swings to and fro, the first one the widest.
-fn sways(t: f32, n: f32, long: f32) -> f32 {
+pub(super) fn sways(t: f32, n: f32, long: f32) -> f32 {
     if t < 0.0 || t > n * long { 0.0 } else { (t / long * 2.0 * PI).sin() * (1.0 - t / (n * long)).powf(0.8) }
 }
 
@@ -129,7 +129,7 @@ fn stride(legs: &mut Legs, c: &mut Ctx, to: Option<f32>, gait: Gait, wet: f32) -
 }
 
 /// Deep in the picture: it stands so far behind the spot. (Its own axes: it is turned.)
-fn deeper(p: &mut Pose, z: f32) {
+pub(super) fn deeper(p: &mut Pose, z: f32) {
     let (sin, cos) = p.yaw.sin_cos();
     let d = vec3(-z * sin, 0.0, z * cos);
     p.hips += d;
@@ -156,14 +156,14 @@ pub(crate) fn nears(p: &mut Pose) {
 }
 
 /// Behind the reeds the bank goes down: with `k` 1 the thin tops of the stalks have nothing left to hide.
-fn sink(p: &mut Pose, k: f32) {
+pub(super) fn sink(p: &mut Pose, k: f32) {
     p.at.y -= 0.28 * k;
     p.squash *= 1.0 - 0.30 * k;
 }
 
 /// Its beak goes down to the ground before its feet. So fat a belly does not fold: it leans forward from its feet and
 /// stretches its neck.
-fn bows(p: &mut Pose, much: f32) {
+pub(super) fn bows(p: &mut Pose, much: f32) {
     p.hips += vec3(0.0, -0.05, -0.10) * much;
     p.crane = p.crane.lerp(vec3(0.0, -0.10, 0.12), much);
     p.lean.x = lerp(p.lean.x, -0.46, much);
@@ -171,7 +171,7 @@ fn bows(p: &mut Pose, much: f32) {
 }
 
 /// Small steps on the spot, for ways into the picture.
-fn paddle(p: &mut Pose, t: f32, much: f32) {
+pub(super) fn paddle(p: &mut Pose, t: f32, much: f32) {
     let a = t * 2.1 * PI;
     for i in 0..2 {
         let q = if i == 0 { a.sin() } else { -a.sin() };

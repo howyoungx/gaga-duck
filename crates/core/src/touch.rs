@@ -630,6 +630,9 @@ mod tests {
                     }
                 }
                 p.pointer(Pointer::Up(from - Vec2::Y * 168.0));
+                // (Back to the middle of the screen: lifted again and again, it would hang by its feet from the upper edge, acts/ceiling.rs.)
+                p.spot = Vec2::new(800.0, 600.0);
+                p.come_home();
                 run(&mut p, 200);
             }
         }

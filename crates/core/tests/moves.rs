@@ -470,6 +470,8 @@ fn on_its_way_to_a_scene_it_stands_still_while_people_type() {
 fn where_it_is_put_is_saved_at_once() {
     let mut l = Life::new(at(0, 15, 0));
     play(&mut l, "idle", "", 900.0, 1);
+    // (Somebody has been there for it today already: the first time on a day is written down at once, grow/mod.rs.)
+    l.p.mood.care(gaga_core::mood::Care::Pinch, l.p.now);
     l.go(3.0);
     l.forget();
     l.go(5.0);

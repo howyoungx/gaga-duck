@@ -1539,6 +1539,11 @@ mod tests {
             pet.come_home();
             pet.home = pet.spot;
             pet.mood.set(60.0);
+            // (They have been playing this today: the first game of a day is saved for the sake of its diary, too, grow/mod.rs.)
+            let day = crate::mood::today(now(0.0));
+            let g = &mut pet.memory.grow;
+            (g.day, g.got, g.did) = (day, 7, u32::MAX);
+            g.note(day, 31, 1);
             pet.play(Box::new(act), 0.3);
             Evening { pet, t: 0.0, saved: 0, heard: Vec::new() }
         }

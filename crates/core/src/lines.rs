@@ -2061,7 +2061,10 @@ mod tests {
         for (occasion, all) in crate::grow::ALL_SAYS.iter().flat_map(|s| s.iter()) {
             assert!(all.len() >= 4, "{occasion}");
             for t in *all {
-                assert!((1..=16).contains(&t.chars().count()) && !t.chars().any(|c| c.is_ascii()) && minds_its_manners(t), "{occasion}: {t}");
+                // (One number may stand in it: four digits at most.)
+                assert!(t.matches('%').count() <= 1, "{occasion}: {t}");
+                let (long, words) = (t.replace('%', "3650").chars().count(), t.replace('%', ""));
+                assert!((1..=16).contains(&long) && !words.chars().any(|c| c.is_ascii()) && minds_its_manners(&words), "{occasion}: {t}");
                 assert!(t.ends_with(['。', '！', '？', '…', '—']) && !t.replace("……", "").contains('…'), "{occasion}: {t}");
                 assert!(said.insert(t), "{occasion}: {t}");
             }

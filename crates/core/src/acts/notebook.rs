@@ -359,6 +359,9 @@ pub struct Notebook {
     holds: [Reach; 2],
     /// Where the shut book is, if it is anywhere: by number, how it lies in its scene.
     out: bool,
+    /// How it stood last, and how it stood when this part began.
+    pose: Pose,
+    old: Option<Pose>,
     lies: Vec2,
     things: Things,
 }
@@ -398,12 +401,15 @@ impl Notebook {
             spent: false,
             holds: Default::default(),
             out: false,
+            pose: Pose::default(),
+            old: None,
             lies: Vec2::ZERO,
             things: Things::default(),
         }
     }
     fn goes(&mut self, part: Part) {
         (self.part, self.u, self.more) = (part, 0.0, 0);
+        self.old = Some(self.pose);
         (self.plays, self.press) = (None, None);
     }
     fn leaf(&self) -> &Leaf {
@@ -866,6 +872,13 @@ impl Act for Notebook {
             Part::Snaps | Part::Sits => smooth(0.40, 0.05, self.u),
         };
         c.pose.at.y += self.spread.lift * on;
+        // From one part of it to the next it glides.
+        if let Some(old) = self.old {
+            let k = smooth(0.0, 0.22, self.u);
+            *c.pose = old.mix(c.pose, k);
+            self.old = self.old.filter(|_| k < 1.0);
+        }
+        self.pose = *c.pose;
         let s = self.spread;
         let corner = if s.below { vec2(s.mid.x + s.half.x - 0.14, s.mid.y + s.half.y + 0.20) } else { vec2(s.mid.x + s.side * (s.half.x - 0.12), s.mid.y + s.half.y + 0.19) };
         self.stop.step(c, corner, if self.part == Part::Reads { f32::INFINITY } else { 0.0 });

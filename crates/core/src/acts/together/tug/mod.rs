@@ -197,7 +197,8 @@ impl Tug {
     fn go(&mut self, at: At, pose: &Pose) {
         (self.at, self.u) = (at, 0.0);
         // (Twice round is where it was.)
-        self.old = Some(Pose { roll: (pose.roll + PI).rem_euclid(TAU) - PI, ..*pose });
+        // (And where it stands is not in its pose yet.)
+        self.old = Some(Pose { at: pose.at + vec2(self.x, 0.0), roll: (pose.roll + PI).rem_euclid(TAU) - PI, ..*pose });
     }
     /// It has not much breath left just now.
     fn breathes(&self) -> f32 {
@@ -551,15 +552,17 @@ impl Tug {
         let x = self.x;
         glide(&mut self.x, if u < OPENS { x } else { -0.05 * s }, 0.10, self.dt);
         let p = &mut *c.pose;
+        // It is so sure of it.
+        let mut sure = *p;
+        sure.yaw += 0.42 * s;
+        back(&mut sure, s, 0.36);
+        wings(&mut sure, 0.9, -0.2);
+        face(&mut sure, &mien::SMUG, 0.4 * s, 0.1, 1.0);
+        sure.beak = 0.10;
+        face(&mut sure, &mien::HAPPY, 0.2 * s, 0.1, smooth(OPENS - 0.08, OPENS, u));
+        sure.beak = sure.beak.max(0.9 * smooth(OPENS - 0.03, OPENS + 0.05, u));
         if u < OPENS + 0.12 {
-            // It is so sure of it.
-            p.yaw += 0.42 * s;
-            back(p, s, 0.36);
-            wings(p, 0.9, -0.2);
-            face(p, &mien::SMUG, 0.4 * s, 0.1, 1.0);
-            p.beak = 0.10;
-            face(p, &mien::HAPPY, 0.2 * s, 0.1, smooth(OPENS - 0.08, OPENS, u));
-            p.beak = p.beak.max(0.9 * smooth(OPENS - 0.03, OPENS + 0.05, u));
+            *p = sure;
         } else {
             let tips = smooth(TIPS, TIPS + 0.42, u);
             p.yaw += 0.42 * s * (1.0 - smooth(0.0, 0.4, falls));
@@ -577,6 +580,7 @@ impl Tug {
             face(p, &mien::STARTLED, 0.0, 0.0, 1.0);
             face(p, &mien::SPEECHLESS, 0.0, 0.0, smooth(LANDS + 0.18, LANDS + 0.30, u));
             p.life = 0.3;
+            *p = sure.mix(p, smooth(0.0, 0.14, u - OPENS - 0.12));
         }
         p.curious = 0.0;
         if self.now(LANDS) {

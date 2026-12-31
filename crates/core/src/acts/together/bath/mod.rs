@@ -958,7 +958,7 @@ impl Bath {
                         let to = self.hand.unwrap_or(vec2(1.9, 0.9)) - home.truncate();
                         let far = to.clamp_length_max(0.50).extend(0.15) * hold(t, SHOWS, 0.55, 0.30);
                         goal = home + far + Vec3::Y * 0.17 * bump((t / SHOWS * 5.0).fract());
-                        goal.x = goal.x.clamp(0.24 - c.free(-1.0), c.free(1.0) - 0.24);
+                        goal.x = goal.x.max(0.24 - c.free(-1.0)).min((c.free(1.0) - 0.24).max(0.0));
                         (turn, press) = (BRIM.1 + 0.30 * osc(t, 1.9), 0.0);
                     }
                     _ => {}

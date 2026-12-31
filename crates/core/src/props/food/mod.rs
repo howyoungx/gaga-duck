@@ -11,7 +11,7 @@ use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
-mod clay;
+pub(in crate::props) mod clay;
 mod corn;
 mod fish;
 mod lettuce;

@@ -27,6 +27,8 @@ impl Show {
             "crate" => props::crate_box::show(with),
             "board" => props::board::show(with),
             "foam" => props::foam::show(with),
+            "gifts" => props::gifts::show(with),
+            "plate" => Box::new(props::plate::show_all),
             _ => return None,
         };
         Some(Show { what, t: 0.0 })

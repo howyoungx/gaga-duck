@@ -4,6 +4,7 @@ use crate::grow::Grow;
 use crate::lines::new_year;
 use crate::mood::today;
 use crate::pond::Trip;
+use crate::town::Town;
 use crate::util::Now;
 
 /// There is room for so many things to do together.
@@ -104,6 +105,8 @@ pub struct Memory {
     pub wear: u8,
     /// How far it has grown up, what it has earned and learned, its diary (grow/mod.rs).
     pub grow: Grow,
+    /// Its door plate, and who has been to see it (town/mod.rs).
+    pub town: Town,
 }
 
 impl Memory {

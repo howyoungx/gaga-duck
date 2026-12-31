@@ -432,7 +432,7 @@ mod tests {
                 let is = seen(&mut p);
                 // (Its wings are quicker than its head; its beak and its lids are as quick as in a blink.)
                 let leap = |of: std::ops::Range<usize>| of.map(|k| (is[k] - was[k]).abs()).fold(0.0, f32::max);
-                assert!(leap(0..6) < 0.09 && leap(6..8) < 0.16, "{} between two pictures, a new line every {every}: {was:?} {is:?}", leap(0..8));
+                assert!(leap(0..6) < 0.09 && leap(6..8) < 0.16, "{} between two pictures, picture {i}, a new line every {every} (line {}): {was:?} {is:?}", leap(0..8), all[(i / every * 5) % all.len()]);
                 was = is;
             }
         }

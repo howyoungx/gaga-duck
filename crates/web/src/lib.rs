@@ -12,6 +12,7 @@ use gaga_core::memory::Memory;
 use gaga_core::menu::{id, Item};
 use gaga_core::pet::{Area, Ask, Cursor, Means, Pet, Pointer, World, UNITS};
 use gaga_core::synth::{self, Cue, Ring, Sound};
+use gaga_core::town::{self, Mail};
 use gaga_core::util::Now;
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
@@ -428,7 +429,8 @@ pub extern "C" fn cue(i: usize) -> *const f32 {
 }
 
 /// What the page should do for it: 1 hide it, 2 show it, 3 it has left, 4 show how it is used, 5 store what it
-/// remembers, 6 let it have the space bar, 7 no longer, 8 put its `portrait` where people can paste it. 0: nothing more.
+/// remembers, 6 let it have the space bar, 7 no longer, 8 put its `portrait` where people can paste it, 9 the same with the words of
+/// `link`. 0: nothing more.
 #[no_mangle]
 pub extern "C" fn ask() -> u32 {
     with(|s| {
@@ -443,6 +445,7 @@ pub extern "C" fn ask() -> u32 {
                 Some(Ask::Save) => 5,
                 Some(Ask::Keys(yes)) => if yes { 6 } else { 7 },
                 Some(Ask::Copy) => 8,
+                Some(Ask::Link) => 9,
                 // A page does not start with the computer.
                 Some(Ask::Autostart(_)) => continue,
             };
@@ -555,7 +558,7 @@ pub extern "C" fn command(id: u32) {
         }
         // Out of a game or its bed it comes home first, for whatever it does with them there.
         let (staged, ahead) = (s.pet.stage().is_some(), s.pet.skew != 0.0);
-        let here = matches!(id, id::SIT | id::ROPE | id::CATCH | id::EAT..id::ENOUGH | id::SIGN..id::CARD | id::CURE..id::SMALL) || id == id::BED && staged;
+        let here = matches!(id, id::SIT | id::ROPE | id::CATCH | id::EAT..id::ENOUGH | id::SIGN..id::CARD | id::CURE..id::SMALL) || id == id::BED && staged || rises(id);
         if here && (s.out() || s.pet.doing() == leap::NAME) {
             return s.wants(Wanted::Line(id));
         }
@@ -566,6 +569,56 @@ pub extern "C" fn command(id: u32) {
             s.leaps((id == id::EVE).then(|| Box::new(Idle::new(1.6)) as Box<dyn Act>));
         }
     });
+}
+
+/// Lines of the town for which it has to be at home and on its feet. (What goes onto the clipboard goes at once: a browser allows that only
+/// while people click.)
+fn rises(id: u32) -> bool {
+    matches!(id, id::PLATE | id::NAME | id::KNOCK | id::GUESTS) && town::ready(id)
+}
+
+/// Words from outside, as the letter says: what stands behind the # of a link that people have opened. Returns what became of it: 0 nothing,
+/// 1 somebody comes in, 2 its own slip has come back.
+#[no_mangle]
+pub extern "C" fn mail() -> u32 {
+    let text = read();
+    with(|s| match s.pet.mail(&text) {
+        Mail::Shut => 0,
+        Mail::Card => 1,
+        Mail::Slip => 2,
+    })
+}
+/// The words it wants to have on the clipboard (`ask` has said 9); and whether they are there now.
+#[no_mangle]
+pub extern "C" fn link() -> *const u32 {
+    with(|s| {
+        let t = s.pet.link();
+        s.write(t)
+    })
+}
+#[no_mangle]
+pub extern "C" fn linked(done: u32) {
+    with(|s| s.pet.linked(done != 0));
+}
+/// 0: nobody is here; 1: it has a guest; 2: that has just gone, and there is a slip for it. What the guest is called; what stands on the
+/// slip.
+#[no_mangle]
+pub extern "C" fn guest() -> u32 {
+    with(|s| s.pet.visited() as u32)
+}
+#[no_mangle]
+pub extern "C" fn who() -> *const u32 {
+    with(|s| {
+        let t = s.pet.who();
+        s.write(t)
+    })
+}
+#[no_mangle]
+pub extern "C" fn note() -> *const u32 {
+    with(|s| {
+        let t = s.pet.note().to_string();
+        s.write(t)
+    })
 }
 
 /// The act that the letter names ("react beak").
@@ -740,7 +793,9 @@ fn list(items: &[Item], o: &mut String) {
 /// Settings stay open when they are chosen: one of several, or on and off. Everything else is a thing to do.
 fn kind(id: u32) -> Option<&'static str> {
     match id {
-        id::TALK | id::ROAM | id::NEST | id::PUT..id::TOWN => Some("check"),
+        id::TALK | id::ROAM | id::NEST | id::PUT..id::TOWN | id::GUEST..=id::LAST_GUEST => Some("check"),
+        // It has a tick as well, but the duck gets up for it: then the menu is in the way.
+        id::PLATE => Some("flip"),
         id::SIZE..id::WRITE | id::SASS..id::HOURS => Some("radio"),
         _ => None,
     }

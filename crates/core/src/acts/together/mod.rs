@@ -233,6 +233,15 @@ fn makes_room(c: &Ctx, reaches: [f32; 2]) -> f32 {
     if lacks[0] + lacks[1] > 0.0 { 0.5 * (lacks[1] - lacks[0]) } else { lacks[1].max(0.0) - lacks[0].max(0.0) }
 }
 
+/// What it has just begun to say, in a deed in which the top of its head gets so high (duck units, with its curl). Is there no sky above that
+/// for a bubble, as on a telephone: then the bubble hangs beside its head from the beginning, and does not go there while people read it.
+/// `left`: rather on that side.
+fn hangs(c: &mut Ctx, crown: f32, left: bool) {
+    if c.spot.y - c.area.y < crown * c.unit + 70.0 * c.area.scale {
+        c.bubble.no_sky(left);
+    }
+}
+
 /// Where the free part of the screen ends the taskbar begins, and people press its buttons all day long. For what reaches `low` below its
 /// feet it goes further up, as much as it takes, and later home again, as after a walk. `t`: seconds since it has begun with that. Returns
 /// how far it still has to go. (On a telephone there is no taskbar, and no room above it either: see `Pet::hangs`.)

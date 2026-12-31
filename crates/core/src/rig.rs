@@ -119,6 +119,9 @@ impl Cam {
     pub fn worn(&self) -> Self {
         self.beside(-self.left)
     }
+    pub(crate) fn tilt(&self) -> f32 {
+        self.tilt
+    }
     /// Away from us, on the stage.
     pub fn ahead(&self) -> Vec3 { Vec3::new(0.0, -self.sin, -self.cos) }
     /// From the stage (duck units, y up, z towards us) to pixels right, pixels down, nearness.

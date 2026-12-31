@@ -389,7 +389,9 @@ seen 1.5\nsince 0.75\nblue 77\nsnub 1\nmend 5\nmeal 1800200000\nmeal 1800220000\
 tale.gym 20499\nrare 4\nbalk.asked 9\nbalk.last 1800220000\nbalk.day 20500\nbalk.times 3\nbalk.waits 5\nbalk.balked 1\nbalk.told 1800221000\nbalk.cut 1\nbalk.meek 1800300000\nleave.bath 1800150000\nleave.gym 1800160000\nlag 33.5\n\
 record 20500\ntrips 4\nhome 1800100000\ntrip 1800233000\ntrip.until 1800236600\ntrip.total 3600\ntrip.calls 2\ntrip.missed 1\n\
 trip.called 1800233500\ntrip.letters 2\ntrip.letter 3\ntrip.answer 1800234100\ntrip.snack 1\ntrip.lamp 1\ntrip.marks 9\ngreeted 20501\nhellos 7\ntorn 20454\nmoody 1800240000\nwilted 1\nsouvenir 3\nsouvenir 1\ngift 6\nknows 5\nquiet 1800237600\nedge -1\n\
-today 20500\npinches 17\nfound 20499\n";
+today 20500\npinches 17\nfound 20499\nwear 2\n\
+grow 1\ngrow.id 812345678901234\ngrow.young 1\ngrow.up 7\ngrow.stage 1\ngrow.day 20500\ngrow.got 5\ngrow.did 3\ngrow.days 12\ngrow.owes 1\npea.made 88\npea.spent 40\npea.today 9\n\
+own 0\nown 5\nset 5\nset 35\nnest 1\nclass 5\nclass.day 20500\nail 2\nail.until 1800240000\nail.day 20500\npage 204990100007\nmoment 20499004021\nx.town 3 7 1 4242 20500\nx.reeds 7 green\n";
 
 #[test]
 fn all_that_is_kept_comes_back() {
@@ -400,7 +402,8 @@ fn all_that_is_kept_comes_back() {
     let new = Pet::new(1, monday()).save();
     for line in KEPT.lines().filter(|l| !DEEDS.is_empty() || !l.contains(".gym")) {
         assert!(again.lines().any(|l| l == line), "{line:?} was read, but what is written is\n{again}");
-        assert!(!new.lines().any(|l| l == line), "{line:?} proves nothing: a new one has it, too");
+        // ("grow 1" stands in every file from now on: it only tells that this is no older one.)
+        assert!(line == "grow 1" || !new.lines().any(|l| l == line), "{line:?} proves nothing: a new one has it, too");
     }
     // And there is no line that this test does not know of.
     for line in again.lines().filter(|l| !l.starts_with("gaga ")) {

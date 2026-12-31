@@ -4,7 +4,7 @@
 //!
 //! How it gets out of it, and what is left on its forehead, is in aside.rs; tub, dough and cakes are in things.rs.
 use super::nudge::{Nudge, Wait};
-use super::{makes_room, Both, Deed, NONE};
+use super::{hangs, makes_room, Both, Deed, NONE};
 use crate::acts::keys::{osc, wings};
 use crate::acts::{Act, Ctx, Flow, Room, Touch};
 use crate::canvas::Canvas;
@@ -90,6 +90,8 @@ const CUT: f32 = 0.42;
 /// To its eyes in it.
 const DEEP: f32 = -0.55;
 const DROWNS: f32 = 0.62;
+/// So high the top of its head gets in a jump, with its curl.
+const CROWN: f32 = 3.0;
 /// It waits in the air until a hand has gone, but not for ever.
 const HOVERS: f32 = 2.5;
 /// The dough is over again after so many seconds.
@@ -257,6 +259,18 @@ impl Pound {
         }
     }
 
+    // ---- what it says ----
+
+    fn tells(&mut self, c: &mut Ctx, occasion: &str) {
+        self.both.say(c, occasion);
+        hangs(c, CROWN, self.side < 0.0);
+    }
+    fn recites(&mut self, c: &mut Ctx, occasion: &str) {
+        if self.both.recite(c, occasion) {
+            hangs(c, CROWN, self.side < 0.0);
+        }
+    }
+
     // ---- the dough ----
 
     #[optimize(size)]
@@ -386,7 +400,7 @@ impl Pound {
             }
         }
         if self.now(HERE + 0.40) {
-            self.both.say(c, "ready");
+            self.tells(c, "ready");
         }
         if t > HERE + 0.62 {
             self.go(At::Jump, 0.10);
@@ -433,7 +447,7 @@ impl Pound {
                 self.u = WAITS;
                 self.hovers += self.dt;
                 if hand && self.hovers > 0.40 && self.hovers - self.dt <= 0.40 {
-                    self.both.say(c, "hover");
+                    self.tells(c, "hover");
                 }
                 if (self.hovers * 5.0).fract() < self.dt * 5.0 {
                     c.sound(Sound::Flap, 1.2, 0.35);
@@ -477,7 +491,7 @@ impl Pound {
             c.sound(Sound::SquishOut, 1.0, 0.5);
         }
         if self.now(0.30) && sure && self.helps && self.blows == 1 {
-            self.both.recite(c, "count");
+            self.recites(c, "count");
         }
         if t >= OFF + AIR {
             self.u = (t - OFF - AIR).min(0.02);
@@ -498,7 +512,7 @@ impl Pound {
             match self.wait.step(self.dt, there && self.helps || self.early > 0.0) {
                 Some(Nudge::Shows) => self.shows = 0.0,
                 Some(Nudge::Says) => {
-                    self.both.say(c, "nudge");
+                    self.tells(c, "nudge");
                 }
                 _ => {}
             }
@@ -533,7 +547,7 @@ impl Pound {
             c.bubble.hush_read();
         }
         if self.now(DOWN + 0.25) {
-            self.both.recite(c, "aside");
+            self.recites(c, "aside");
         }
         if self.asides >= 2 && t > BACK - 0.2 {
             // That hand lives there. So these will have to be enough.
@@ -591,10 +605,10 @@ impl Pound {
             self.blow(c, 0.4);
         }
         if self.now(0.72) {
-            self.both.say(c, "stuck");
+            self.tells(c, "stuck");
         }
         if self.now(4.2) && self.helps && self.tugs == 0 {
-            self.both.recite(c, "tug");
+            self.recites(c, "tug");
         }
         if up > GIVES || self.tugs >= TUGS && up > 0.35 || t > if self.both.tired() { 5.4 } else { 8.4 } && up > 0.34 {
             c.sound(Sound::Pop, 0.7, 1.0);
@@ -656,7 +670,7 @@ impl Pound {
         face(p, &mien::STARTLED, 0.0, -0.6, smooth(POPS - 0.6, POPS - 0.5, t));
         p.curious = 0.0;
         if self.now(0.62) {
-            self.both.say(c, "sunk");
+            self.tells(c, "sunk");
         }
         if self.now(POPS - 0.7) {
             c.sound(Sound::Stretch, 0.6, 0.9);
@@ -720,7 +734,7 @@ impl Pound {
             let lands = 0.62 + 0.20 * i as f32;
             let k = part(lands - 0.22, lands, t);
             let hit = t - lands;
-            *q = (1.6 * (1.0 - k * k), if k > 0.0 { (1.0 - 0.28 * (-6.0 * hit.max(0.0)).exp() * (hit.max(0.0) * 17.0).cos() * f32::from(hit > 0.0)) * (1.0 - goes) } else { 0.0 });
+            *q = (1.6 * (1.0 - k * k), if k > 0.0 { (1.0 - 0.28 * (-6.0 * hit.max(0.0)).exp() * (hit.max(0.0) * 17.0).cos() * f32::from(hit > 0.0)) * smooth(0.0, 0.5, k) * (1.0 - goes) } else { 0.0 });
             if self.u >= lands && self.u - self.dt < lands {
                 c.sound(Sound::Plop, 0.8 + 0.15 * i as f32, 0.7);
             }
@@ -784,7 +798,7 @@ impl Pound {
         p.head.x += 0.10 * hold(t - there - 0.22, 0.80, 0.08, 0.10);
         face(p, &mien::SMUG, 0.7, 0.05, smooth(there + 1.0, there + 1.12, t));
         if self.now(there + 1.05) {
-            self.both.say(c, if flat { "flat" } else { "dot" });
+            self.tells(c, if flat { "flat" } else { "dot" });
         }
         self.over = t > last + 0.30;
     }
@@ -917,7 +931,11 @@ impl Act for Pound {
         let left = 1.0 - smooth(0.0, 0.22, self.gone);
         self.tub.2 = self.tub.2.min(left);
         self.dough.size = self.dough.size.min(left);
-        self.dough.at.y = self.dough.at.y.min(self.tub.0.y + BED * left + 0.3 * left);
+        // (What is in the air comes down first.)
+        let low = self.tub.0.y + (BED + 0.3) * left;
+        if self.dough.at.y > low {
+            glide(&mut self.dough.at.y, low, 0.05, dt);
+        }
         self.leaf.1 = self.leaf.1.min(left);
         self.out = (self.out - dt / 0.28).max(0.0);
         if self.cut > f32::MIN {
