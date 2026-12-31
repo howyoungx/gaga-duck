@@ -796,7 +796,7 @@ pub fn urge(p: &mut Pet) -> Option<Box<dyn Act>> {
     }
     // What it has for them, to say or to give, waits until they are here and it has nothing else to do. (After quiet
     // company that has to wait like its hints: see `hatches`.)
-    let idle = matches!(p.doing(), "idle" | "low") && p.words().is_none() && !p.worn.iter().flatten().any(|w| w.waits()) && t >= p.brain.hint;
+    let idle = matches!(p.doing(), "idle" | "low") && p.words().is_none() && !p.worn.iter().flatten().any(|w| w.waits()) && (t >= p.brain.hint || p.skew != 0.0 && p.memory.grow.young);
     if !idle || quiet >= 5.0 || p.world.typing || night(&p.settings, &p.now) {
         return None;
     }
@@ -811,8 +811,9 @@ pub fn urge(p: &mut Pet) -> Option<Box<dyn Act>> {
         return Some(Box::new(trip::Give::new()));
     }
     // It has grown, it has something, something is brought.
-    if p.skew == 0.0 && p.doing() == "idle" && p.mood.band() >= Band::Calm {
-        if let Some(a) = crate::grow::due(p) {
+    if p.doing() == "idle" && p.mood.band() >= Band::Calm {
+        // (In the time machine it may be small again: that is all there is to see of it there.)
+        if let Some(a) = if p.skew == 0.0 { crate::grow::due(p) } else { super::acts::molt::due(p) } {
             return Some(a);
         }
     }

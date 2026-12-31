@@ -455,6 +455,7 @@ impl Pet {
     }
     /// Its clock shows the time on the wall again, and it is as it was before.
     pub fn present(&mut self) {
+        let small = self.memory.grow.stage();
         self.memory = self.real();
         self.seen.on = false;
         let Some(b) = self.before.take() else { return };
@@ -480,6 +481,7 @@ impl Pet {
         } else if own {
             self.brain.wish = Some(Wish::SignDown);
         }
+        body::returns(self, small);
     }
     /// Begins something else on the ground where it lives, also when it lies in its bed: that stands high above it. Out of there it
     /// comes in one leap.

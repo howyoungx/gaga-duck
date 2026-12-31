@@ -555,6 +555,7 @@ pub fn by_name(name: &str, with: &str) -> Option<Box<dyn Act>> {
         "hello" => Box::new(meet::Hello::new()),
         "here" => Box::new(here::Here),
         "bye" => Box::new(meet::Bye::new(if with == "quit" { Ask::Quit } else { Ask::Hide })),
+        molt::NAME | molt::SLIP | molt::CAP => return molt::by_name(name),
         "midnight" if with == "late" => Box::new(year::Midnight::new(false, Some(Say::NewYear))),
         "midnight" => Box::new(year::Midnight::new(true, Some(Say::Midnight))),
         "peek" => Box::new(year::Peek::default()),
