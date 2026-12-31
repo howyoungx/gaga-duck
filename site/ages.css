@@ -1,1 +1,38 @@
 /* How it grows up (ages.js). Every rule here begins with #ages; colours and corners are those of style.css. */
+#ages { container-type: inline-size }
+#ages .title img { width: 24px; height: 24px; object-fit: contain }
+#ages h2, #ages p { word-break: keep-all }
+/* They all stand on one line, as large as they are beside each other: `--px` is so much of the screen for one pixel of their pictures. */
+#ages .row {
+  --px: min((100cqw - 20px - var(--gaps) * 11px) / var(--sum), .56px);
+  display: flex; justify-content: center; align-items: flex-end; margin: 20px 10px 0; position: relative;
+}
+#ages .row::before { content: ""; position: absolute; left: 8px; right: 8px; bottom: calc(1.5em + 9px); height: 4px; border-radius: 99px; background: var(--sage) }
+#ages .row li { position: relative }
+#ages .row button {
+  min-width: 44px; padding: 12px 4px 5px; display: grid; justify-items: center; gap: 7px; border-radius: 20px;
+  font-size: clamp(12px, 3.5cqw, 17px); line-height: 1.5; white-space: nowrap; transition: background .3s;
+}
+#ages .row button:hover { background: var(--cream) }
+#ages .row button[aria-pressed="true"] { background: var(--butter); font-weight: 900 }
+#ages .row img { width: calc(var(--w) * var(--px)); height: auto; transform-origin: 50% 100% }
+#ages .row button:active img { transform: scale(1.08, .88) }
+#ages .hops img { animation: ages-hop .62s cubic-bezier(.3, .1, .3, 1) }
+#ages .row li:first-child.hops img { animation: ages-rock .6s ease-in-out }
+@keyframes ages-hop { 0% { transform: scale(1.1, .84) } 38% { transform: translateY(-16%) scale(.95, 1.07) } 68% { transform: scale(1.1, .88) } 84% { transform: scale(.98, 1.03) } }
+@keyframes ages-rock { 12%, 55% { transform: rotate(-9deg) } 28%, 72% { transform: rotate(8deg) } 42% { transform: none } }
+#ages .told { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px 16px; margin-top: 18px }
+#ages .told p { flex-basis: 100%; text-align: center; font-size: 21px; font-weight: 900 }
+#ages .does, #ages .ways button { min-height: 44px; padding: 8px 18px; border-radius: 99px; background: var(--chip); color: var(--bar-ink); font-size: 16px; line-height: 1.4; white-space: nowrap; transition: transform .5s var(--spring) }
+#ages .does { background: var(--butter); color: var(--ink); font-weight: 900 }
+#ages .does:active, #ages .ways button:active { transform: scale(1.08, .84); transition-duration: .06s }
+#ages .now { min-height: 44px; padding: 8px 6px; font-size: 14px; color: var(--soft); text-decoration: underline; text-underline-offset: 4px }
+#ages .how { margin-top: 26px; text-align: center }
+#ages .ways { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 10px }
+#ages .true { margin-top: 24px; font-size: 14px; color: var(--soft); text-align: center }
+#ages .true a { font-weight: 900; text-underline-offset: 3px }
+@media (min-width: 900px) {
+  #ages .row { margin-top: 30px }
+  #ages .told p { flex-basis: auto; font-size: 24px }
+}
+@media (prefers-reduced-motion: reduce) { #ages .hops img, #ages .row li:first-child.hops img { animation: none } }

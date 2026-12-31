@@ -374,7 +374,7 @@ impl Pet {
         if !grown {
             // From before there was any of that.
             let g = std::mem::take(&mut self.memory.grow);
-            self.memory.grow = Grow { temper: g.temper, told: g.told, late: g.late, spare: g.spare, ..Grow::of_old(&self.memory) };
+            self.memory.grow = Grow { temper: g.temper, told: g.told, late: g.late, came: g.came, spare: g.spare, ..Grow::of_old(&self.memory) };
         }
         let g = &mut self.memory.grow;
         g.ail = g.ail.filter(|a| a.1 > 0.0);

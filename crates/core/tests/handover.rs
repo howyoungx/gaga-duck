@@ -707,6 +707,8 @@ fn films() -> Vec<Vec<Film>> {
     all.extend([vec![whole("catch", "", 25.0)], vec![whole("catch", "itself", 60.0)]]);
     all.extend(acts::big::all().map(|w| vec![whole("big", w, 30.0)]));
     all.push(of("gesture", acts::gesture::ALL, 12.0));
+    all.push(of("habit", &["read:3", "strong:3", "grand:3", "eat:3", "hop:3", "soft:3", "soft:3:read"], 14.0));
+    all.extend(["passing", "book", "photo"].map(|w| of("recall", &[w], 14.0)));
     let names = acts::react::names();
     all.push(names.iter().map(|w| whole("react", w, 12.0)).collect());
     all.push(acts::meet::Hello::names().into_iter().map(|w| whole("hello", w, 20.0)).collect());
@@ -742,6 +744,7 @@ fn films() -> Vec<Vec<Film>> {
     all.push(vec![whole("brood", "", 15.0), whole("gloom", "", 15.0), whole("sit", "", 15.0)]);
     all.push(vec![whole("low", "low", 15.0), whole("low", "", 15.0), whole("wilt", "", 15.0)]);
     all.push(vec![whole("give", "", 30.0), whole("madeup", "", 30.0), whole("egg", "", 30.0), whole("tease", "", 12.0), whole("here", "", 12.0), whole("bye", "", 4.0)]);
+    all.push(of("keeps", &["you", "play", "peas", "fluff", "fluff:9", "made:20", "shell", "shell:2", "egg"], 20.0));
     // Whatever it has with it, somebody wants something else in the middle of that.
     let menu = [id::BED, id::SIGN, id::ROPE, id::EAT + 3, id::SIT];
     let big: Vec<&str> = acts::big::all().collect();
@@ -852,14 +855,12 @@ fn nothing_jumps() {
 fn every_act_is_looked_at() {
     // Every film ends with the first one; the others are only for the studio.
     let left_out = ["idle", "show", "fit"];
-    // (Nothing is in these yet: as soon as there is, they are to be looked at, too.)
-    let empty = |n: &str| ["habit", "recall", "keeps"].contains(&n) && acts::by_name(n, "").is_none();
     let text = include_str!("../src/acts/mod.rs");
     let text = text.split_once("pub fn by_name").unwrap().1.split_once("_ => return None").unwrap().0;
     let mut names: Vec<&str> = text.lines().filter_map(|l| l.trim().strip_prefix('"')?.split_once('"').map(|n| n.0)).collect();
     names.dedup();
     assert!(names.len() > 30, "{names:?}");
     let films: Vec<String> = films().into_iter().flatten().map(|f| f.0.replace("trip", "leave away back")).collect();
-    let missing: Vec<&str> = names.into_iter().filter(|n| !left_out.contains(n) && !empty(n) && !films.iter().any(|f| f.split(' ').any(|w| w == *n))).collect();
+    let missing: Vec<&str> = names.into_iter().filter(|n| !left_out.contains(n) && !films.iter().any(|f| f.split(' ').any(|w| w == *n))).collect();
     assert!(missing.is_empty(), "nobody looks at {missing:?}");
 }

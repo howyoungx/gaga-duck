@@ -20,7 +20,7 @@ trip 1800233000\ntrip.until 1800236000\ntrip.total 3600\ntrip.calls 2\ntrip.miss
 trip.answer 1800234100\ntrip.snack 1\ntrip.lamp 1\ntrip.marks 9\ngreeted 20836\nhellos 7\ntorn 20819\nsouvenir 3\nsouvenir 1\ngift 6\nknows 5\nquiet 1800237600\nedge 1\ntoday 20836\npinches 17\nfound 20833\nwear 2\n\
 grow 1\ngrow.id 812345678901234\ngrow.young 1\ngrow.up 7\ngrow.stage 1\ngrow.day 20836\ngrow.got 5\ngrow.did 3\ngrow.days 12\ngrow.owes 1\npea.made 88\npea.spent 40\npea.today 9\n\
 own 0\nown 5\nset 5\nset 35\nnest 1\nclass 5\nclass.day 20836\nail 1\nail.until 1800240000\nail.day 20836\npage 208351030007\npage 208360010017\nmoment 20824001002\nmoment 20835004081\n\
-claw 1\nx.temper 1 20830\nx.old 20834 20801 20802 20803 0 0 0 0 0\nx.late 2026 20831 20820\nx.town 3 1 1 99 20829\nx.sent 5 6\nx.shut 7\nx.guest 20830 2 0 1 3 2 4 5 8\nx.hill 7 reeds\n";
+claw 1\nx.temper 1 20830\nx.old 20834 20801 20802 20803 0 0 0 0 0\nx.late 2026 20831 20820\nx.came 20832 6\nx.town 3 1 1 99 20829\nx.sent 5 6\nx.shut 7\nx.guest 20830 2 0 1 3 2 4 5 8\nx.hill 7 reeds\n";
 
 const NONSENSE: [&str; 27] = [
     "NaN", "-nan", "inf", "-inf", "1e400", "-1e400", "-1", "-0", "-1e300", "1e300", "1e39", "-1e39", "4294967296", "1800239999999", "1e-320", "0",
@@ -131,7 +131,7 @@ fn nothing_to_remember_is_forgotten_in_the_file() {
         class: 5, class_day: 20836, ail: Some((1, 1_800_240_000.0)), ail_day: 20836, owes: true, spare: vec!["x.hill 7 reeds".into()],
         pages: vec![Page { day: 20835, what: 103, n: 7 }, Page { day: 20836, what: 1, n: 17 }],
         moments: vec![Moment { day: 20824, kind: 1, wear: 0, stage: 2 }, Moment { day: 20835, kind: 4, wear: 8, stage: 1 }],
-        temper: (1, 20830), told: [20834, 20801, 20802, 20803, 0, 0, 0, 0, 0], late: [2026, 20831, 20820],
+        temper: (1, 20830), told: [20834, 20801, 20802, 20803, 0, 0, 0, 0, 0], late: [2026, 20831, 20820], came: [20832, 6],
     };
     assert_eq!(grow, kept);
     let been = Visitor { day: 20830, species: 2, name: [0, 1], wear: 3, stage: 2, temper: 4, gift: 5, door: 8 };

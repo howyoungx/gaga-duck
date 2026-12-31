@@ -12,7 +12,8 @@ use crate::pet::Pet;
 use crate::pose::Pose;
 use crate::props::chick::{Chick, Eyes};
 use crate::props::nest::{blanket, thing, Stir};
-use crate::props::{egg, toys};
+use crate::props::{egg, later, toys};
+use crate::reach::Reach;
 use crate::rig::{Cam, Hook, Rig};
 use crate::soft::Node;
 use crate::synth::Sound::{self, *};
@@ -217,7 +218,7 @@ impl Act for Deliver {
                 // Rolled together it would be another thing: it is laid over both their heads.
                 blanket(rig, &(at * Affine3A::from_scale(vec3(0.72, 1.0, 0.9))), 9.0, cam);
             } else {
-                thing(rig, &at, self.no, &Stir { t: 9.0, lit: true, wind: 5.0 * self.t, duck: -self.x.signum() }, cam);
+                thing(rig, &at, self.no, &Stir { t: 9.0, lit: true, wind: 5.0 * self.t, duck: -self.x.signum(), rings: 1 }, cam);
             }
         }
     }
@@ -231,7 +232,13 @@ impl Act for Deliver {
 /// So long after the poke it puts the thing right (`Nest::fixes`).
 pub const FIXES: f32 = 1.95;
 /// So long its shell is on its head.
-pub const TRIES: std::ops::Range<f32> = 0.45..1.7;
+const TRIES: std::ops::Range<f32> = 0.45..1.7;
+/// And so long it holds what is cut out of cardboard beside the real one.
+const HOLDS: std::ops::Range<f32> = 0.30..1.9;
+/// So many seconds after the poke it has that thing itself.
+pub fn has(no: u8, t: f32) -> bool {
+    no == 12 && TRIES.contains(&t) || no == 16 && HOLDS.contains(&t)
+}
 /// It is done.
 const DONE: f32 = 2.75;
 
@@ -243,14 +250,20 @@ pub(crate) struct Fuss {
     lit: bool,
     says: bool,
     t: f32,
+    /// Where the pointer is, on the stage; and what holds the cardboard.
+    mouse: Vec3,
+    reach: [Reach; 2],
 }
 impl Fuss {
     pub(crate) fn new(no: u8, side: f32, to: Vec3, lit: bool, says: bool) -> Self {
-        Fuss { no, side, to, lit, says, t: 0.0 }
+        Fuss { no, side, to, lit, says, t: 0.0, mouse: to, reach: Default::default() }
     }
-    /// The shell is on its head just now, or in its wing.
-    fn wears(&self) -> bool {
-        self.no == 12 && TRIES.contains(&self.t)
+    /// Its arrow, from its corner to the real one, and back.
+    fn arrow(&self) -> Affine3A {
+        let t = self.t - HOLDS.start;
+        let out = k!(t; 0 0, 0.25 1, 1.30 1, 1.6 0);
+        let beside = self.mouse + vec3(-0.24 * self.side, -0.42 + 0.05 * osc(t, 1.6) * out, 0.95);
+        Affine3A::from_scale_rotation_translation(Vec3::splat(lerp(0.40, 0.92, out)), Quat::from_rotation_z(-0.10 * self.side * out), (self.to - Vec3::Y * 0.14).lerp(beside, out))
     }
 }
 
@@ -263,12 +276,15 @@ impl Act for Fuss {
     }
     fn step(&mut self, c: &mut Ctx) -> Flow {
         self.t = c.t;
+        if let Some(q) = c.hand.pointer {
+            self.mouse = ((q - c.spot) / c.unit * vec2(1.0, -1.0)).extend(0.0);
+        }
         let (t, s, near) = (c.t, self.side, (self.side < 0.0) as usize);
         let p = &mut *c.pose;
         p.curious = 0.0;
         // How much it is at it, its own way; and at the putting right.
         let own = hold(t - 0.15, 1.45, 0.2, 0.3);
-        let fix = if matches!(self.no, 0 | 9) { 0.0 } else { hold(t - 1.6, 0.6, 0.2, 0.25) };
+        let fix = if matches!(self.no, 0 | 9 | 16 | 17) { 0.0 } else { hold(t - 1.6, 0.6, 0.2, 0.25) };
         let turns = hold(t, 2.2, 0.25, 0.35);
         p.yaw = 0.62 * s * turns;
         p.at.x = 0.14 * s * k!(t; 0 0, 0.25 1, 2.25 1, 2.55 0);
@@ -289,13 +305,27 @@ impl Act for Fuss {
         mien::SMUG.on(p, smug);
         p.tail.x += wig(t, 6.0, 2.1, 2.7);
         self.sounds(c, s);
-        if self.says && c.at(if self.no == 0 { 0.5 } else { 1.7 }) {
-            grow::tell(c, if self.no == 0 { "nest.counts" } else { "nest.poke" });
+        if self.says && c.at(if matches!(self.no, 0 | 17) { 0.5 } else { 1.7 }) {
+            grow::tell(c, match self.no {
+                0 => "nest.counts",
+                16 => "later.you",
+                17 => "later.fluff",
+                18..=23 => "later.made",
+                _ => "nest.poke",
+            });
         }
         if t > DONE { Flow::Done } else { Flow::Stay }
     }
+    fn reach(&self) -> [Reach; 2] {
+        self.reach
+    }
     fn props(&self, rig: &mut Rig, cam: &Cam) {
-        if self.wears() {
+        if !has(self.no, self.t) {
+            return;
+        }
+        if self.no == 16 {
+            later::arrow(rig, &self.arrow(), true, cam);
+        } else {
             // Once it has slept in there. It sits on it like a thimble.
             let up = 0.10 * bump(part(0.45, 0.8, self.t)) + 0.05 * bump(part(1.45, 1.7, self.t));
             let at = rig.hook(Hook::Crown) * Affine3A::from_rotation_translation(Quat::from_rotation_z(-0.30 * self.side), vec3(0.27 * self.side, up - 0.08, 0.24));
@@ -306,7 +336,7 @@ impl Act for Fuss {
 
 impl Fuss {
     /// What it does about this very thing.
-    fn special(&self, p: &mut Pose, t: f32, s: f32, near: usize, own: f32) {
+    fn special(&mut self, p: &mut Pose, t: f32, s: f32, near: usize, own: f32) {
         let at = |a: f32, len: f32| hold(t - a, len, 0.10, 0.18);
         match self.no {
             0 => {
@@ -426,6 +456,31 @@ impl Fuss {
                 p.wing[near].raise += 1.4 * (at(0.25, 0.25) + at(1.45, 0.2));
                 mien::SPEECHLESS.under(p, 0.4 * at(1.0, 0.5));
             }
+            16 => {
+                // The one here, the one there: this one is larger.
+                let looks = at(0.5, 1.3);
+                p.wing[near].raise += 1.3 * looks;
+                p.yaw *= 1.0 - 0.45 * looks;
+                p.head.x += 0.10 * looks;
+                p.head.z -= 0.12 * s * looks * osc(t, 0.9);
+                p.face.look = [s * lerp(0.35, 0.9, 0.5 + 0.5 * osc(t, 1.4)), 0.1];
+                self.reach[near] = Reach { to: self.arrow().transform_point3(vec3(0.02, 0.14, 0.0)), along: vec3(0.6 * s, 0.5, 0.4), out: vec3(0.2 * s, 0.1, 1.0), round: 0.15, grip: at(0.35, 1.5) };
+            }
+            17 => {
+                // That has said something. Not its own beak: that hardly moves, and it looks the other way.
+                let talks = at(0.35, 1.7);
+                p.yaw = lerp(p.yaw, -0.30 * s, talks);
+                mien::SMUG.looking(-0.9 * s, 0.5).on(p, talks);
+                (p.face.wry, p.face.purse) = (p.face.wry + 0.9 * talks, p.face.purse.max(0.5 * talks));
+                p.beak = p.beak.max(0.30 * talks * osc(t, 3.6).abs());
+                p.head.y -= 0.25 * s * talks;
+            }
+            18..=23 => {
+                // It has seen nothing fall. It puts that back all the same.
+                let drops = at(0.45, 1.2);
+                mien::SPEECHLESS.looking(0.7 * s, -0.7).on(p, drops);
+                p.squash += 0.05 * at(0.45, 0.2);
+            }
             _ => p.head.z += 0.14 * own * s * osc(t, 0.7),
         }
     }
@@ -440,6 +495,9 @@ impl Fuss {
             7 => &[(0.42, Plop, 1.5, 0.8), (0.80, Shake, 1.2, 0.5)],
             8 => &[(1.7, Chuckle, 1.0, 0.4)],
             11 => &[(0.4, Whisper, 1.0, 0.4)],
+            16 => &[(0.32, Whoosh, 1.4, 0.3), (1.0, Ga, 1.2, 0.4), (1.9, Tick, 1.2, 0.4)],
+            17 => &[(0.45, Muffled, 1.5, 0.4), (0.8, Muffled, 1.7, 0.4)],
+            18..=22 => &[(0.38, Bonk, 1.8, 0.35), (0.52, Tick, 1.6, 0.3)],
             12 => &[(0.8, Tick, 0.8, 0.5), (1.1, Sigh, 1.1, 0.4)],
             _ => &[],
         };

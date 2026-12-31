@@ -136,7 +136,7 @@ fn middle(line: &[Vec2]) -> Vec2 {
 }
 /// The same, filled from this place on: from there all of the outline has to be seen.
 #[optimize(size)]
-fn plate_around(mid: Vec2, line: &[Vec2], half: f32, soft: f32, colour: Vec3) -> Mesh {
+pub(super) fn plate_around(mid: Vec2, line: &[Vec2], half: f32, soft: f32, colour: Vec3) -> Mesh {
     let (n, mut m) = (line.len(), Mesh::default());
     let out = |i: usize| {
         let d = (line[(i + 1) % n] - line[(i + n - 1) % n]).normalize_or(Vec2::X);

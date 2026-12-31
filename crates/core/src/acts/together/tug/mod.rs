@@ -7,6 +7,7 @@ use crate::acts::keys::{osc, wings};
 use crate::acts::{Act, Ctx, Flow, Room, Touch};
 use crate::canvas::Canvas;
 use crate::fx::Bit;
+use crate::grow::Stage;
 use crate::mien::{self, Mien};
 use crate::pace::QUICK;
 use crate::pose::{Pose, LIMP};
@@ -20,6 +21,7 @@ use std::f32::consts::{PI, TAU};
 
 mod balks;
 mod cord;
+mod small;
 use balks::{Balk, How};
 use cord::{Champion, Cord, LONG, RING};
 
@@ -42,6 +44,7 @@ pub const DEED: Deed = Deed {
         ("tug.noodle", &["这面条有点硬。", "没煮熟，还带个环。", "吸溜——嗯，麻绳味。", "一根，够吃一年。"]),
         ("tug.award", &["先发奖，再比赛。", "第一是我，比完了。", "奖牌先戴，省时间。", "不用比，我都赢了。"]),
         ("tug.no", &["不拔。……绳子我先拿着。", "不拔，嘴很忙。", "怕你输，算了。", "我今天不想赢。"]),
+        ("tug.small", &["我在擦地。", "地上有灰，顺便。", "别停，那边还有灰。", "你拉绳子，我拉风。"]),
         ("tug.next", &["昨天那场，我又赢了一遍。", "嘴还是酸的，赢酸的。", "昨天是绳子先松的。", "第一名今天也在。"]),
     ],
     ends: &["row", "won"],
@@ -737,6 +740,9 @@ impl Act for Tug {
     }
     #[optimize(size)]
     fn step(&mut self, c: &mut Ctx) -> Flow {
+        if !self.begun && c.memory.grow.stage() == Stage::Fluff {
+            return Flow::Then(Box::new(small::Small::new(&self.both.with)));
+        }
         if !std::mem::replace(&mut self.begun, true) {
             self.side = c.side(REACHES[0], REACHES[1]);
         }

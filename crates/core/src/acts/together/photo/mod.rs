@@ -8,6 +8,7 @@ use crate::acts::keys::osc;
 use crate::acts::{Act, Ctx, Flow, Room, Touch};
 use crate::canvas::{capsule, circle, ink, Canvas, SHADE};
 use crate::fx::Bit;
+use crate::grow::Stage;
 use crate::hud;
 use crate::look;
 use crate::mien;
@@ -27,6 +28,7 @@ use std::f32::consts::PI;
 use std::rc::Rc;
 
 mod after;
+mod half;
 mod looks;
 pub(crate) mod print;
 
@@ -43,6 +45,7 @@ pub const DEED: Deed = Deed {
         ("photo.best", &["这张最像我，留着。", "证件要真实，就用这张。", "这张有神。就它了。", "别的都太普通了。"]),
         ("photo.nice", &["这张太好看，不像我。", "别看。拍得太正常了。", "这谁啊，这么好看。", "这张不能给人看。"]),
         ("photo.hair", &["不拍。……头发先弄好。", "等等，有一根不听话。", "先别拍。它又翘了。", "头发没到齐，不拍。"]),
+        ("photo.half", &["镜头缩水了。", "我还没长完，等等。", "你往后退。再退。", "刚才还装得下的。"]),
         ("photo.next", &["昨天那张，我天天看。", "证件照贴哪儿了？", "昨天我眨眼了吗？", "再拍一张？就一张。"]),
     ],
     ends: &["best", "nice"],
@@ -111,6 +114,8 @@ pub struct Photo {
     old: Option<Pose>,
     pose: Pose,
     phone: bool,
+    /// It is half grown: and so much higher they hold the camera then.
+    half: Option<f32>,
     end: &'static str,
     hand: Vec2,
     /// Nobody has pressed for so long; and it does the rest by itself.
@@ -153,6 +158,7 @@ impl Photo {
             old: None,
             pose: Pose::default(),
             phone: false,
+            half: None,
             end: "",
             hand: Vec2::splat(9.0),
             idle: 0.0,
@@ -196,7 +202,7 @@ impl Photo {
         let part = match look {
             CLOSE => (looks::close(), vec2(0.46, 0.51)),
             FLAT => (MID - Vec2::Y * 0.32, HALF),
-            _ => (MID, HALF),
+            _ => half::part(look).unwrap_or((MID, HALF)),
         };
         self.take.set(Some((part.0, part.1, look == SNEEZE)));
         self.cards.push(Card { print: None, look, age: -FREEZE });
@@ -232,6 +238,9 @@ impl Photo {
         let n = self.cards.len();
         let p = &mut *c.pose;
         looks::strikes(p, 1.0, 1.0);
+        if self.half.is_some() {
+            half::poses(p, n, self.all, t);
+        }
         // First a look at what has just come out.
         let sees = if n == 0 { 0.0 } else { hold(t - 0.10, 0.95, 0.15, 0.20) };
         let side = if self.phone { vec2(0.0, -1.0) } else { vec2(-1.0, 0.0) };
@@ -245,7 +254,7 @@ impl Photo {
         let hard = part(HARD - 0.3, BREATHES - 1.2, t);
         looks::strains(p, hard, self.t);
         if n == 1 && self.now(0.30) {
-            self.both.recite(c, "after");
+            self.both.recite(c, if self.half.is_some() { "half" } else { "after" });
         }
         for at in [SHINES, WINKS + 0.2] {
             if self.now(at + after) {
@@ -277,11 +286,12 @@ impl Photo {
             };
             // (They do not come twice on one strip.)
             let look = if look != FLAT && self.cards.iter().any(|q| q.look == look) { (0..WAYS.len()).find(|k| self.cards.iter().all(|q| q.look != *k)).unwrap_or(look) } else { look };
+            let look = if self.half.is_some() { half::look(n, self.all) } else { look };
             self.go(At::Snap(look));
             return;
         }
         let good = n >= 2 && (t > 6.0 && !near && self.both.past(c).times > 0 || self.end == "nice" && n == self.all - 1 && t > 3.3);
-        if good && !self.alone {
+        if good && !self.alone && self.half.is_none() {
             self.go(At::Laughs);
         } else if self.idle > if self.both.tired() { 4.0 } else { ITSELF } || self.alone {
             self.alone = true;
@@ -311,7 +321,7 @@ impl Photo {
                     c.sound(Sound::Puff, 0.7, 1.0);
                     c.cues.push(Cue { pull: 0.8, ..Cue::new(Sound::DuangBelly, 0.8, 0.8) });
                 }
-                _ => c.sound(Sound::Ga, 0.8, 0.8),
+                _ => c.cues.push(half::sounds(look).unwrap_or(Cue::new(Sound::Ga, 0.8, 0.8))),
             }
             if look == FLAT {
                 for x in [-0.6, 0.6, -0.4, 0.4] {
@@ -328,7 +338,7 @@ impl Photo {
     /// One more is done: what comes now?
     fn next(&mut self, c: &mut Ctx) {
         let n = self.cards.len();
-        if n == self.all - 1 && self.end.is_empty() {
+        if n == self.all - 1 && self.end.is_empty() && self.half.is_none() {
             self.end = self.both.ending(c);
         }
         if n >= self.all {
@@ -336,7 +346,7 @@ impl Photo {
         }
         self.go(if n >= self.all {
             At::Picks
-        } else if n == self.all - 1 && self.end != "nice" || self.alone {
+        } else if n == self.all - 1 && self.end != "nice" && self.half.is_none() || self.alone {
             At::Mine
         } else {
             At::Posed
@@ -446,7 +456,7 @@ impl Photo {
         let nice = self.end == "nice" && self.cards.last().is_some_and(|k| k.look == GOOD);
         let takes = if nice { 0.05 } else { 1.70 };
         if self.now(takes) {
-            let rank = |k: usize| [FLAT, 0, CLOSE, SNEEZE, FLIES, BACK].iter().position(|q| *q == k).unwrap_or(9);
+            let rank = |k: usize| [half::FEET, FLAT, 0, CLOSE, SNEEZE, FLIES, BACK].iter().position(|q| *q == k).unwrap_or(9);
             let k = if nice { self.cards.len() - 1 } else { (0..self.cards.len()).min_by_key(|k| rank(self.cards[*k].look)).unwrap_or(0) };
             self.held = Some((k, 0.0));
             c.sound(Sound::Whoosh, 1.3, 0.5);
@@ -594,6 +604,7 @@ impl Act for Photo {
         if !std::mem::replace(&mut self.begun, true) {
             self.pose = c.plain;
             self.old = Some(c.plain);
+            self.half = (c.memory.grow.stage() == Stage::Lanky).then_some(0.0);
             self.phone = c.free(1.0) + c.free(-1.0) < 3.3;
         }
         self.still.set(false);
@@ -642,6 +653,9 @@ impl Act for Photo {
         if let (At::Snap(k), true) = (self.at, self.u == 0.0) {
             *c.pose = Pose::default();
             self.snaps(c, k);
+        }
+        if let Some(up) = &mut self.half {
+            glide(up, half::aims(matches!(self.at, At::Posed | At::Snap(half::TUFT)), self.cards.len() - usize::from(self.at == At::Snap(half::TUFT)), self.all), 0.10, self.dt);
         }
         glide(&mut self.chicks, if matches!(self.at, At::Mine) && self.u < TIMER + 0.4 { 1.0 } else { 0.0 }, 0.12, self.dt);
         if let Some(old) = &self.old {
@@ -692,7 +706,7 @@ impl Act for Photo {
         true
     }
     fn room(&self) -> Room {
-        Room { left: 1.75, right: 2.30, up: 2.95, down: 0.48 }
+        Room { left: 1.75, right: 2.30, up: if self.half.is_some() { 3.75 } else { 2.95 }, down: 0.48 }
     }
     fn crown(&self, p: &Pose) -> f32 {
         2.30 + p.at.y
@@ -705,6 +719,9 @@ impl Act for Photo {
         let left = 1.0 - smooth(0.0, 0.22, self.gone);
         if left <= 0.0 {
             return;
+        }
+        if self.half.is_some() {
+            half::legs(rig, &self.pose, cam);
         }
         let still = self.still.get();
         for k in 0..self.cards.len() {
@@ -784,7 +801,7 @@ impl Act for Photo {
             let lit = smooth(0.16, 0.05, self.flash);
             let half = HALF + 0.05 + 0.30 * (1.0 - back_out(there)) + 0.02 * lit;
             for (sx, sy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
-                let at = on(MID + half * vec2(sx, sy));
+                let at = on(MID + Vec2::Y * self.half.unwrap_or(0.0) + half * vec2(sx, sy));
                 let (r, long) = (0.022 * u * (1.0 + 0.8 * lit), 0.24 * u);
                 let line = |q: Vec2| capsule(q, Vec2::ZERO, vec2(-sx * long, 0.0), r).min(capsule(q, Vec2::ZERO, vec2(0.0, sy * long), r));
                 c.wash(at, 0.34 * u, |q| (SHADE, there * 0.55 * (1.0 - (line(q) / (0.035 * u)).clamp(0.0, 1.0)).powi(2)));

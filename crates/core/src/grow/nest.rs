@@ -1,6 +1,6 @@
 //! Its corner: a wooden box beside it, with what it calls its own. Like the calendar (acts/year.rs) it is
 //! no act: it belongs to the pet, and stands there as long as there is room for it.
-use super::{owns, shop, Says, POND, SHOWN};
+use super::{later, owns, shop, Says, POND, SHOWN};
 use crate::acts::deliver::{self, Fuss};
 use crate::acts::{year, Room};
 use crate::canvas::Canvas;
@@ -43,6 +43,10 @@ const LAST: f32 = 1.05;
 const HEAD: f32 = 0.42;
 /// It says something about its things only now and then.
 const SILENT: f32 = 30.0;
+/// Its egg; and so far it comes nearer in a week, along the box and out of it, and how much it leans that way.
+const EGG: u8 = 8;
+const CREEPS: Vec2 = vec2(0.06, 0.022);
+const TIPS: f32 = 0.26;
 
 /// The box on the desktop (`Pet::nest`). While there is nothing to be seen of it, it only waits.
 pub struct Nest {
@@ -74,6 +78,12 @@ pub struct Nest {
     cloth: bool,
     /// This is being brought, for so many seconds (acts/deliver.rs).
     brought: Option<(u8, f32)>,
+    /// The duck has this one itself just now (0: a pea). How large its ball of fluff is.
+    lent: Option<u8>,
+    rings: u8,
+    /// How many weeks its egg has been coming nearer; and how much it leans to the duck: while somebody looks it does not.
+    weeks: u32,
+    tips: f32,
     spoke: f32,
     pressed: bool,
 }
@@ -83,7 +93,7 @@ impl Default for Nest {
         Nest {
             side: 1.0, put: BESIDE, x: BESIDE, up: 0.0, here: false, still: 0.0, t: 0.0, came: [-MINUTE; 2], things: [None; SHOWN], pokes: [9.0; 5],
             leans: [0.03, -0.04, 0.05], fixes: None, lit: true, wind: [0.0; 2], mouse: None, flies: Vec::new(), peas: 0, flags: 0, cloth: false,
-            brought: None, spoke: -SILENT, pressed: false,
+            brought: None, lent: None, rings: 1, weeks: 0, tips: 0.0, spoke: -SILENT, pressed: false,
         }
     }
 }
@@ -105,7 +115,17 @@ impl Nest {
     }
     /// Where a thing stands, on the stage.
     fn spot(&self, i: usize) -> Vec3 {
-        self.place().transform_point3(SPOTS[i])
+        self.place().transform_point3(self.seat(i))
+    }
+    /// The same in the axes of the box.
+    fn seat(&self, i: usize) -> Vec3 {
+        let mut at = SPOTS[i];
+        if i < SHOWN && self.things[i] == Some(EGG) {
+            let n = self.weeks as f32;
+            at += vec3(-self.side * CREEPS.x * n, 0.0, CREEPS.y * n);
+            at.x = at.x.clamp(-0.37, 0.37);
+        }
+        at
     }
     fn stands(&self) -> bool {
         self.here && self.up >= 1.0
@@ -119,14 +139,14 @@ impl Nest {
         if self.cloth && !self.comes(BLANKET) {
             prop::blanket(rig, &place, self.pokes[4], cam);
         }
-        prop::jar(rig, &toys::at(&place, SPOTS[JARS], Quat::IDENTITY, Vec3::ONE), self.peas.div_ceil(3), self.pokes[JARS], cam);
+        prop::jar(rig, &toys::at(&place, SPOTS[JARS], Quat::IDENTITY, Vec3::ONE), self.peas.div_ceil(3) - u32::from(self.lent == Some(0) && self.peas > 0), self.pokes[JARS], cam);
         for (i, no) in self.things.iter().enumerate() {
-            // (What is being brought is not there yet; and its shell it tries on.)
-            let worn = self.fixes == Some(i) && deliver::TRIES.contains(&self.pokes[i]);
-            let Some(no) = no.filter(|no| !self.comes(*no) && !(worn && *no == 12)) else { continue };
+            // (What is being brought is not there yet; and some of them it takes out.)
+            let has = |no: u8| self.lent == Some(no) || self.fixes == Some(i) && deliver::has(no, self.pokes[i]);
+            let Some(no) = no.filter(|no| !self.comes(*no) && !has(*no)) else { continue };
             // (The breadth of a finger to one side, and back: `deliver`.)
             let by = self.brought.filter(|b| b.0 == no).map_or(0.0, |b| self.side * deliver::shoves(b.1));
-            prop::thing(rig, &toys::at(&place, SPOTS[i] + Vec3::X * by, Quat::from_rotation_z(self.leans[i]), Vec3::ONE), no, &self.stir(i), cam);
+            prop::thing(rig, &toys::at(&place, self.seat(i) + Vec3::X * by, Quat::from_rotation_z(if no == EGG { self.side * self.tips } else { self.leans[i] }), Vec3::ONE), no, &self.stir(i), cam);
         }
         for (i, &(t, _)) in self.flies.iter().enumerate().filter(|(_, f)| f.0 > 0.0) {
             pea(rig, cam, self.flight(t, i + 1 == self.flies.len()), PEA * smooth(0.0, 0.12, t), 9.0 * t);
@@ -137,7 +157,7 @@ impl Nest {
         self.brought.is_some_and(|b| b.0 == no && b.1 < deliver::LANDS)
     }
     fn stir(&self, i: usize) -> Stir {
-        Stir { t: self.pokes[i], lit: self.lit, wind: self.wind[0], duck: -self.side }
+        Stir { t: self.pokes[i], lit: self.lit, wind: self.wind[0], duck: -self.side, rings: self.rings }
     }
     /// Where a pea is that set off from behind the duck so many seconds ago.
     fn flight(&self, t: f32, last: bool) -> Vec3 {
@@ -171,6 +191,7 @@ impl Nest {
     /// Something moves in it.
     pub fn lively(&self) -> bool {
         (self.up > 0.0 && (self.up < 1.0 || !self.here)) || self.brought.is_some() || !self.flies.is_empty()
+            || self.up > 0.0 && (self.tips - self.leaning()).abs() > 0.01
             || self.up > 0.0 && (self.wind[1] > 0.05 || self.pokes.iter().any(|t| *t < STIRS))
     }
 
@@ -204,7 +225,7 @@ impl Nest {
 
 /// Does what it is doing leave room for the box?
 fn fits(act: &str) -> bool {
-    year::fits(act) || matches!(act, "deliver" | "fuss" | "account")
+    year::fits(act) || matches!(act, "deliver" | "fuss" | "account" | "keeps")
 }
 /// So much room there is on both sides of it (duck units), and where the box would stand on this side.
 fn free(p: &Pet) -> [f32; 2] {
@@ -237,6 +258,32 @@ pub(crate) fn expects(p: &mut Pet, no: u8) -> Option<(f32, Vec3)> {
     });
     p.nest = Some(n);
     o
+}
+
+/// Does it get a place in its corner, or has it one there? Where that is on the stage; and on which side of the duck.
+pub(crate) fn slot(p: &Pet, no: u8) -> Slot {
+    let g = &p.memory.grow;
+    if !READY || !g.out || g.own.is_empty() || puts_up(p).is_none() && !p.nest.as_ref().is_some_and(|n| n.here) {
+        return Slot::Nowhere;
+    }
+    let Some(n) = p.nest.as_ref().filter(|n| n.stands() && n.brought.is_none() && n.flies.is_empty()) else { return Slot::Soon };
+    if no == 0 {
+        return Slot::At(n.side, n.spot(JARS));
+    }
+    let mut g = g.clone();
+    if !g.set.contains(&no) {
+        sets(&mut g, no);
+    }
+    let i = n.things.iter().position(|k| *k == Some(no)).or_else(|| n.things.iter().position(|k| k.is_none_or(|k| !g.set.contains(&k))));
+    i.map_or(Slot::Nowhere, |i| Slot::At(n.side, n.spot(i)))
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Slot {
+    /// The box is not up, but it will be.
+    Soon,
+    /// They do not want to see it, or there is no room for it.
+    Nowhere,
+    At(f32, Vec3),
 }
 
 /// Puts it up, goes on with it, takes it away. `went`: so far the duck has gone in this step (duck units, to the right and down).
@@ -279,6 +326,16 @@ impl Nest {
         self.brought = self.brought.map(|b| (b.0, b.1 + dt)).filter(|_| doing == "deliver");
         self.earns(p, dt);
         self.blows(p, dt);
+        self.lent = p.desk.lent.take();
+        self.rings = p.memory.grow.came[1].clamp(1, later::RINGS) as u8;
+        self.weeks = later::weeks(p);
+        let leans = self.leaning();
+        // (Caught, it is upright at once. It takes its time to lean over again.)
+        crate::util::glide(&mut self.tips, leans, if leans == 0.0 { 0.03 } else { 0.5 }, dt);
+        if let Some(i) = p.desk.knocks.take().and_then(|no| if no == 0 { Some(JARS) } else { self.things.iter().position(|k| *k == Some(no)) }) {
+            // (A pea makes less of a stir there than a finger.)
+            self.pokes[i] = if i == JARS { 0.35 } else { 0.0 };
+        }
         // It puts right what they have touched, and then that stands more crooked than before.
         if let Some(i) = self.fixes.filter(|i| doing == "fuss" && self.pokes[*i] > deliver::FIXES) {
             self.fixes = None;
@@ -334,6 +391,13 @@ impl Nest {
         }
     }
 
+    /// So far its egg would like to lean now.
+    fn leaning(&self) -> f32 {
+        let Some(i) = self.things.iter().position(|k| *k == Some(EGG)).filter(|_| self.weeks > 0) else { return 0.0 };
+        let at = seen(self.spot(i) + Vec3::Y * 0.17);
+        let near = self.mouse.is_some_and(|q| (q * vec2(1.0, -1.0) - at).length() < 0.55);
+        if near { 0.0 } else { TIPS }
+    }
     /// The mouse goes by, and turns the windmill.
     fn blows(&mut self, p: &Pet, dt: f32) {
         let q = p.hand.pointer.map(|q| (q - p.spot) / p.unit());
@@ -369,7 +433,9 @@ impl Nest {
             6 | BLANKET => (Sound::Rustle, 1.3, 0.7),
             7 => (Sound::Plop, 1.0, 0.7),
             10 => (Sound::Flap, 1.4, 0.4),
-            11 => (Sound::Board, 1.5, 0.4),
+            11 | 16 => (Sound::Board, 1.5, 0.4),
+            17 => (Sound::SquishIn, 1.3, 0.5),
+            23 => (Sound::DuangCheek, 1.2, 0.6),
             _ => (Sound::Tick, 0.9, 0.6),
         };
         p.cues.push(Cue::new(sound, pitch, gain));
@@ -384,7 +450,7 @@ impl Nest {
         if p.doing() != "idle" {
             return;
         }
-        let says = p.settings.talk && p.words().is_none() && self.t - self.spoke > SILENT && (no == 0 || p.rng.chance(0.34));
+        let says = p.settings.talk && p.words().is_none() && self.t - self.spoke > SILENT && (matches!(no, 0 | 16..=23) || p.rng.chance(0.34));
         if says {
             self.spoke = self.t;
         }
@@ -396,7 +462,7 @@ impl Nest {
 
 /// What it has, for the menu: number, name, and whether that stands there. (Certificates hang there by themselves.)
 pub fn lines(m: &Memory) -> Vec<(u8, String, bool)> {
-    let all = shop::ITEMS.iter().map(|i| i.no).chain((0..souvenir::NAMES.len() as u8).map(|k| POND + k));
+    let all = shop::ITEMS.iter().map(|i| i.no).chain(16..POND).chain((0..souvenir::NAMES.len() as u8).map(|k| POND + k));
     all.filter(|&k| owns(m, k)).filter_map(|k| Some((k, shop::name(k)?.to_string(), m.grow.set.contains(&k)))).collect()
 }
 /// They have chosen to see it, or not to.

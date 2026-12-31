@@ -9,6 +9,7 @@ use crate::acts::keys::osc;
 use crate::acts::{Act, Ctx, Flow, Room, Touch};
 use crate::canvas::Canvas;
 use crate::fx::Bit;
+use crate::grow::Stage;
 use crate::hud;
 use crate::look;
 use crate::mien;
@@ -26,6 +27,7 @@ use std::rc::Rc;
 use things::{things, Things, LEG};
 
 mod after;
+mod half;
 mod things;
 
 pub const DEED: Deed = Deed {
@@ -47,6 +49,7 @@ pub const DEED: Deed = Deed {
         ("sing.thanks", &["谢谢。", "都坐下。", "太热情了。", "谢谢后排。"]),
         ("sing.yet", &["……还没唱？", "……哦，还没开始。", "……我以为唱完了。", "……那先欠着。"]),
         ("sing.no", &["不——唱——。", "就哼一句。", "嗓子放假了。", "我只在洗澡时唱。"]),
+        ("sing.half", &["谁在那儿吹？", "嗓子在搬家。", "这叫高音，你不懂。", "不是我。是你的棒。"]),
         ("sing.next", &["昨天那个调，还没回来。", "嗓子还在昨天。", "楼下问我几点再唱。", "昨天的歌，我改好了。"]),
     ],
     ends: &["runs", "yours"],
@@ -161,6 +164,7 @@ pub struct Sing {
     caught: Vec3,
     spoon: (Vec3, Vec3, f32),
     reach: Reach,
+    voice: half::Voice,
     gone: f32,
     t: f32,
 }
@@ -209,6 +213,7 @@ impl Sing {
             caught: Vec3::ZERO,
             spoon: Default::default(),
             reach: Reach::default(),
+            voice: half::Voice::default(),
             gone: 0.0,
             t: 0.0,
         }
@@ -285,7 +290,9 @@ impl Sing {
     /// One quack of the song.
     #[optimize(size)]
     fn quacks(&mut self, c: &mut Ctx, pitch: f32, beat: f32) {
-        c.cues.push(Cue::sung(Sound::Ga, pitch, 0.70));
+        if !half::quacks(&mut self.voice, c, pitch) {
+            c.cues.push(Cue::sung(Sound::Ga, pitch, 0.70));
+        }
         for (i, by) in [1.26, 1.5].into_iter().enumerate() {
             // Both of them come late, each in its own way.
             c.cues.push(Cue { delay: beat * [0.24, 0.50][i], pan: [-0.6, 0.6][i], ..Cue::sung(Sound::Peep, pitch * by * 0.72, 0.30) });
@@ -341,6 +348,9 @@ impl Sing {
     #[optimize(size)]
     fn sings(&mut self, c: &mut Ctx) {
         let k = part(HELD[0], HELD[1], self.stick.y);
+        if half::breaks(self, c, k) {
+            return;
+        }
         let level = (k * 5.0).round() as usize;
         let plays = self.hand() || self.wait.alone() || self.shows < 1.2;
         self.sung += self.dt;
@@ -412,6 +422,7 @@ impl Sing {
         p.tail.x += 0.35 * sway;
         p.curious = 0.0;
         p.life *= 0.4;
+        half::sings(&self.voice, p, open);
     }
 
     /// Pffft.
@@ -853,6 +864,9 @@ impl Sing {
             bowl = bowl.lerp(vec3(0.42, 0.92, 1.45), k);
             down = down.lerp(vec3(0.25, -0.75, -0.62), k);
         }
+        if self.voice.half {
+            half::spoon(&mut self.voice, p, matches!(self.at, At::Sings | At::High), self.dt, &mut bowl, &mut down);
+        }
         let down = down.normalize();
         self.spoon = (bowl, down, there);
         self.reach = Reach { to: bowl + down * 0.36 + vec3(0.03, 0.0, 0.02), along: vec3(-0.45, 0.45, 0.75), out: vec3(1.0, 0.1, 0.35), round: 0.0, grip: there.clamp(0.0, 1.0) };
@@ -886,6 +900,7 @@ impl Act for Sing {
             self.post = if free < 1.97 { 0.95 } else { 1.45 };
             self.wide = free.clamp(1.25, 1.85);
             self.wait = Wait::new(c.memory.deeds[super::find("sing").unwrap_or(0)].times > 0);
+            self.voice.half = c.memory.grow.stage() == Stage::Lanky;
             self.pose = c.plain;
             self.old = Some(c.plain);
         }

@@ -495,7 +495,7 @@ impl Pet {
         self.brain.skip(0.0, self.now.unix);
         if let Some(a) = brain::place(self) {
             self.play(a, 0.35);
-        } else if matches!(self.doing(), "gloom" | "low" | "wilt" | "leave" | "away" | "back" | "give" | "sleep" | "brood" | "midnight" | "peek") {
+        } else if matches!(self.doing(), "gloom" | "low" | "wilt" | "leave" | "away" | "back" | "give" | "sleep" | "brood" | "midnight" | "peek" | "keeps") {
             self.grounded(Box::new(acts::idle::Idle::default()));
         }
         // To sleep, or in the rain, it had to put its sign away: it takes that out again. (It has done so before: nothing goes wrong.) The one

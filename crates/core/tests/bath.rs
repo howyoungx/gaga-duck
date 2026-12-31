@@ -1509,8 +1509,8 @@ fn every_line_stands_there_until_it_has_been_read() {
         }
     }
     assert!(short.is_empty(), "stood there for less than a second: {short:#.2?}");
-    // (All of its lines have been there, but for what it says when there is no bath, or only the day after.)
-    assert_eq!(heard.len(), DEEDS[bath()].says.len() - 2, "{heard:?}");
+    // (All of its lines have been there, but for what it says when there is no bath, or only the day after; or while it is small: tests/tiny.rs.)
+    assert_eq!(heard.len(), DEEDS[bath()].says.len() - 3, "{heard:?}");
 }
 
 /// Whatever is poked while it sits in there, and whatever it thinks of that: its head does not come down before the wall of the tub, where

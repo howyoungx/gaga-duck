@@ -32,7 +32,7 @@ pub const SPOTS: [Vec3; 4] = [vec3(-0.23, HIGH, 0.0), vec3(-0.215, THICK, 0.02),
 pub const STIRS: f32 = 2.4;
 
 /// Pieces of one colour each, and the line around them.
-type Made = (Vec<Mesh>, Line);
+pub(super) type Made = (Vec<Mesh>, Line);
 struct Kit {
     crate_box: Made,
     glass: Made,
@@ -48,11 +48,11 @@ thread_local! {
     static DOOR: OnceCell<Board> = const { OnceCell::new() };
 }
 
-fn lined(all: Vec<Mesh>) -> Made {
+pub(super) fn lined(all: Vec<Mesh>) -> Made {
     let line = Line::around(&all.iter().collect::<Vec<_>>());
     (all, line)
 }
-fn show((all, line): &Made, rig: &mut Rig, place: &Affine3A, paint: &Paint, cam: &Cam) {
+pub(super) fn show((all, line): &Made, rig: &mut Rig, place: &Affine3A, paint: &Paint, cam: &Cam) {
     all.iter().for_each(|m| rig.add(m, place, paint.clone(), cam));
     line.draw(rig, place, Vec3::ONE, cam);
 }
@@ -168,6 +168,8 @@ pub struct Stir {
     pub wind: f32,
     /// On which side of it the duck is.
     pub duck: f32,
+    /// So many times it has added to its ball of fluff.
+    pub rings: u8,
 }
 
 /// One of its things (grow/mod.rs has the numbers), on its foot at `place`.
