@@ -1161,13 +1161,24 @@ impl Bound {
                         let q = *rest - Vec3::new(0.0, 0.66, 0.0);
                         (q.normalize_or_zero() * 0.93 - q) * smooth(1.04, 0.74, rest.y) * s.ball
                     } else { Vec3::ZERO };
-                    ((*rest - look::TAIL) + *out * 0.10) * s.tail * tail * tail + ball
+                    ((*rest - look::TAIL) + *out * 0.10) * s.tail * tail * tail + ball + *rest * Vec3::new(1.0, 0.0, 1.0) * young(rest.y) * (s.young * (1.0 - s.ball))
                 }
                 _ => continue,
+            };
+            // (What grows out of its sides comes along with them.)
+            let by = match self.part {
+                Part::WingL | Part::WingR => by - Vec3::X * (0.02 * m * s.young),
+                Part::FootL | Part::FootR => by - Vec3::X * (0.04 * m * s.young),
+                _ => by,
             };
             v.pos[..3].copy_from_slice(&(at + by).to_array());
         }
     }
+}
+
+/// So much wider round the middle it was when it had just hatched: narrow at its belly, and no neck to speak of.
+fn young(y: f32) -> f32 {
+    0.07 * smooth(0.48, 0.74, y) * smooth(1.04, 0.80, y) - 0.14 * smooth(0.74, 0.36, y)
 }
 
 /// A breath draws the trunk out by this much of its width and depth, and lifts it: most in the belly.

@@ -68,13 +68,15 @@ pub struct Swell {
     pub tuft: f32,
     /// All of it round as a ball: 1.
     pub ball: f32,
+    /// As small round the middle as it was when it had just hatched: 1. Its head is not, so that looks the larger (grow/body.rs).
+    pub young: f32,
 }
 
 impl Swell {
     fn mix(&self, o: &Swell, t: f32) -> Swell {
         let f = |a: f32, b: f32| a + (b - a) * t;
         let two = |a: [f32; 2], b: [f32; 2]| [f(a[0], b[0]), f(a[1], b[1])];
-        Swell { foot: two(self.foot, o.foot), wing: two(self.wing, o.wing), tail: f(self.tail, o.tail), tuft: f(self.tuft, o.tuft), ball: f(self.ball, o.ball) }
+        Swell { foot: two(self.foot, o.foot), wing: two(self.wing, o.wing), tail: f(self.tail, o.tail), tuft: f(self.tuft, o.tuft), ball: f(self.ball, o.ball), young: f(self.young, o.young) }
     }
 }
 

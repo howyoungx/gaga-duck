@@ -95,3 +95,35 @@ fn it_is_as_old_as_they_know_it_and_forgets_nothing() {
     let g = &q.memory.grow;
     assert_eq!((g.up, g.made, g.today, g.days, g.got), (4, 13, 1, 2, 1));
 }
+
+/// Grown, there is nothing left of all that: with or without a drawer it is the same duck. And whatever happens while it changes, it has.
+#[test]
+fn it_grows_up_and_stays_so() {
+    let young = |up: u32, stage: u8| pet(&format!("gaga 1\nborn 1799990000\ngrow 1\ngrow.young 1\ngrow.up {up}\ngrow.stage {stage}\nown 0\n"));
+    for (up, stage, to) in [(6, 0, Stage::Lanky), (21, 1, Stage::Grown)] {
+        for cut in [false, true] {
+            let mut p = young(up, stage);
+            let small = p.size();
+            p.play(gaga_core::acts::by_name("molt", "").unwrap(), 0.3);
+            go(&mut p, 1.0);
+            if cut {
+                p.command(id::EAT);
+            }
+            go(&mut p, 8.0);
+            p.frame();
+            let g = &p.memory.grow;
+            assert!(g.stage() == to && g.young == (to < Stage::Grown) && p.size() > small, "{up} {cut}");
+            assert!(g.has(12) && g.pages.iter().any(|q| q.what == 80) && g.moments.iter().any(|q| q.kind == stage as u16 + 2));
+        }
+    }
+    // The time machine: small, half grown, and back to what it is.
+    let mut p = pet(OLD);
+    let was = p.memory.grow.clone();
+    for (line, to) in [(id::SMALL, Stage::Fluff), (id::HALF, Stage::Lanky), (id::SMALL, Stage::Fluff), (id::NOW, Stage::Grown)] {
+        p.command(line);
+        go(&mut p, 6.0);
+        p.frame();
+        assert_eq!(p.memory.grow.stage(), to);
+    }
+    assert!(p.memory.grow == was && p.size() == UNITS[1]);
+}
