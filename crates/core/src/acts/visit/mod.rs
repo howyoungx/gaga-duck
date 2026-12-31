@@ -30,7 +30,7 @@ use guest::*;
 use std::f32::consts::FRAC_PI_2;
 
 mod boxed;
-mod guest;
+pub(crate) mod guest;
 mod pair;
 
 /// Sheet 86 is done: somebody comes, and people can call for them.

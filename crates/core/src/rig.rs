@@ -1267,9 +1267,15 @@ fn half(p: Vec3) -> Vec3 {
 
 impl Rig {
     pub fn new() -> Self {
+        Self::of(1.0)
+    }
+    /// The same duck of fewer and larger triangles, for one that is seen small, among many (town/pool/): `fine` of 1 has so many along
+    /// every edge as ours, half of that a quarter of them all.
+    pub fn of(fine: f32) -> Self {
+        let cells = |n: usize| ((n as f32 * fine).round() as usize).max(4);
         let grid = |f, part: Part| {
             let w = &look::GRIDS[part as usize];
-            wrap(f, w.center, w.stretch, w.cells, w.relax)
+            wrap(f, w.center, w.stretch, cells(w.cells), w.relax)
         };
         let w = &look::GRIDS[Part::Skin as usize];
         let both = |[x, y]: [f32; 2]| [Slide::on([x, y]), Slide::on([-x, y])];
@@ -1277,7 +1283,7 @@ impl Rig {
         // An eye is painted pixel by pixel, wherever a triangle touches it: there they are small.
         let eyes = [0, 1].map(|i| slides[0][i].at(0.0));
         let around = |t: [Vec3; 3]| t[0].z > ASIDE && eyes.iter().any(|e| meets(t.map(|p| e.at(p)), [-0.15, 0.15, -0.17, 0.17]));
-        let skin = wrap_limb(&look::skin, &look::bare, look::TAIL_LIMB, w.center, w.stretch, w.cells, w.relax).finer(&around, &|p| cling(&look::skin, p));
+        let skin = wrap_limb(&look::skin, &look::bare, look::TAIL_LIMB, w.center, w.stretch, cells(w.cells), w.relax).finer(&around, &|p| cling(&look::skin, p));
         // Of the beak what is deep in the head is left out, but for what is seen from the side (see `rooting`).
         let deep = |p: Vec3| look::skin(p) < -0.06 && look::before_root(p) < 0.0;
         let cut = |f: &dyn Fn(Vec3) -> f32, m: Mesh| m.parted(&look::before_root, &|p| cling(f, p)).shell(&deep);

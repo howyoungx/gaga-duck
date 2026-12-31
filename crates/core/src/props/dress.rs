@@ -8,7 +8,7 @@ use crate::rig::{Cam, Hook, Paint, Part, Rig};
 use crate::shape::{ellipsoid, smin, sphere};
 use crate::util::smooth;
 use glam::{vec3, Affine3A, Mat3, Quat, Vec2, Vec3};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::f32::consts::{PI, TAU};
 
 pub const HAT: usize = 0;
@@ -52,8 +52,16 @@ struct Kit {
     middle: Vec3,
     hinge: (Vec3, Vec3),
 }
-// (Two at most: that of our duck, and that of its guest.)
-thread_local!(static KITS: RefCell<Vec<Kit>> = const { RefCell::new(Vec::new()) });
+// (Two at most: that of our duck, and that of its guest. In a pond everybody has one: `room`.)
+thread_local! {
+    static KITS: RefCell<Vec<Kit>> = const { RefCell::new(Vec::new()) };
+    static ROOM: Cell<usize> = const { Cell::new(2) };
+}
+
+/// So many of them are kept at a time: whoever draws a whole crowd would have to make each anew for every picture.
+pub fn room(n: usize) {
+    ROOM.set(n);
+}
 
 /// Nobody wears it any more: gives its room back.
 pub fn forget() {
@@ -82,7 +90,7 @@ pub fn draw(rig: &mut Rig, cam: &Cam, what: usize, s: &Sits) {
     }
     KITS.with_borrow_mut(|all| {
         let i = all.iter().position(|k| k.what == what).unwrap_or_else(|| {
-            if all.len() > 1 {
+            if all.len() >= ROOM.get() {
                 all.remove(0);
             }
             all.push(Kit::make(rig.flesh(Part::Skin), what));
@@ -497,7 +505,11 @@ impl Kit {
             wool.push((bare.out(mid, way) + way * 0.028, if low { 0.100 } else { 0.115 } + 0.012 * (i as f32 * 1.7).sin()));
         }
         let skull = bare.out(mid, Vec3::X).x;
-        let shape = |p: Vec3| wool.iter().fold(ellipsoid(p, mid, vec3(skull * 0.98, 0.30, skull * 0.98)), |d, (c, r)| smin(d, sphere(p, *c, *r), 0.022));
+        let shape = |p: Vec3| wool.iter().fold(ellipsoid(p, mid, vec3(skull * 0.98, 0.30, skull * 0.98)), |d, (c, r)| {
+            // (Most curls are far from there, and change nothing.)
+            let near = d + 0.022 + r;
+            if near < 0.0 || p.distance_squared(*c) < near * near { smin(d, sphere(p, *c, *r), 0.022) } else { d }
+        });
         self.put(Mesh::carve(&shape, mid + Vec3::Y * 0.02, vec3(1.0, 0.7, 1.0), 26, 0.12, &|_, _| hex(0xEBCBA8)), Paint::SOFT, |_| 0.0);
         for s in [1.0f32, -1.0] {
             // Out of the wool, up, out, down and round again.

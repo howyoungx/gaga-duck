@@ -1,6 +1,6 @@
 # GAGA · 一只住在桌面上的白胖鸭
 
-Windows 和 Mac 桌面宠物，用 Rust 从头写的：下载 3 MB，不用安装，不联网。网页里也能玩。
+Windows 和 Mac 桌面宠物，用 Rust 从头写的：下载 3 MB，不用安装，不联网。网页里也能玩，还能发条链接，和朋友待在同一片池塘里。
 
 浑身都软，就嘴硬。捏脸、捏肚子会 duang duang 弹；捏翅膀扇两下，捏嘴巴嘎嘎叫；能喂、能揉、能一起玩，陪它健身（举一下，偷咬一口杠铃）、读书（你翻页，它念，全念错）、捉迷藏（它捂住眼睛，就算藏好了）、上班（它举条子，你盖章，盖一张应验一张）、洗澡（泡泡堆在哪儿，它就是谁）、画肚皮（画张嘴，那张嘴专拆它的台）；叫它玩，它先说不去，其实脚已经去了。几天没人理，它会难过，会背上小包袱去芦苇塘待一阵；晚上自己上床睡觉。
 
@@ -90,9 +90,24 @@ Windows 和 Mac 桌面宠物，用 Rust 从头写的：下载 3 MB，不用安�
 
 - **让你的 agent 叫它**：设置里勾上，它掏出一只纸杯。agent 干完活打个纸杯电话给它，它听完告诉你：「哦，做完了。一般。」用的是 MCP，在 agent 那边加一个服务，命令是 GAGA 程序自己，后面加 `--claw`。平时关着，不开端口；Windows 和 Mac 版有，网页版没有。写法和它能做的几件事在 [docs/town/小爪.md](docs/town/小爪.md)。
 
+## 朋友池塘：谁请你们来的？
+
+打开 <https://nm-technology.com/gaga/tang>，点「叫朋友来」，把链接贴给朋友。朋友点开，就在同一片芦苇塘里，最多二十只，谁动一下大家都看得见。
+
+- **捏别人的脸**：按住，拉。那边那位看见自己的脸歪过去了。松手，脸弹回去，捏的那只反而一屁股坐下。
+- **抢玉米**：几张嘴叼住同一根，拉长、弯掉，「啵」，一只抱着玉米滚出去，剩下的说：「让你的。没站稳而已。」
+- **跳大绳**：喊「跳！」就点，点哪儿都行。一只绊倒，全体躺下，谁也不看谁。
+- **没人的时候**：它说「没人。正好。」，纸箱邻居一点一点挪过来，最后背靠背坐着。
+
+塘里打不了字，只有动作和它自带的嘴硬话。没有列表，不匹配陌生人，不用注册；没有链接就进不来，有链接的都进得来，所以链接只贴给想见的人。
+
+它要经过服务器：塘号，和你那只的名字、长相、动作，转给同一个塘的人。不存下来，人走光，塘就散。用的是免费的服务器，一天有个数，用完了木牌上写着「今天水满了。明天再来。」桌面版没有这一样，照旧不联网。
+
+别的宠物也能下水，协议在 [docs/town/池塘.md](docs/town/池塘.md)。想在自己电脑上开一片：`tools/pond.sh --wasm`。
+
 ## 它不做什么
 
-不联网，不看你在按什么，不弹广告，没有等级和抽卡，不会偷偷跟着电脑启动。这不只是说说：[`tools/build.sh`](tools/build.sh) 编完会把程序翻一遍，里面只要有监听键盘、读别的程序或联网的系统接口，就不算编成。不放心就[自己编一份](#自己编)：编出来的 `GAGA.exe` 和下载里的那一只逐字节相同。
+桌面版不联网，不看你在按什么，不弹广告，没有等级和抽卡，不会偷偷跟着电脑启动。这不只是说说：[`tools/build.sh`](tools/build.sh) 编完会把程序翻一遍，里面只要有监听键盘、读别的程序或联网的系统接口，就不算编成。不放心就[自己编一份](#自己编)：编出来的 `GAGA.exe` 和下载里的那一只逐字节相同。
 
 放着不管时约占一个核的 1% 到 3%（看电脑新旧）。内存刚打开时 9 MB；每样都玩过一遍以后二十几 MB，就停在那儿（真 Windows 上连着玩了快五个小时量的）；睡着时再多十来 MB，床也要占地方。想自己量，在 `GAGA.exe` 旁边打开命令行，输入 `.\GAGA --measure 60`。没有用浏览器内核，也不用显卡：每一张画都是自己算出来的。
 
@@ -105,6 +120,7 @@ Windows 和 Mac 桌面宠物，用 Rust 从头写的：下载 3 MB，不用安�
 | `crates/win` | Windows 外壳：两扇透明窗口、右键菜单、托盘、播放声音、存档文件 |
 | `crates/web` 与 `site/` | 网页版：同一只鸭子编成 WebAssembly，加上那张网页 |
 | `crates/studio` | 摄影棚：不开窗口，把任何动作画成一张连环图，改动作时靠它看效果、测速度 |
+| `pond/` | 朋友池塘的服务器，一个 Cloudflare Worker：只管谁先谁后，不写存档，不写日志。只有网页上那一页用它 |
 | `docs/` | [结构，和写新动作的规矩](docs/architecture.md)、[设计稿：长相、手感、心情、作息的全部规则](docs/design.md)、[要做到的事](docs/requirements.md)、[声音是怎么合成的](docs/sound.md)、[在真 Windows 上逐条检查](docs/真机检查.md) |
 | `tools/` | 打包、录动画、检查网页、在 Linux 上用 Wine 真的跑 exe（要装哪些，`tools/wine.sh` 开头写着）、在 GitHub 的真 Windows 上像人一样用一遍 |
 
@@ -126,6 +142,7 @@ python3 -m http.server -b 127.0.0.1 -d site         # 开那张网页：http://1
 cargo test --profile quick -p gaga-core --lib       # 规则、手感、画图的测试；去掉 --lib 是全部，要久得多
 cargo test --profile quick -p gaga-web -p gaga-win  # 两个外壳的测试
 cargo run --profile quick -p studio -- looks        # 把所有表情画成一张图：shots/looks.png
+tools/pond.sh --wasm                                # 在自己电脑上开一片池塘（要 Node 22）；服务器的测试是 node tools/pond_test.mjs
 ```
 
 只想改网页版的话，不用装 llvm-mingw：`cargo build --release -p gaga-web --target wasm32-unknown-unknown && cp target/wasm32-unknown-unknown/release/gaga.wasm site/`。
@@ -164,8 +181,9 @@ cargo run --profile quick -p studio -- looks        # 把所有表情画成一�
 
 - **Try it in the browser**: <https://nm-technology.com/gaga/> · **Download**: [latest release](../../releases/latest) (Windows 10/11, a 3 MB zip, nothing to install; it is not signed, so Windows asks once: *More info → Run anyway*). It speaks Chinese.
 - **To update**, unpack the new zip and double-click the new `GAGA.exe`: the old one makes way, and nothing is forgotten. Then delete the old file. (To copy the new file over the old one, quit the duck first.)
-- **No network, no keyboard hooks, no ads.** The build refuses a program that contains any such system call.
+- **The desktop duck uses no network, no keyboard hooks, no ads.** The build refuses a program that contains any such system call.
 - **It goes visiting.** Give its home a name with two wheels, call for a neighbour (who comes as a box on two feet, marked "not a parcel"), or copy a link for a friend: they open it, and your duck walks in through the door. Both insist that they are only passing by. There is no account and no server: everything is in the link, behind the `#`. The format is open to other pets ([docs/town/门牌格式.md](docs/town/门牌格式.md), in Chinese).
+- **The pond of friends**, in the browser only: open <https://nm-technology.com/gaga/tang>, send the link, and up to twenty ducks share one pond. Pull each other's cheeks, fight over a corn, leap over one long rope and all fall down. There is no typing, no list of ponds, no strangers matched, no account. This one does go through a server: the number of the pond, and your duck's name, looks and moves are passed on to those in the same pond, and not kept. When the last one leaves, the pond is gone.
 - **Your agent can call it.** Tick one line in its settings (it is off by default) and add `GAGA --claw` as an MCP server over stdio. When the work is done it takes the call on a paper cup, and tells you in its own words: "Oh. Done. Average." It passes on none of the agent's words, and gives away nothing but how it is. See [docs/town/小爪.md](docs/town/小爪.md).
 - **Light**: 1% to 3% of one core when left alone. 9 MB of memory at first, 25 to 30 once everything has been played, and no more after five hours of that; some ten more while it is in bed. Measure it yourself with `.\GAGA --measure 60`. No browser engine and no GPU: a small software renderer of its own draws every picture.
 - **One duck, two shells**: `crates/core` is the whole duck in plain Rust without platform code; `crates/win` puts it on a Windows desktop, `crates/web` into a page as WebAssembly.

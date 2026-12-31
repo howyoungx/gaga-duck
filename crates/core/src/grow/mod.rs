@@ -601,7 +601,7 @@ const SAYS: Says = &[
     ("grow.count", &["今天的份，我自己记了。", "豆子我数过，反正够。", "记账的是我，赖账的也是。", "够了，再多我背不动。"]),
 ];
 pub const ALL_SAYS: &[Says] = &[
-    SAYS, body::SAYS, skill::SAYS, nest::SAYS, care::SAYS, notebook::SAYS, temper::SAYS, old::SAYS, later::SAYS, plate::SAYS, visit::SAYS, post::SAYS,
+    crate::town::tang::words::SAYS, SAYS, body::SAYS, skill::SAYS, nest::SAYS, care::SAYS, notebook::SAYS, temper::SAYS, old::SAYS, later::SAYS, plate::SAYS, visit::SAYS, post::SAYS,
     #[cfg(not(target_arch = "wasm32"))]
     crate::acts::claw::SAYS,
 ];

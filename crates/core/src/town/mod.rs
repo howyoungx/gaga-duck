@@ -9,6 +9,7 @@
 //! | plate, book of guests, little presents | here, words.rs, acts/plate.rs, acts/guests.rs, props/gifts.rs | `READY` |
 //! | somebody comes to see it | acts/visit/, guest.rs | `acts::visit::READY` |
 //! | the link, and the slip that comes back | card.rs, acts/post.rs, site/town.js | `acts::post::READY` |
+//! | many ducks in one pond, on a page of its own | tang/, crates/web/src/tang.rs, site/tang.html, pond/ | none: nothing in here leads there |
 //! | other programs on this computer call it | claw.rs, acts/claw.rs, crates/win/src/claw.rs | `claw::READY` |
 use crate::acts::{guests, plate, post, visit, Act};
 use crate::menu::id;
@@ -21,6 +22,7 @@ pub mod card;
 pub mod claw;
 pub mod guest;
 pub mod json;
+pub mod tang;
 pub mod words;
 
 /// Sheet 85 is done: its plate, the book of its guests and their presents are in the menu.

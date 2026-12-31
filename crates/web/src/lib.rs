@@ -2,6 +2,7 @@
 //! The other side is site/gaga.js. Places are pixels of the canvas the page draws on: `fine` of them make one
 //! pixel of the page's own (a CSS pixel).
 mod snap;
+mod tang;
 
 use gaga_core::acts::idle::Idle;
 use gaga_core::acts::leap::{self, Leap};
@@ -178,11 +179,7 @@ impl Shell {
     /// 1 right), in how many seconds; 1 if it has to be made for itself, 0 if a take that lies ready will do; and what
     /// `wave` wants to know to make it.
     fn tell(&mut self, c: Cue) -> *const f32 {
-        let ring = c.ring.map_or([0.0; 3], |r| [r.hz, r.damp, r.snap]);
-        self.told = [
-            c.sound as u32 as f32, c.speed(), c.gain, c.pan, c.delay, c.special() as u32 as f32,
-            c.pitch, c.pull, c.dull, ring[0], ring[1], ring[2],
-        ];
+        self.told = sounds_like(&c);
         self.told.as_ptr()
     }
     fn write(&mut self, text: String) -> *const u32 {
@@ -190,6 +187,12 @@ impl Shell {
         self.span = [self.text.as_ptr() as usize as u32, self.text.len() as u32];
         self.span.as_ptr()
     }
+}
+
+/// See `Shell::tell`.
+fn sounds_like(c: &Cue) -> [f32; 12] {
+    let ring = c.ring.map_or([0.0; 3], |r| [r.hz, r.damp, r.snap]);
+    [c.sound as u32 as f32, c.speed(), c.gain, c.pan, c.delay, c.special() as u32 as f32, c.pitch, c.pull, c.dull, ring[0], ring[1], ring[2]]
 }
 
 /// What people want to see: an act that a card shows, or what a line of the menu does.
