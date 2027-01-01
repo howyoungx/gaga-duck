@@ -2,7 +2,7 @@
 //! winds up like a wet towel, and then all of it spins. When they stop, the world does not. It staggers off, runs into a wall that is not
 //! there, sits down with a duang, and says that it was the ground that turned. Whoever goes round the other way winds it up again the right
 //! way; it thanks somebody else for that.
-use super::calm;
+use super::{calm, met};
 use crate::acts::gesture;
 use crate::acts::gloom::tread;
 use crate::acts::keepy;
@@ -166,7 +166,7 @@ pub fn urge(p: &mut Pet) -> Option<Box<dyn Act>> {
     if turned.abs() < TURNS || rests || !(doing == "idle" || doing == "tease" || gesture::ALL.contains(&doing)) {
         return None;
     }
-    if p.brain.menu > 0.0 || p.young() || !calm(p) {
+    if p.brain.menu > 0.0 || !met(p, 15.0) || !calm(p) {
         return None;
     }
     p.brain.daily.turns.trail.clear();

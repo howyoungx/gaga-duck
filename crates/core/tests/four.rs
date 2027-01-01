@@ -101,3 +101,30 @@ fn in_the_air_it_has_no_other_business() {
     }
     none(&l, &["bite", "dizzy", "chime"]);
 }
+
+/// Whoever opens the page for the first time has a duck that is a minute old: what a hand does is answered then, too, by day and by night.
+#[test]
+fn a_fresh_duck_answers_the_hand_at_once() {
+    for hour in [4, 15, 23] {
+        for bites in [false, true] {
+            let mut l = Life::new(at(0, hour, 20));
+            l.p.memory.born = l.now.unix - 20.0;
+            l.p.begin();
+            (l.p.spot, l.p.world) = (Vec2::new(960.0, 620.0), there(1.0));
+            l.p.home = l.p.spot;
+            l.p.mood.set(70.0);
+            l.go(40.0);
+            l.p.play(acts::by_name("idle", "").unwrap(), 0.0);
+            l.go(0.5);
+            l.forget();
+            let (to, r) = (l.p.spot - Vec2::Y * 0.95 * l.p.unit(), 1.3 * l.p.unit());
+            if bites {
+                let beak = l.p.where_is(TIP);
+                hand(&mut l, 2.5, &|t| beak + Vec2::new(6.0 * (t * 3.0).sin(), 0.0));
+            } else {
+                hand(&mut l, 2.6, &|t| to + r * Vec2::from_angle(t * TAU));
+            }
+            assert!(l.did(if bites { "bite" } else { "dizzy" }), "at {hour}: {:?}", l.did);
+        }
+    }
+}
