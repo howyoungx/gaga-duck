@@ -78,6 +78,7 @@ impl Act for Cocoa {
     fn pack(&mut self, dt: f32) -> bool {
         self.things.pack(dt)
     }
+    #[optimize(size)]
     fn step(&mut self, c: &mut Ctx) -> Flow {
         if !self.set.ready(c, &mut self.take, 1.0, 1.35) {
             return Flow::Stay;

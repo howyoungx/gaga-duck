@@ -701,6 +701,7 @@ impl Act for Feed {
     fn crown(&self, p: &Pose) -> f32 {
         (self.top + 0.15).max(2.05 + p.at.y)
     }
+    #[optimize(size)]
     fn step(&mut self, c: &mut Ctx) -> Flow {
         if self.age == 0.0 {
             // One meal after the other: each of them ends where the first one began, however far beside that it still stands. (Back

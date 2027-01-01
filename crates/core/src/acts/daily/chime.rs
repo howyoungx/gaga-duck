@@ -442,6 +442,7 @@ impl Act for Chime {
     fn reach(&self) -> [Reach; 2] {
         self.grip
     }
+    #[optimize(size)]
     fn step(&mut self, c: &mut Ctx) -> Flow {
         let w = c.world;
         if w.typing || w.hush || c.menu || c.hidden || c.called || c.sign.is_some() || self.elsewhere(c) {

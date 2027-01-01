@@ -3,7 +3,7 @@
 //!
 //! It falls more slowly than anything real, so that people get there. Near the ground it rises within its picture, over its shadow; further
 //! up the picture goes along with it, so that the window stays small.
-use super::{carry::{floor, ROUND}, react::Held, Act, Ctx, Flow, Room, Touch};
+use super::{carry::{floor, ROUND}, descend::{self, Descend}, react::Held, Act, Ctx, Flow, Room, Touch};
 use crate::canvas::{capsule, ink, Canvas};
 use crate::face::Face;
 use crate::fx::Bit;
@@ -96,7 +96,7 @@ pub struct Keepy {
 
 /// A tap on a duck that has just been let go sends it up. Not while it has its wings full, or people want something else.
 pub(crate) fn may(p: &Pet) -> bool {
-    p.doing() == "drop" && p.sign.is_none() && p.guest.is_none() && p.brooding().is_none() && p.brain.menu == 0.0 && p.brain.wish.is_none()
+    (p.doing() == "drop" || p.doing() == descend::NAME && p.act_t < descend::BEAT) && p.sign.is_none() && p.guest.is_none() && p.brooding().is_none() && p.brain.menu == 0.0 && p.brain.wish.is_none()
         && !p.world.hush && !p.hidden && !p.bedtime() && p.mood.band() > Band::Sad
 }
 
@@ -521,6 +521,10 @@ impl Act for Keepy {
         if self.phase == Phase::Stands {
             // From now on it lives here.
             *c.home = c.spot;
+            // (Too high up it does not stay: it has only just time to say what it thinks of them.)
+            if let Some(d) = (self.t > 1.1 && !self.ends).then(|| Descend::from(Vec2::ZERO, c)).flatten() {
+                return Flow::Then(Box::new(d));
+            }
             if self.t > if self.ends { 0.35 } else { 2.0 } {
                 return Flow::Done;
             }

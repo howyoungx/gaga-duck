@@ -130,6 +130,7 @@ impl Act for Flower {
         self.things.pack(dt);
         self.things.size() > 0.0
     }
+    #[optimize(size)]
     fn step(&mut self, c: &mut Ctx) -> Flow {
         if self.take.side == 0.0 {
             self.kind = c.rng.below(toys::FLOWERS);

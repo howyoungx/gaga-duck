@@ -445,6 +445,7 @@ impl Act for Bite {
     fn crown(&self, p: &Pose) -> f32 {
         if self.hook.is_some() { self.carry.crown(p) } else { 2.05 + p.at.y }
     }
+    #[optimize(size)]
     fn step(&mut self, c: &mut Ctx) -> Flow {
         self.t += c.dt;
         let other = c.world.typing || c.world.hush || c.menu || c.means == Means::Touch;

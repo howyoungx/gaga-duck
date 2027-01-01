@@ -262,6 +262,7 @@ impl Held {
 
     /// After the act has written its pose: puts the board in front of the belly, and the wings on its edges. `act`: its
     /// name; `spot`: where the duck stands on the desktop (duck units). False: it is gone.
+    #[optimize(size)]
     pub fn hold(&mut self, p: &mut Pose, act: &str, rig: &mut Rig, soft: &Soft, spot: Vec2, dt: f32) -> bool {
         let own = act == "sign";
         if self.out > 0.0 || !own && (self.leaves || self.duty.text >= CHOICES || !KEEP.contains(&act)) {
@@ -901,6 +902,7 @@ impl Act for Play {
         let side = if self.text == NEW_YEAR { 2.3 } else { 1.9 };
         Room { left: side, right: side, up: 3.1, down: 0.7 }
     }
+    #[optimize(size)]
     fn step(&mut self, c: &mut Ctx) -> Flow {
         if self.side == 0.0 {
             self.side = c.rng.sign();
@@ -1122,6 +1124,7 @@ impl Act for Hold {
             _ => 30.0,
         }
     }
+    #[optimize(size)]
     fn step(&mut self, c: &mut Ctx) -> Flow {
         if let Some(text) = self.text.take() {
             *c.sign = Some(Held::new(text));
@@ -1208,6 +1211,7 @@ impl Act for Snap {
     fn pace(&self) -> f32 {
         60.0
     }
+    #[optimize(size)]
     fn step(&mut self, c: &mut Ctx) -> Flow {
         self.t = c.t;
         *c.pose = match c.sign {

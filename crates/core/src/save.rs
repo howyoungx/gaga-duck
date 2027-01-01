@@ -52,6 +52,7 @@ fn range(k: &str) -> (f64, f64) {
 }
 
 impl Pet {
+    #[optimize(size)]
     pub fn save(&self) -> String {
         // What the time machine has tried out never happened.
         let (s, m) = (&self.settings, &self.real());
@@ -217,6 +218,7 @@ impl Pet {
     }
 
     /// Takes over what `save` wrote. Nonsense is ignored line by line. Then call `begin`: only that knows the time.
+    #[optimize(size)]
     pub fn load(&mut self, text: &str) {
         self.memory.souvenirs.clear();
         (self.memory.deeds, self.memory.mark, self.memory.skin, self.memory.tale, self.memory.sulks) = Default::default();

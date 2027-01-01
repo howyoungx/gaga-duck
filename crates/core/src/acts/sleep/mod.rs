@@ -565,6 +565,7 @@ impl Act for Sleep {
         }
         *t < morning::PACK
     }
+    #[optimize(size)]
     fn step(&mut self, c: &mut Ctx) -> Flow {
         if !self.ready { self.begin(c) }
         self.full = c.full();

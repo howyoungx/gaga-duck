@@ -636,6 +636,7 @@ impl Act for Gloom {
     fn pace(&self) -> f32 {
         if self.found.is_some() || self.since < 5.0 { 30.0 } else { 20.0 }
     }
+    #[optimize(size)]
     fn step(&mut self, c: &mut Ctx) -> Flow {
         if self.side == 0.0 {
             // Lying already (somebody has only looked in): it does not turn over for that.
@@ -916,6 +917,7 @@ impl Act for Low {
     fn pace(&self) -> f32 {
         if self.since < 5.0 || self.poked < 4.0 || self.up.is_some() || self.flies() { 30.0 } else { 20.0 }
     }
+    #[optimize(size)]
     fn step(&mut self, c: &mut Ctx) -> Flow {
         if self.side == 0.0 {
             let sits = c.plain.yaw.abs() > 0.6 && c.plain.foot[0].pitch > 0.6;
@@ -1101,6 +1103,7 @@ impl Act for Wilt {
     fn pace(&self) -> f32 {
         if self.rests { 20.0 } else { 30.0 }
     }
+    #[optimize(size)]
     fn step(&mut self, c: &mut Ctx) -> Flow {
         if self.side == 0.0 {
             (self.begin, self.side, self.len, self.cares) = (c.plain, people(c), c.rng.range(40.0, 55.0), c.mood.cares);
@@ -1320,6 +1323,7 @@ impl Act for Sit {
     fn pace(&self) -> f32 {
         if self.minutes > 4 || self.poked < 4.0 { 30.0 } else { 20.0 }
     }
+    #[optimize(size)]
     fn step(&mut self, c: &mut Ctx) -> Flow {
         if self.side == 0.0 {
             (self.begin, self.side) = (c.plain, people(c));

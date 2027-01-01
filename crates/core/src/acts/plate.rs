@@ -570,6 +570,7 @@ impl Act for Plate {
     fn rolls(&self, at: Vec2) -> bool {
         self.part == Part::Turns && self.wheel(at).is_some()
     }
+    #[optimize(size)]
     fn step(&mut self, c: &mut Ctx) -> Flow {
         let dt = c.dt;
         if self.s == 0.0 {
@@ -751,6 +752,7 @@ impl Act for Turns {
     fn room(&self) -> Room {
         Room { left: 1.95, right: 1.95, up: 3.0, down: 0.45 }
     }
+    #[optimize(size)]
     fn step(&mut self, c: &mut Ctx) -> Flow {
         if self.s == 0.0 {
             self.s = c.rng.sign();

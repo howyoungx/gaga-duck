@@ -336,6 +336,14 @@ crates/core/src/town/tang/   msg 号和范围；plays 玉米和绳子怎么算�
 
 被戳的那一下由 `Both` 里的 `huff` 管，「一起做」的活动不用写。两样可以说：坐在东西里、身边摆着东西，设 `self.both.huff.still = true`，它就不转身；手里的东西想跟着躲开，把 `self.both.huff.aside()` 加到它的左右位置上。
 
+## 拎太高，自己下来（acts/descend）
+
+`carry.rs` 松手、`keepy.rs` 颠完时问一声 `Descend::from`：脚离这块屏幕的底超过 `HIGH`，又没有别的事，就从袋子里抽一种下法（`NAMES`，抽完一轮才重来）。`mod.rs` 管大家一样的：悬空那一愣（`BEAT`）、在哪块屏上往下走、窗口跟着走、落地、半路被叫走（`rush`：直直落下，道具缩掉）。每一步都把 `c.home` 写成正下方的地面，所以什么时候打断，家都在地上。
+
+一种下法一个文件（`heli`、`chute`、`ski`、`lift`），实现 `Way`：`steer` 说多快，`pose` 说这一刻什么样，`poked` 是被戳，`ends` 是落地以后。再加一种：照 `mod.rs` 开头那几步写，登记进 `NAMES` 和 `make`；头顶比 2.05 个鸭子单位还高的写 `crown`（气泡挂在它上面），东西会盖住头的写 `bare`（先摘帽子），想让人戳得到道具的写 `holds`。窗口不超过 5.2 × 5.2 个鸭子单位。道具的画法在 `props/` 里同名的文件。
+
+看：`studio act descend with=ski,6 secs=9 every=0.2 follow=1 zoom=0.8`（名字后面是从离地多高放手，`tap=` 戳它，`mood=10` 看难过时）。测：`tests/descend.rs`、`tests/ski.rs`，跳帧在 `handover.rs`。
+
 ## 动画的规矩
 
 预备 → 动作 → 缓冲；先快后慢；头、翅膀、尾巴比身体晚一点点到；落地一定有压扁和回弹；左右不要完全对称、完全同时；从不突然跳变。看效果的办法就是画连环图然后**真的打开图看**。

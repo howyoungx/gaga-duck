@@ -32,6 +32,7 @@ impl Feed {
     pub(super) fn times(&self) -> (f32, f32) {
         if self.weary() { (2.80, 3.30) } else { TIMES[self.kind()] }
     }
+    #[optimize(size)]
     pub(super) fn eat(&mut self, c: &mut Ctx, p: &mut Pose, dt: f32) {
         match self.kind() {
             _ if self.weary() => self.little(c, p, dt),

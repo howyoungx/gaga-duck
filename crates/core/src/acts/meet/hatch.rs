@@ -628,6 +628,7 @@ impl Act for Egg {
         p.at.y + 0.05 + if lid { (look::EYE[1] + BRIM) * tall + HIGH - RIM } else { TOP * tall }
     }
 
+    #[optimize(size)]
     fn step(&mut self, c: &mut Ctx) -> Flow {
         // Nobody could see it: time stands still. This happens only once.
         if c.hidden || c.world.hush {

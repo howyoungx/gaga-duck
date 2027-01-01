@@ -747,6 +747,7 @@ impl Notebook {
         }
         t > SAT + 0.25
     }
+    #[optimize(size)]
     fn draws(&self, i: usize, turn: Option<(f32, f32)>, c: &mut Canvas, cam: &Cam) {
         let l = &self.leaves[i];
         let print = l.shot.and_then(|q| self.prints.iter().find(|p| p.0 == q));
@@ -822,6 +823,7 @@ impl Act for Notebook {
     fn rolls(&self, at: Vec2) -> bool {
         self.part == Part::Reads && (self.rolled < 0.5 || self.spread.holds(at))
     }
+    #[optimize(size)]
     fn step(&mut self, c: &mut Ctx) -> Flow {
         if self.leaves.is_empty() {
             self.leaves = leaves(c.memory, c.now, self.album);
@@ -968,6 +970,7 @@ impl Act for Gives {
     fn room(&self) -> Room {
         self.spread.room()
     }
+    #[optimize(size)]
     fn step(&mut self, c: &mut Ctx) -> Flow {
         self.t = c.t;
         self.spread.fits(c, vec2(380.0, 266.0) * SMALL);

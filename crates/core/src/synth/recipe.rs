@@ -434,6 +434,19 @@ fn written(c: &Cue) -> (f32, f32, Vec<Layer>) {
             Layer { len: 48.0, rise: 1.5, fall: 14.0, fade: 18.0, hz: 620.0, bend: &[(0.0, 0.0), (1.0, 12.0)], ..TONE },
             Layer { len: 5.0, rise: 0.5, fall: 2.0, fade: 1.2, bands: &[(2400.0, 1.5, 1.0)], db: -12.0, ..PLAIN },
             Layer { at: 72.0, len: 22.0, rise: 1.2, fall: 10.0, fade: 8.0, hz: 1300.0, bend: &[(0.0, 0.0), (1.0, 8.0)], db: -12.0, ..TONE }),
+        // "Tshaaa - sh-sh-sh": steel bites into snow all at once, bright, and gets duller as it slows down; under that the weight that
+        // leans on it; in it the grains, big ones, or it would be a tap left running. Then what flew up patters down.
+        Brake => of!(-28.0, 0.8,
+            Layer {
+                len: 430.0, rise: 7.0, fall: 330.0, fade: 210.0, bands: &[(3100.0, 0.8, 1.0), (5200.0, 1.0, 0.5), (1500.0, 0.9, 0.7)],
+                bend: &[(0.0, 2.0), (0.15, 4.0), (1.0, -10.0)], ..PLAIN },
+            Layer {
+                from: Grain(1300.0), len: 420.0, rise: 5.0, fall: 300.0, bands: &[(2600.0, 1.4, 1.0), (4300.0, 1.6, 0.6)],
+                bend: &[(0.0, 3.0), (1.0, -7.0)], db: -2.0, ..PLAIN },
+            Layer { len: 260.0, rise: 16.0, fall: 200.0, fade: 90.0, bands: PILLOW, bend: &[(0.0, 4.0), (1.0, -9.0)], db: -6.0, ..PLAIN },
+            Layer {
+                from: Grain(190.0), at: 350.0, len: 620.0, rise: 120.0, fall: 420.0, bands: &[(1900.0, 1.6, 1.0), (900.0, 1.2, 0.7)],
+                bend: &[(0.0, 2.0), (1.0, -5.0)], db: -13.0, ..PLAIN }),
         Ding | Fanfare | Lullaby | Morning | Farewell | Return | Midnight => (0.0, 0.0, Vec::new()),
     }
 }

@@ -373,6 +373,7 @@ impl Act for Bubbles {
         }
         self.things.pack(dt) || some
     }
+    #[optimize(size)]
     fn step(&mut self, c: &mut Ctx) -> Flow {
         // (The big one may float away over the edge of the screen, as bubbles do.)
         if !self.set.ready(c, &mut self.take, 1.6, 1.0) {

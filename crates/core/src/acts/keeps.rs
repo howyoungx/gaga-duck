@@ -799,6 +799,7 @@ impl Act for Keeps {
     fn reach(&self) -> [Reach; 2] {
         self.reach
     }
+    #[optimize(size)]
     fn step(&mut self, c: &mut Ctx) -> Flow {
         self.t = c.t;
         self.reach = Default::default();

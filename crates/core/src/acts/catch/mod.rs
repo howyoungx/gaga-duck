@@ -1341,6 +1341,7 @@ impl Act for Catch {
         self.duck.x
     }
 
+    #[optimize(size)]
     fn step(&mut self, c: &mut Ctx) -> Flow {
         if !self.begun {
             (self.begun, self.from) = (true, (c.spot - *c.home) / c.area.w);

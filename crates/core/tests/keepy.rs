@@ -119,7 +119,7 @@ fn it_flies_away_from_the_finger_and_off_the_wall() {
     }
 }
 
-/// Thrown up it comes down again where it was; nobody taps it, and it makes nothing of that.
+/// Thrown up it comes down again where it was, and from there to the ground; nobody taps it, and it makes nothing of that.
 #[test]
 fn thrown_up_it_comes_down_by_itself() {
     let mut l = life();
@@ -131,7 +131,13 @@ fn thrown_up_it_comes_down_by_itself() {
         top = top.min(l.p.spot.y);
     }
     assert!(top < from - 60.0, "it does not go up");
-    l.quick(4.0, FRAME);
+    // (That is too high to stay: in a way of its own it goes on, all the way down.)
+    let mut comes = false;
+    for _ in 0..900 {
+        l.step(FRAME);
+        comes |= l.p.doing() == "descend";
+    }
+    assert!(comes && l.p.spot.y > 1000.0 && l.p.home.distance(l.p.spot) < 2.0, "{} {:?}", l.p.spot, l.did);
     assert_eq!(l.p.doing(), "idle");
     assert!(!l.said.iter().any(|s| lines(Say::KeptDown).iter().chain(lines(Say::KeptUp)).any(|w| w.0 == s.1)), "{:?}", l.said);
 }

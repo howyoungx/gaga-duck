@@ -30,6 +30,7 @@ pub mod ceiling;
 pub mod claw;
 pub mod daily;
 pub mod deliver;
+pub mod descend;
 pub mod edge;
 pub mod feed;
 pub mod follow;
@@ -522,6 +523,7 @@ pub trait Act {
 }
 
 /// Starts an act by its name: for the studio, for tests, for the page's buttons. `with` is up to the act.
+#[optimize(size)]
 pub fn by_name(name: &str, with: &str) -> Option<Box<dyn Act>> {
     Some(match name {
         "account" => Box::new(account::Account::new(if with == "count" { "grow.count" } else { "grow.first" })),
@@ -587,6 +589,7 @@ pub fn by_name(name: &str, with: &str) -> Option<Box<dyn Act>> {
         "recall" => return recall::by_name(with),
         "keeps" => return keeps::by_name(with),
         keepy::NAME => return keepy::Keepy::by_name(with).map(|k| Box::new(k) as Box<dyn Act>),
+        descend::NAME => return descend::Descend::by_name(with).map(|d| Box::new(d) as Box<dyn Act>),
         "plate" => return plate::by_name(with),
         "guests" => return guests::by_name(with),
         visit::NAME => return visit::by_name(with),

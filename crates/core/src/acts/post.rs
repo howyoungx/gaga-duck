@@ -156,6 +156,7 @@ impl Act for Gapes {
     fn name(&self) -> &'static str {
         GAPES
     }
+    #[optimize(size)]
     fn step(&mut self, c: &mut Ctx) -> Flow {
         if self.side == 0.0 {
             self.side = c.rng.sign();
@@ -282,6 +283,7 @@ impl Act for Post {
         self.reeds.up = (self.reeds.up - dt / 0.3).max(0.0);
         self.things.pack(dt) | (self.reeds.up > 0.0)
     }
+    #[optimize(size)]
     fn step(&mut self, c: &mut Ctx) -> Flow {
         if self.side == 0.0 {
             // (The place for the stamp is on the right of the paper.)

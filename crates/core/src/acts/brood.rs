@@ -703,6 +703,7 @@ impl Act for Brood {
     fn pack(&mut self, dt: f32) -> bool {
         self.things.pack(dt)
     }
+    #[optimize(size)]
     fn step(&mut self, c: &mut Ctx) -> Flow {
         if self.side == 0.0 {
             (self.side, self.lies) = (c.rng.sign(), c.rng.sign());

@@ -5,7 +5,7 @@
 use super::{calm, met};
 use crate::acts::gesture;
 use crate::acts::gloom::tread;
-use crate::acts::keepy;
+use crate::acts::{descend, keepy};
 use crate::acts::keys::{k, osc};
 use crate::acts::walk::Legs;
 use crate::acts::{Act, Ctx, Flow, Room};
@@ -157,7 +157,7 @@ pub fn urge(p: &mut Pet) -> Option<Box<dyn Act>> {
         s.trail.clear();
         return None;
     }
-    if p.hand.busy() || matches!(doing, super::BITE | "carry" | "drop" | keepy::NAME) {
+    if p.hand.busy() || matches!(doing, super::BITE | "carry" | "drop" | keepy::NAME | descend::NAME) {
         // (It hangs from that hand, or has just come off it: what that did then was no going round.)
         s.trail.clear();
         return None;
@@ -571,6 +571,7 @@ impl Act for Dizzy {
     fn crown(&self, p: &Pose) -> f32 {
         2.05 + p.at.y + p.hips.y.min(0.0) + 0.42 * self.shown.clamp(0.0, 1.0)
     }
+    #[optimize(size)]
     fn step(&mut self, c: &mut Ctx) -> Flow {
         // They want something else.
         if c.menu || c.hidden || c.world.typing || c.world.hush || c.brooding.is_some() {

@@ -412,6 +412,7 @@ impl Act for Recall {
     fn room(&self) -> Room {
         Room { down: 0.6, ..Room::default() }
     }
+    #[optimize(size)]
     fn step(&mut self, c: &mut Ctx) -> Flow {
         if self.side == 0.0 {
             self.side = c.rng.sign();

@@ -765,6 +765,7 @@ fn films() -> Vec<Vec<Film>> {
     all.push(vec![whole("give", "", 30.0), whole("madeup", "", 30.0), whole("egg", "", 30.0), whole("tease", "", 12.0), whole("here", "", 12.0), whole("bye", "", 4.0)]);
     all.push(of("keepy", &["", "0,1", "1,9", "2,2", "3,3", "4,4"], 9.0));
     all.push(vec![kept_up(11)]);
+    all.extend(acts::descend::NAMES.map(|n| vec![whole("descend", &format!("{n},5"), 15.0), cut_short("descend", &format!("{n},5"), 2.2, id::SIGN)]));
     all.push(of("keeps", &["you", "play", "peas", "fluff", "fluff:9", "made:20", "shell", "shell:2", "egg"], 20.0));
     // Whatever it has with it, somebody wants something else in the middle of that.
     let menu = [id::BED, id::SIGN, id::ROPE, id::EAT + 3, id::SIT];
