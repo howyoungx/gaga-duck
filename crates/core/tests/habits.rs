@@ -490,6 +490,8 @@ fn three_hours_alone_can_be_seen() {
     }
     // Whoever has told it to take things easy has a duck that does not mind, in high spirits.
     l.again(at(0, 15, 0), None);
+    // (The hand from that game is not left before its beak: it would bite.)
+    l.p.pointer(Pointer::Move(Vec2::new(20.0, 20.0)));
     l.p.command(id::CLINGY);
     l.go(12.0);
     l.p.mood.set(100.0);

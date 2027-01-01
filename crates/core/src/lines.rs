@@ -55,6 +55,8 @@ occasions! {
     PinchCheek, PinchBelly, PinchWing, PinchBeak, PinchFoot, PinchHead, PinchTail,
     /// Lifted by whatever it was held by; put down; thrown against the edge of the screen; stroked for long.
     Lifted, Landed, Bumped, Petted,
+    /// Tapped up into the air again and again (acts/keepy.rs), down at last: many times; a few times.
+    KeptUp, KeptDown,
     /// Pinched again and again and again.
     TooMuch,
     /// Behind the edge of the screen, with one eye out; found there: touched, it springs back.
@@ -87,6 +89,9 @@ occasions! {
     /// It hangs from the upper edge of the screen and is a lamp (acts/ceiling.rs; the last one: its cord has just been drawn for the first
     /// time); it lights up when it likes; drawn at too often it flickers; they have drawn it off; it has dropped off by itself.
     Ceiling, LampOwn, LampWild, LampDown, LampFell,
+    /// It tells the hour (acts/daily/chime.rs), and that was once too often; once too few; it has lost count, and begun again; they have
+    /// touched it meanwhile, and that was counted; twelve, and it is hungry; six, and it is off.
+    ChimeMore, ChimeLess, ChimeAgain, ChimeTap, ChimeNoon, ChimeSix,
     /// Without having been asked: in high spirits; about this and that (many of them); something nice about people.
     Happy, Chat, Praise,
     /// In high spirits it has found something it likes, and gives it to people: any of props/souvenir.rs.
@@ -485,6 +490,26 @@ pub fn lines(s: Say) -> &'static [Line] {
             ("我没撞，是路用完了。", ""),
             ("弹回来的，还是原来那只。", ""),
         ],
+        // It was no ball: it has been flying. Or it would have been, with better hands.
+        Say::KeptUp => &[
+            ("看见没，我自己会飞。", ""),
+            ("不是你颠的，是我在跳。", ""),
+            ("风托着我，你只是路过。", ""),
+            ("刚才那叫散步，在天上。", ""),
+            ("地太想我了，我才下来。", ""),
+            ("手别酸，我还没飞够。", ""),
+            ("我飞得慢，怕你跟不上。", ""),
+            ("会飞这事，别往外说。", ""),
+        ],
+        Say::KeptDown => &[
+            ("手真笨，我都飞慢了。", ""),
+            ("你刚才颠的是空气吧？", ""),
+            ("就这？我还没热身呢。", ""),
+            ("下次点我，别点风景。", ""),
+            ("连地板都接得比你准。", ""),
+            ("是我太圆，手滑正常。", ""),
+            ("再练练，我等得起。", ""),
+        ],
         Say::Petted => &[
             ("毛防水，不防你。", ""),
             ("再揉一会儿就化了。", ""),
@@ -769,6 +794,50 @@ pub fn lines(s: Say) -> &'static [Line] {
             ("在看风景。", ""),
             ("尾巴痒，才摇的。", ""),
             ("我也刚回来。", ""),
+        ],
+        Say::ChimeMore => &[
+            ("多的那声送你。", ""),
+            ("最后那声是回音。", ""),
+            ("没数错，是钟少了一下。", ""),
+            ("多一声，算小费。", ""),
+            ("凑个整，不用找。", ""),
+            ("那声是练嗓子，不算。", ""),
+        ],
+        Say::ChimeLess => &[
+            ("少的那声，我留着自己听。", ""),
+            ("最后一声我嘎在心里。", ""),
+            ("省着点嘎，晚上还要用。", ""),
+            ("还差一声？你耳朵漏了。", ""),
+            ("那声还在路上，先别等。", ""),
+            ("打了个折，不谢。", ""),
+        ],
+        Say::ChimeAgain => &[
+            ("重数的才准。钟不准。", ""),
+            ("没忘，我给你留了个悬念。", ""),
+            ("第一遍是彩排，不收钱。", ""),
+            ("数字自己跑的，我追回来了。", ""),
+            ("两遍都对，你挑一个。", ""),
+        ],
+        Say::ChimeTap => &[
+            ("你戳的那下也算点数。", ""),
+            ("几点了？问你的手指头。", ""),
+            ("你一按，时间就快了。", ""),
+            ("你加的，你负责过完。", ""),
+            ("钟都没你会插嘴。", ""),
+        ],
+        Say::ChimeNoon => &[
+            ("十二点太长，嘎饿了。", ""),
+            ("嘎到第十三下，是肚子叫的。", ""),
+            ("报完了。饭呢？", ""),
+            ("中午嘎一次，要吃两顿补。", ""),
+            ("谁定的十二下？一下就够。", ""),
+        ],
+        Say::ChimeSix => &[
+            ("剩下两下，明天再报。", ""),
+            ("下班！钟也下班！", ""),
+            ("六点不嘎六下，这叫准点走。", ""),
+            ("到点了，多一声算加班。", ""),
+            ("铃我扔了，你也快收。", ""),
         ],
         Say::Ceiling => &[
             ("你倒过来了。", ""),

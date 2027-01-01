@@ -7,6 +7,9 @@
 //!   `melts`   they are away: it goes flat, and has never lain there when they come near    (brain.rs, `next`)
 //!   `waits`   they are away for long: it sits there and looks the way they went            (brain.rs, `urge`)
 //!   `stare`   their pointer rests on its face: it takes that for a staring match           (stare.rs, `urge`)
+//!   `bite`    their pointer dawdles before its beak: it bites, and hangs on it                  (bite.rs, `urge`)
+//!   `chime`   the clock strikes, and so does it: once too often                       (chime.rs, `urge`)
+//!   `dizzy`   their pointer goes round and round it: it goes along until it is dizzy       (dizzy.rs, `urge`)
 //!   `caught`  they have pressed it as it lay there flat, waited, or backed up, and let go: how that ends  (`let_go`, from touch.rs)
 //!
 //! What it does when it is poked in the middle of something is together/huff.rs. When a scene may come, and how often: see `Account` and
@@ -24,6 +27,9 @@ use crate::util::{bump, hold, part, smooth};
 use glam::{Vec2, Vec3};
 
 mod backs;
+mod bite;
+pub mod chime;
+mod dizzy;
 mod melts;
 pub mod so;
 mod stare;
@@ -37,6 +43,8 @@ use waits::Waits;
 
 /// As long as it does this, its head is held without a hand (touch.rs, `fingers`).
 pub const STUCK: &str = stuck::NAME;
+/// It may be hanging on their pointer: then it is not by itself, and its sounds are heard (pet.rs).
+pub const BITE: &str = bite::NAME;
 /// They have pressed it as it lay there flat, sat there and waited, or had its back turned to them; and let go. What that scene ends with
 /// comes under this name.
 const CAUGHT: &str = "caught";
@@ -73,10 +81,13 @@ pub struct Account {
     /// When it was last in the middle of one that can be `CAUGHT`, which one that was, and how it was turned.
     amid: Option<(f64, &'static str, f32)>,
     stares: stare::Tally,
+    turns: dizzy::Tally,
+    bites: bite::Tally,
+    chimes: chime::Tally,
 }
 impl Default for Account {
     fn default() -> Self {
-        Account { shown: [f64::MIN; HOURLY], last: "", pinched: [f64::MIN; backs::OFTEN], place: Vec2::ZERO, day: 0, found: [0; 2], unseen: false, amid: None, stares: Default::default() }
+        Account { shown: [f64::MIN; HOURLY], last: "", pinched: [f64::MIN; backs::OFTEN], place: Vec2::ZERO, day: 0, found: [0; 2], unseen: false, amid: None, stares: Default::default(), bites: Default::default(), chimes: Default::default(), turns: Default::default() }
     }
 }
 impl Account {
@@ -88,6 +99,7 @@ impl Account {
     /// The clock on the wall was set: everything is as long ago as before.
     pub fn shift(&mut self, secs: f64) {
         self.shown.iter_mut().chain(&mut self.pinched).for_each(|t| *t += secs);
+        self.chimes.forget();
     }
     fn enter(&mut self, name: &'static str, now: f64) {
         self.shown.rotate_right(1);
@@ -196,7 +208,8 @@ pub fn greets(p: &Pet) -> bool {
 /// In every tick in which nothing else is due (from `brain::urge`): they are away for long, and it sits down to wait for them.
 pub fn urge(p: &mut Pet) -> Option<Box<dyn Act>> {
     let (name, now, shows) = (p.doing(), p.now.unix, p.plain);
-    if let Some(a) = stare::urge(p) {
+    // (Going round it comes first: a hand that does that does not dawdle.)
+    if let Some(a) = dizzy::urge(p).or_else(|| bite::urge(p)).or_else(|| chime::urge(p)).or_else(|| stare::urge(p)) {
         return Some(a);
     }
     // In case that fingers come down on it now.
@@ -294,6 +307,9 @@ pub fn by_name(with: &str) -> Option<Box<dyn Act>> {
     if let Some(how) = with.strip_prefix("huff") {
         return huff::Shown::new(how).map(|s| Box::new(s) as Box<dyn Act>);
     }
+    if let Some(how) = with.strip_prefix("chime,") {
+        return chime::by_name(how);
+    }
     let mut w = with.split(',');
     let name = w.next()?;
     let (mut side, mut how) = (1.0, "");
@@ -317,6 +333,10 @@ pub fn by_name(with: &str) -> Option<Box<dyn Act>> {
         melts::NAME => Box::new(Melts::new(how == "flat", true)),
         waits::NAME => Box::new(Waits::new(side, how == "sits")),
         stare::NAME => Box::new(stare::Stare::new(None)),
+        // ("misses": its teeth close on nothing.)
+        bite::NAME => Box::new(bite::Bite::new(how == "misses")),
+        // How many times round; "back": and then the other way. ("dizzy,8", "dizzy,back")
+        dizzy::NAME => Box::new(dizzy::Dizzy::seen(how.parse().unwrap_or(3.0), how == "back", side)),
         // The meal after which it says so: the food by its number.
         so::NAME => Box::new(super::feed::Feed::new(how.parse().unwrap_or(1)).cool(true)),
         _ => return None,

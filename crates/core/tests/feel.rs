@@ -1055,7 +1055,7 @@ fn fingers_never_stick() {
 }
 
 #[test]
-fn caught_in_the_air_it_hangs_on_at_once() {
+fn caught_in_the_air_it_hangs_on() {
     let mut s = Play::new();
     s.take(crown());
     s.go(Vec2::new(0.0, -300.0), 1500.0);
@@ -1065,7 +1065,8 @@ fn caught_in_the_air_it_hangs_on_at_once() {
     s.run(0.05);
     assert_eq!(s.p.doing(), "drop");
     s.take(crown());
-    s.tick();
+    // (A short press would send it up again: acts/keepy.rs.)
+    s.run(0.27);
     assert_eq!(s.p.doing(), "carry");
     let mut last = s.p.where_is(belly());
     for _ in 0..30 {

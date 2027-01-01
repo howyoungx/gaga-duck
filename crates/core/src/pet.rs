@@ -668,7 +668,7 @@ impl Pet {
     /// size then, and its size on the screen, so between two scales it would never come to rest. Neither would it with a hand that
     /// trembles right on the line between them: so it stays with the one it was on until it is a little way inside the other.
     pub fn area(&self) -> Area {
-        let p = self.hand.hold.filter(|h| h.lifted).map_or(self.spot, |h| h.to);
+        let p = self.hand.hold.filter(|h| h.lifted).or(self.act.bites()).map_or(self.spot, |h| h.to);
         let a = self.near(p);
         if self.on.off(p) - a.off(p) < TREMBLE * self.on.scale && self.areas.contains(&self.on) { self.on } else { a }
     }
@@ -867,7 +867,7 @@ impl Pet {
             self.mood.tick(now, &self.settings, &self.world, self.act.asleep() || gone, self.hidden || self.world.hush);
         }
         // Held by them, or in the middle of a game they play with it: that is as good as touching it.
-        let together = self.press != Press::None || self.asked && self.act.busy() && self.world.quiet < 5.0;
+        let together = self.press != Press::None || self.asked && self.act.busy() && self.world.quiet < 5.0 || self.doing() == acts::daily::BITE;
         self.alone = if together { 0.0 } else { self.alone + dt.max(gap as f32) };
         let (night, brooding) = (self.bedtime(), self.brooding());
         self.since += dt;

@@ -1034,3 +1034,116 @@ fn it_does_not_shout_about_it() {
         }
     }
 }
+
+/// The pointer goes along this way for so many seconds: duck units from where its feet were, y up.
+fn hovers(l: &mut Life, secs: f64, way: &dyn Fn(f32) -> Vec2) {
+    let (from, unit) = (l.p.spot, l.p.unit());
+    for i in 0..(secs / DT) as usize {
+        let q = way(i as f32 * DT as f32);
+        l.p.pointer(Pointer::Move(from + Vec2::new(q.x, -q.y) * unit));
+        l.step(DT);
+    }
+}
+/// Round its belly, so often in a second (more than zero: counter-clockwise).
+fn round(hz: f32) -> impl Fn(f32) -> Vec2 {
+    move |t| Vec2::new(0.0, 0.95) + Vec2::new(1.25, 1.0) * Vec2::from_angle(t * hz * TAU + 0.6)
+}
+fn has_said(l: &Life, any: &[&str]) -> bool {
+    l.said.iter().any(|w| any.iter().any(|a| w.1.contains(a)))
+}
+
+/// Twice round it, and it goes along, staggers off, sits down, gets up, and stands where it stood. More of that makes it dizzier. Then it
+/// has to rest for a while.
+#[test]
+fn who_goes_round_it_makes_it_dizzy() {
+    for hz in [1.0f32, -1.5] {
+        let mut longest = 0.0;
+        for turns in [2.4, 5.0, 9.5] {
+            let mut l = afternoon(60.0);
+            let from = l.p.spot;
+            hovers(&mut l, turns / hz.abs() as f64, &round(hz));
+            assert_eq!(l.p.doing(), "dizzy", "{turns} turns at {hz}");
+            let (mut sat, mut spirals, mut far) = (false, false, 0.0f32);
+            let t = until(&mut l, 20.0, |l| {
+                let p = l.p.pose();
+                sat |= p.foot[0].pitch > 0.9;
+                spirals |= p.face.eye[0].style == Style::Spiral;
+                far = far.max((l.p.spot.x - from.x).abs() / l.p.unit());
+                l.p.doing() != "dizzy"
+            });
+            assert!(sat && spirals && far > 0.3, "{turns} turns at {hz}: sits {sat}, dizzy {spirals}, went {far}");
+            assert!(l.p.spot.distance(from) < 0.03 * l.p.unit(), "it is not back: {} and {from}", l.p.spot);
+            assert!(t > longest, "{turns} turns are over as soon as fewer: {t}");
+            longest = t;
+            assert!(l.said.len() >= 2, "{:?}", l.said);
+            hovers(&mut l, 4.0, &round(hz));
+            assert_ne!(l.p.doing(), "dizzy", "it has had no rest");
+        }
+    }
+}
+
+/// Wound up the other way it is well again, at once or when it reels already, and thanks somebody else.
+#[test]
+fn the_other_way_round_mends_it() {
+    for waits in [0.0, 2.6] {
+        let mut l = afternoon(60.0);
+        hovers(&mut l, 3.0, &round(1.2));
+        l.go(waits);
+        assert_eq!(l.p.doing(), "dizzy");
+        hovers(&mut l, 2.6, &round(-1.2));
+        l.p.pointer(Pointer::Lost);
+        until(&mut l, 5.0, |l| l.p.doing() != "dizzy");
+        assert!(has_said(&l, &["谢"]), "after {waits} s it thanks nobody: {:?}", l.said);
+        assert!(!l.said.iter().any(|w| w.1.contains("地在转")), "{:?}", l.said);
+    }
+}
+
+/// A mouse that is only used: to and fro, past it, slowly round it, once round, beside it. And nobody makes it dizzy who is at work, or
+/// whom it does not want to be cheeky with.
+#[test]
+fn a_mouse_at_work_makes_nobody_dizzy() {
+    let ways: [(&str, &dyn Fn(f32) -> Vec2); 7] = [
+        ("to and fro", &|t| Vec2::new(1.6 * (t * TAU * 1.5).sin(), 0.9 + 0.1 * (t * 7.0).sin())),
+        ("up and down beside it", &|t| Vec2::new(1.0, 1.0 + 1.4 * (t * TAU * 1.3).sin())),
+        ("round and back", &|t| Vec2::new(0.0, 0.95) + 1.3 * Vec2::from_angle(3.6 * (t * TAU * 0.5).sin())),
+        ("past it", &|t| Vec2::new(-4.0 + 3.0 * (t % 2.6), 1.3)),
+        ("slowly", &round(0.45)),
+        ("once and a half, and a rest", &|t| round(1.5)((t % 2.0).min(1.0))),
+        ("circles beside it", &|t| Vec2::new(1.9, 1.0) + 0.7 * Vec2::from_angle(t * TAU * 1.5)),
+    ];
+    for (name, way) in ways {
+        let mut l = afternoon(60.0);
+        hovers(&mut l, 9.0, way);
+        assert!(!l.did.iter().any(|d| d.1 == "dizzy"), "{name}: {:?}", l.did);
+    }
+    for (name, never) in NEVER {
+        let mut l = afternoon(60.0);
+        never(&mut l);
+        hovers(&mut l, 4.0, &round(1.4));
+        assert!(!l.did.iter().any(|d| d.1 == "dizzy"), "{name}: {:?}", l.did);
+    }
+}
+
+/// Whatever they want instead, it is over at once: nobody waits for it to come to its senses.
+#[test]
+fn nobody_waits_for_a_dizzy_duck() {
+    let stops: [(&str, fn(&mut Life)); 5] = [
+        ("the menu", |l| { l.p.menu(); }),
+        ("they type", |l| l.p.world.typing = true),
+        ("a film", |l| l.p.world.hush = true),
+        ("bed", |l| l.p.command(id::BED)),
+        ("a finger", |l| { l.p.frame(); let at = spot(l, 0.1, 0.6); assert!(l.p.pointer(Pointer::Down(at))); }),
+    ];
+    for (name, stop) in stops {
+        for wait in [0.0, 1.6, 5.0] {
+            let mut l = afternoon(60.0);
+            hovers(&mut l, 3.0, &round(1.2));
+            l.go(wait);
+            assert_eq!(l.p.doing(), "dizzy", "{wait}");
+            stop(&mut l);
+            until(&mut l, 0.5, |l| l.p.doing() != "dizzy");
+            l.go(0.7);
+            assert!(l.p.pose().face.eye.iter().all(|e| e.style != Style::Spiral), "{name} after {wait} s: it is still dizzy");
+        }
+    }
+}

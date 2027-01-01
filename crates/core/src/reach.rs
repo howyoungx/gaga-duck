@@ -258,6 +258,7 @@ mod films {
         ("habit", "read:3", 12, 6.2), ("habit", "strong:3", 12, 6.2), ("habit", "grand:3", 12, 6.2), ("habit", "eat:3", 12, 6.2), ("habit", "hop:3", 12, 6.2),
         ("habit", "soft:3", 12, 6.2), ("recall", "book", 12, 10.0), ("recall", "photo", 12, 10.4),
         ("keeps", "you", 15, 12.0), ("keeps", "play", 15, 12.0), ("keeps", "fluff", 15, 8.0), ("keeps", "fluff:9", 15, 6.0), ("keeps", "made", 15, 10.0), ("keeps", "egg", 15, 7.0),
+        ("daily", "chime,door", 15, 6.0), ("daily", "chime,belly", 15, 6.0), ("daily", "chime,forgets", 15, 6.0), ("daily", "chime,six", 15, 5.0),
     ];
 
     /// Plays one of them; `each` sees every picture: seconds since it began, and the duck.

@@ -1,6 +1,6 @@
 //! Off the desktop: it hangs from the fingers by whatever they hold, and swings. Let go, it falls, bounces off the edges
 //! of the screens, lands on its feet and wobbles.
-use super::{ceiling, edge::Edge, sign, Act, Ctx, Flow, Room};
+use super::{ceiling, edge::Edge, keepy::Keepy, sign, Act, Ctx, Flow, Room};
 use crate::face::{Eye, Face};
 use crate::fx::Bit;
 use crate::hand::{protest, wrap, Hold, PROTEST, SPEAKS};
@@ -32,9 +32,11 @@ const HIGH: (f32, f32) = (0.42, 0.55);
 /// has hardly any neck: bent further than `BENT`, its jowl would sink into its shoulder.
 const LIMP: (f32, f32, f32) = (115.0, 100.0, 5.0);
 const BENT: f32 = 0.34;
+/// On the hook it is seen from the side, as far as this (radians): so its beak is seen, and how that gets long.
+const HOOKED: f32 = 0.95;
 
 /// Its eyes are as large and round as they get.
-const ROUND: Mien = Mien { face: Face { eye: [Eye { size: 1.18, ..mien::SURPRISED.face.eye[0] }; 2], smile: 0.0, blush: 0.9, pupil: 0.95, ..mien::SURPRISED.face }, ..mien::SURPRISED };
+pub(super) const ROUND: Mien = Mien { face: Face { eye: [Eye { size: 1.18, ..mien::SURPRISED.face.eye[0] }; 2], smile: 0.0, blush: 0.9, pupil: 0.95, ..mien::SURPRISED.face }, ..mien::SURPRISED };
 
 #[derive(Clone, Copy, PartialEq)]
 enum Phase {
@@ -76,6 +78,14 @@ pub struct Carry {
     /// Which way it totters when it has landed, and whether it came down well.
     totter: f32,
     stood: bool,
+    /// Nobody holds it: it has bitten into the pointer and hangs there by its own beak (acts/daily/bite.rs). That says how long it has got
+    /// (0 to 1), and how wildly its legs run (0 to 1); and so far they have run.
+    teeth: bool,
+    pub(crate) long: f32,
+    pub(crate) wild: f32,
+    /// The side its beak points to up there: 1 the right of the picture, -1 the left.
+    side_on: f32,
+    legs: f32,
 }
 
 impl Carry {
@@ -83,11 +93,19 @@ impl Carry {
         let mut c = Carry {
             phase: Phase::Hangs, t: 0.0, region: h.region, pin: h.at, arm: Vec2::ZERO, off: Vec2::ZERO, v: Vec2::ZERO, ahead: 0.0, to: None,
             roll: 0.0, spin: 0.0, limp: 0.0, bends: 0.0, up: 0.0, yaw, dizzy: 0.0, stuck: 0.0, side: None, totter: 1.0, stood: true,
+            teeth: false, long: 0.0, wild: 0.0, side_on: 1.0, legs: 0.0,
         };
         c.hang(h);
         c
     }
 
+    /// It has closed its beak on the pointer, `up` above the ground, and turns to this side.
+    pub(crate) fn bitten(h: Hold, up: f32, side_on: f32) -> Self {
+        Carry { teeth: true, up, side_on, ..Carry::new(h, 0.0) }
+    }
+    pub(crate) fn stands(&self) -> bool {
+        self.phase == Phase::Stands
+    }
     /// From now on it hangs by this.
     fn hang(&mut self, h: Hold) {
         (self.phase, self.t, self.region, self.to, self.stuck) = (Phase::Hangs, 0.0, h.region, None, 0.0);
@@ -114,18 +132,24 @@ impl Carry {
         let went = (to - self.to.unwrap_or(to)) / c.unit;
         self.off -= Vec2::new(went.x, -went.y);
         self.to = Some(to);
+        if self.teeth {
+            // Like a fish on a hook: beak up, and all of it below that.
+            let side = self.side_on * (HOOKED + 0.16 * (self.t * 1.7).sin() * self.long);
+            glide(&mut self.yaw, side, 0.10, c.dt);
+            self.arm = Vec2::new(-self.pin.z * self.yaw.sin() * 0.75, -0.55);
+        }
         let n = (c.dt * 240.0).ceil().max(1.0);
         let dt = c.dt / n;
         let w = TAU * BAND.0;
         // Its weight draws the flesh out.
-        let rest = Vec2::new(0.0, -WEIGHT * flesh(self.region).reach);
+        let rest = Vec2::new(0.0, -WEIGHT * flesh(self.region).reach * (1.0 + 1.5 * self.long));
         for _ in 0..n as i32 {
             let a = (rest - self.off) * (w * w) - self.v * (2.0 * BAND.1 * w);
             self.v += a * dt;
             self.off += self.v * dt;
             // A pendulum: its weight and the jerks of the hand turn it.
             let r = Vec2::from_angle(self.roll).rotate(self.arm);
-            let g = Vec2::new(0.0, -GRAVITY) - a.clamp_length_max(150.0) * 0.4;
+            let g = Vec2::new(0.0, -GRAVITY) - a.clamp_length_max(150.0) * if self.teeth { 0.75 } else { 0.4 };
             let spin = self.spin;
             self.spin += (r.perp_dot(g) / (self.arm.length_squared() + 0.24) - self.spin * DRAG) * dt;
             self.spin = self.spin.clamp(-15.0, 15.0);
@@ -156,19 +180,21 @@ impl Carry {
     }
 
     /// Startled, then wild, then thrilled or tired of it: how it hangs there.
-    fn dangle(&self, p: &mut Pose, c: &mut Ctx) {
+    fn dangle(&mut self, p: &mut Pose, c: &mut Ctx) {
         let t = self.t;
         p.pivot = MIDDLE;
         p.at.y = self.up;
         p.roll = self.roll;
-        p.yaw = self.yaw * smooth(0.35, 0.0, t);
+        p.yaw = self.yaw * if self.teeth { 1.0 } else { smooth(0.35, 0.0, t) };
         let fast = smooth(6.0, 14.0, self.v.length()) * smooth(0.5, 1.0, t);
         // First of all it only gets long. Half a beat later wings and legs know what has happened, and go wild. After that
         // it tries again now and then, without much hope.
         let late = t - 0.13;
         let again = if t > 4.6 { 0.5 * bump(part(0.0, 1.0, (t - 4.6).rem_euclid(5.4))) } else { 0.0 };
-        let kicks = (smooth(0.0, 0.08, late) * smooth(1.9, 1.1, late)).max(again);
-        let step = t * TAU * lerp(2.2, 3.7, smooth(0.3, 0.8, kicks));
+        let kicks = (smooth(0.0, 0.08, late) * smooth(1.9, 1.1, late)).max(again).max(self.wild);
+        let hz = lerp(2.2, 3.7, smooth(0.3, 0.8, kicks));
+        self.legs += c.dt * TAU * hz;
+        let step = if self.teeth { self.legs } else { t * TAU * hz };
         // The whole duck wriggles against its legs.
         let wriggle = 0.07 * step.sin() * kicks;
         if self.by_head() {
@@ -179,6 +205,11 @@ impl Carry {
         }
         if self.region == Region::Beak {
             p.head.x += 0.35;
+        }
+        if self.teeth {
+            // All of its weight is on its neck.
+            p.squash = 1.0 + 0.34 * self.long;
+            p.crane.y += 0.03 + 0.15 * self.long;
         }
         let trunk = self.roll + p.lean.z;
         for (i, side) in [1.0f32, -1.0].into_iter().enumerate() {
@@ -235,7 +266,7 @@ impl Carry {
 
     /// The fingers have opened.
     fn fall(&mut self, c: &mut Ctx, side: Option<f32>) {
-        self.v = self.v.clamp_length_max(26.0);
+        self.v = self.v.clamp_length_max(if self.teeth { 15.0 } else { 26.0 });
         let speed = self.v.length();
         // It lands on its feet, whichever way round is nearer; turning fast, it goes on that way.
         let whole = self.roll.signum() * TAU;
@@ -304,13 +335,15 @@ impl Carry {
 }
 
 /// As low as its feet can stand on this screen, in desktop pixels.
-fn floor(c: &Ctx) -> f32 {
+pub(super) fn floor(c: &Ctx) -> f32 {
     c.area.y + c.area.h - 0.1 * c.unit
 }
 
 /// How far the held wing is raised, and the held foot pointed, towards the hand.
 const WING: f32 = 1.75;
 const FOOT: f32 = -1.25;
+/// It falls fast: so many seconds after that a tap is still meant for it in the air.
+const JUST: f32 = 0.32;
 
 impl Act for Carry {
     fn name(&self) -> &'static str {
@@ -318,6 +351,9 @@ impl Act for Carry {
     }
     fn strays(&self) -> bool {
         self.phase == Phase::Hangs || self.side.is_some()
+    }
+    fn tossed(&self) -> bool {
+        self.side.is_none() && (matches!(self.phase, Phase::Falls { .. }) || self.phase == Phase::Stands && self.t < JUST)
     }
     fn room(&self) -> Room {
         Room { left: 2.2, right: 2.2, up: 3.72, down: 1.03 }
@@ -333,12 +369,25 @@ impl Act for Carry {
         if self.phase == Phase::Hangs { top.max(Rig::place(p, self.pin).y + 0.2) + 0.3 } else { top }
     }
     fn step(&mut self, c: &mut Ctx) -> Flow {
+        self.go(c, c.hand.hold.filter(|h| h.lifted))
+    }
+}
+
+impl Carry {
+    /// One step, hanging on this.
+    pub(crate) fn go(&mut self, c: &mut Ctx, held: Option<Hold>) -> Flow {
         self.t += c.dt;
-        let held = c.hand.hold.filter(|h| h.lifted);
         match (self.phase, held) {
+            (Phase::Hangs, None) if self.teeth => self.fall(c, None),
             // At the very top it stays there.
             (Phase::Hangs, None) if c.hand.roof && self.v.length() < ceiling::SLOW => return Flow::Then(Box::new(ceiling::Ceiling::new(Some(self.roll)))),
-            (Phase::Hangs, None) => self.fall(c, c.hand.ledge),
+            (Phase::Hangs, None) => {
+                // Thrown up it comes down again, slowly enough for a finger.
+                if let Some(k) = c.hand.ledge.is_none().then(|| Keepy::thrown(self.v, &c.plain, c)).flatten() {
+                    return Flow::Then(Box::new(k));
+                }
+                self.fall(c, c.hand.ledge);
+            }
             // Caught again in the air.
             (Phase::Falls { .. } | Phase::Stands, Some(h)) => {
                 self.roll = wrap(self.roll);
@@ -421,7 +470,7 @@ impl Act for Carry {
                         c.fx.pop(Bit::Puff, Vec2::new(x, 0.08), c.rng);
                     }
                     // (Not on its way behind the edge: it is gone before anybody has read that.)
-                    if self.side.is_none() && c.settings.talk && !c.world.hush && c.rng.chance(0.20) && c.bubble.words().is_none() {
+                    if self.side.is_none() && !self.teeth && c.settings.talk && !c.world.hush && c.rng.chance(0.20) && c.bubble.words().is_none() {
                         c.tell(Say::Landed);
                     }
                 }
@@ -430,6 +479,10 @@ impl Act for Carry {
                 self.bump(c);
                 self.glide(c, 7.0);
                 self.land(c);
+                if self.teeth {
+                    // (It goes home by itself: nobody has put it here.)
+                    return if self.t > if self.dizzy > 0.9 { 1.5 } else { 0.38 } && self.v.length() < 0.5 { Flow::Done } else { Flow::Stay };
+                }
                 // From now on it lives here.
                 *c.home = c.spot + Vec2::new(c.walk.x, c.walk.y) * c.unit;
                 if let Some(side) = self.side.filter(|_| self.t > 0.30) {

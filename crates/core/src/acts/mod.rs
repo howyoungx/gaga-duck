@@ -4,7 +4,7 @@ use crate::bubble::Bubble;
 use crate::canvas::Canvas;
 use crate::fx::Fx;
 use crate::grow::{body, Desk};
-use crate::hand::Hand;
+use crate::hand::{Hand, Hold};
 use crate::lines::Say;
 use crate::memory::Memory;
 use crate::mood::Mood;
@@ -40,6 +40,7 @@ pub mod habit;
 pub mod here;
 pub mod idle;
 pub mod keeps;
+pub mod keepy;
 pub mod keys;
 pub mod leap;
 pub mod meet;
@@ -325,6 +326,14 @@ pub trait Act {
     fn lifts(&self) -> bool {
         false
     }
+    /// It hangs by its own beak: on this (touch.rs, `fingers`).
+    fn bites(&self) -> Option<Hold> {
+        None
+    }
+    /// True: it is in the air, let go or thrown, or has only just come down. A tap sends it up again (keepy.rs).
+    fn tossed(&self) -> bool {
+        false
+    }
     /// True: for now it may stand off the screens (carried, peeking round the edge, on its way out).
     fn strays(&self) -> bool {
         false
@@ -577,6 +586,7 @@ pub fn by_name(name: &str, with: &str) -> Option<Box<dyn Act>> {
         "habit" => return habit::by_name(with),
         "recall" => return recall::by_name(with),
         "keeps" => return keeps::by_name(with),
+        keepy::NAME => return keepy::Keepy::by_name(with).map(|k| Box::new(k) as Box<dyn Act>),
         "plate" => return plate::by_name(with),
         "guests" => return guests::by_name(with),
         visit::NAME => return visit::by_name(with),

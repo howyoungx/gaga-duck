@@ -1,5 +1,5 @@
 //! Fingers on GAGA: what a press takes hold of, what a pull does, what letting go sets off.
-use crate::acts::{carry::Carry, ceiling, daily, edge, react::{Amid, Held, React, Tease}, Touch};
+use crate::acts::{carry::Carry, ceiling, daily, edge, keepy, react::{Amid, Held, React, Tease}, Touch};
 use crate::fx::Bit;
 use crate::hand::{give, protest, Hold, AROUND, TEASED};
 use crate::look;
@@ -62,7 +62,7 @@ impl Pet {
     /// after the springs have moved, so that nothing slips.
     pub(crate) fn fingers(&mut self, pose: &Pose, dt: f32) -> bool {
         self.soft.curl = self.rig.curl;
-        let Some(h) = self.hand.hold else {
+        let Some(h) = self.hand.hold.or_else(|| self.act.bites()) else {
             // (Its head may stick to a hand that has let go. What cuts in there does not take that along.)
             if !matches!(self.act.name(), daily::STUCK | "keeps") {
                 self.soft.let_go(Vec3::ZERO);
@@ -151,7 +151,14 @@ impl Pet {
         } else if !h.lifted && self.hand.creaks(far) {
             self.cues.push(Cue { pull: far, ..Cue::new(Sound::Stretch, band(h.region) * climb(h.region, self.hand.streak.same), 0.7) });
         }
-        let far = !h.lifted && self.hand.far();
+        if hangs.is_some() && self.hand.hold.is_none() {
+            // It is its own beak that holds on, to something very small: right there it is, and nowhere beside it.
+            let seen = self.desk_cam().see(way.transform_point3(h.at + swing + self.soft.on(part).give(h.at)));
+            self.spot += h.to - Vec2::new(seen[0], seen[1]);
+        }
+        // (A tap is short. Whoever holds on to it in the air has caught it.)
+        let caught = h.time > keepy::HELD && self.act.tossed() && self.act.firm();
+        let far = !h.lifted && (self.hand.far() || caught);
         let flies = far && (self.act.lifts() || !self.act.firm());
         match self.press {
             _ if flies => self.lift(self.plain.yaw),
@@ -425,7 +432,11 @@ impl Pet {
         self.hand.take(h, self.now.unix);
         // The same spot again and again: its sounds go up the scale.
         self.cues.push(Cue::new(Sound::SquishIn, band(h.region) * climb(h.region, self.hand.streak.same), 0.5));
-        if self.doing() == "drop" && self.pose.at.y > 0.03 {
+        if self.act.tossed() && keepy::may(self) {
+            // Up with it again, as soon as the finger comes off.
+            self.hand.amid = None;
+            self.play(Box::new(keepy::Keepy::struck(&self.plain)), 0.05);
+        } else if self.doing() == "drop" && self.pose.at.y > 0.03 {
             // Caught in the air: it goes on hanging there.
             for lifted in [self.hand.hold.as_mut().map(|h| &mut h.lifted), self.soft.held().map(|p| &mut p.lifted)].into_iter().flatten() {
                 *lifted = true;
@@ -486,6 +497,9 @@ impl Pet {
     pub fn cursor(&self) -> Cursor {
         if self.press != Press::None {
             Cursor::Closed
+        } else if self.act.bites().is_some() {
+            // (That arrow is what it has in its beak.)
+            Cursor::Arrow
         } else if self.hand.pointer.is_some_and(|p| self.solid(p) && self.takes(p)) {
             Cursor::Open
         } else {
@@ -525,7 +539,12 @@ impl Pet {
         let (v, drawn, dough) = self.soft.held().map_or((Vec3::ZERO, Vec3::ZERO, false), |p| (p.pull.v, p.pull.x, p.dough));
         let force = self.soft.let_go((v * 0.6).clamp_length_max(10.0));
         self.memory.pinch(self.now);
-        self.brain.daily.pinch(self.now.unix, h.to);
+        let taps = self.act.name() == keepy::NAME;
+        if taps {
+            self.hand.flew();
+        } else {
+            self.brain.daily.pinch(self.now.unix, h.to);
+        }
         self.mood.care(Care::Pinch, self.now);
         if dough {
             // It fills up again slowly, without a sound but its breath.
@@ -548,7 +567,7 @@ impl Pet {
             // It goes on with it. (On its way to bed, and out of it, a pinch makes it hop, and that is what its wings are for
             // then; and when it folds itself up it is gone before they have beaten.)
             let wing = matches!(h.region, Region::WingL | Region::WingR);
-            if !self.act.asleep() && !(wing && matches!(self.act.name(), "sleep" | "bye")) {
+            if !taps && !self.act.asleep() && !(wing && matches!(self.act.name(), "sleep" | "bye")) {
                 let quiet = self.act.numb() || self.mood.band() <= Band::Sad;
                 self.hand.amid = Amid::new(h, quiet, self.act.mute(), self.pose.wing, &mut self.cues);
             }

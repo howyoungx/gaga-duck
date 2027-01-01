@@ -114,17 +114,19 @@ impl Food {
     }
 }
 
-/// What comes out of food: a loose pea, a pip of a melon, a drop of its juice (one unit wide; it sticks to what is
+/// What comes out of food: a loose pea, a grain of corn (both two units wide), a pip of a melon, a drop of its juice (one unit wide; it sticks to what is
 /// behind it, seen from +z).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Loose { Pea, Pip, Juice }
+pub enum Loose { Pea, Pip, Juice, Grain }
 
 pub fn loose(what: Loose, rig: &mut Rig, place: &Affine3A, cam: &Cam) {
-    thread_local!(static MADE: [OnceCell<Rc<Mesh>>; 3] = const { [const { OnceCell::new() }; 3] });
+    thread_local!(static MADE: [OnceCell<Rc<Mesh>>; 4] = const { [const { OnceCell::new() }; 4] });
     let mesh = MADE.with(|m| m[what as usize].get_or_init(|| Rc::new(match what {
         Loose::Pea => peas::pea(Vec3::ZERO, 1.0),
         Loose::Pip => clay::egg(Vec3::ZERO, Vec3::new(0.013, 0.021, 0.008), 4, &|_| hex(0x2A1512)),
         Loose::Juice => clay::egg(Vec3::ZERO, Vec3::new(0.5, 0.5, 0.28), 4, &|_| hex(0xEF7977)),
+        // (Broad at the top, and pale where it sat on the cob.)
+        Loose::Grain => clay::egg(Vec3::ZERO, Vec3::new(0.85, 1.0, 0.6), 6, &|p| clay::blend(0xFFF1B8, 0xFFC93C, 0.5 + p.y)),
     })).clone());
     rig.add(&mesh, place, Paint::GLOSSY, cam);
 }

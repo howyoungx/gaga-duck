@@ -825,7 +825,7 @@ fn answers(l: &mut Life) {
     let (spot, unit) = (l.p.spot, l.p.unit());
     // (From above its curl on: what is lower belongs to the duck and to what it holds.)
     let on = (0..800).map(|i| spot + Vec2::new((i % 40) as f32 * 8.0 - 156.0, -2.4 * unit - (i / 40) as f32 * 5.0)).find(|q| l.p.solid(*q));
-    let on = on.expect("no bubble to press");
+    let on = on.unwrap_or_else(|| panic!("no bubble to press: {:?} {:?}", l.did, l.said));
     assert!(l.p.pointer(Pointer::Down(on)));
     l.p.pointer(Pointer::Up(on));
 }
@@ -940,7 +940,8 @@ fn it_offers_the_one_for_the_new_year_by_itself() {
     assert!(offers(&mut l, 20.0).is_some(), "{:?}", l.said);
     l.go(1.0);
     answers(&mut l);
-    l.go(9.0);
+    // (Short words do not stand there for long.)
+    l.go(5.0);
     assert!(which(&mut l) == Some(YEAR) && says(&l, Say::SignYear), "it does {}, and says {:?}", l.p.doing(), l.said);
     l.asked.clear();
     answers(&mut l);

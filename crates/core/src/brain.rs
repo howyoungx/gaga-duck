@@ -1,6 +1,6 @@
 //! Decides what it does next. Acts end by themselves (`next`) or are cut short when something more important
 //! comes up (`urge`): something people asked for, bedtime, no heart left. The rules are in docs/design.md.
-use crate::acts::{away, big, brood::Brood, catch::Catch, daily, edge, feed::Feed, gesture, gloom::{self, Gloom, Sat, Sit}, idle::Idle, meet, rope::Rope, sign, sleep::Sleep, together, trip, walk, year, Act, Touch};
+use crate::acts::{away, big, brood::Brood, catch::Catch, daily, edge, feed::Feed, gesture, gloom::{self, Gloom, Sat, Sit}, idle::Idle, keepy, meet, rope::Rope, sign, sleep::Sleep, together, trip, walk, year, Act, Touch};
 use crate::lines::{festival, lines, Say};
 use crate::memory::Memory;
 use crate::mood::{today, Band, Care};
@@ -218,7 +218,7 @@ impl Pet {
     }
     /// Somebody has it in his hand, or it has just been let go of.
     pub(crate) fn held(&self) -> bool {
-        self.press != Press::None || matches!(self.doing(), "carry" | "drop")
+        self.press != Press::None || matches!(self.doing(), "carry" | "drop" | keepy::NAME)
     }
     /// It stands there with a sign for people.
     pub(crate) fn holds(&self) -> bool {
@@ -344,6 +344,11 @@ fn silence(b: Band) -> f64 {
     }
 }
 
+/// It has said something not long ago: for now it says nothing more without having been asked.
+pub(crate) fn hushed(p: &Pet) -> bool {
+    p.now.unix - p.brain.spoke < silence(p.mood.band()) * MINUTE
+}
+
 /// What comes after an act has ended by itself.
 pub fn next(p: &mut Pet) -> Box<dyn Act> {
     p.recall();
@@ -402,7 +407,7 @@ pub fn next(p: &mut Pet) -> Box<dyn Act> {
         return Box::new(Idle::new(8.0));
     }
     let least = silence(p.mood.band());
-    if p.settings.talk && t >= p.brain.talk && t - p.brain.spoke >= least * MINUTE && !w.typing && !w.hush && w.quiet < 120.0 {
+    if p.settings.talk && t >= p.brain.talk && t - p.brain.spoke >= least * MINUTE && !w.typing && !w.hush && w.quiet < 120.0 && !daily::chime::nears(p, least) {
         let u = p.rng.unit();
         p.brain.talk = p.at((least, least + 25.0), u);
         if !crate::grow::temper::talks(p) {
@@ -687,10 +692,13 @@ pub fn urge(p: &mut Pet) -> Option<Box<dyn Act>> {
     // In a hand it can do nothing else, but go. And just past the reeds it hears nothing before it is at the pond.
     let deaf = p.held() || p.doing() == "leave" && p.gone().is_some();
     match p.doing() {
-        "sign" | "held" | "react" | "snap" | "carry" | "drop" | "midnight" | together::BALK => {}
+        "sign" | "held" | "react" | "snap" | "carry" | "drop" | "midnight" | keepy::NAME | together::BALK => {}
         // Carried to the edge of the screen it comes out again for that, and goes back there when it is done.
         "edge" => p.recall(),
         _ => p.brain.owes = None,
+    }
+    if p.brain.wish.is_some() && p.doing() == keepy::NAME {
+        p.touches.push(Touch::Away);
     }
     if !deaf || matches!(p.brain.wish, Some(Wish::Quit | Wish::Hide)) {
         if let Some(w) = p.brain.wish.take() {

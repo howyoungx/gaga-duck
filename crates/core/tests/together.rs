@@ -1081,8 +1081,8 @@ fn it_chooses_for_itself() {
         let mut l = afternoon();
         l.p.rng = gaga_core::util::Rng::new(seed);
         l.p.settings.sass = 0;
-        for (i, p) in l.p.memory.deeds.iter_mut().enumerate() {
-            p.last = if DEEDS[i].name == "tug" { 2.0 } else { 1.0 };
+        for (d, p) in DEEDS.iter().zip(&mut l.p.memory.deeds) {
+            p.last = if d.name == "tug" { 2.0 } else { 1.0 };
         }
         l.p.command(id::ANY);
         l.go(4.0);

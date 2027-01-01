@@ -46,6 +46,7 @@ const STIRS: f32 = 0.01;
 /// These are none, though they look like it to somebody who counts pixels: how the film's name begins, from when to when in it, and what
 /// one sees there.
 const FINE: &[(&str, f64, f64, &str)] = &[
+    ("keepy with 11 taps", 9.2, 9.4, "it runs into the upper edge of the screen, and is flat on that side at once"),
     ("rope end:splat", 0.78, 0.90, "from a pancake it springs up again, duang"),
     ("rope end:fly", 0.90, 1.00, "a chick lands on its head"),
     ("rope end:fly", 2.20, 2.30, "the board knocks that chick over"),
@@ -544,6 +545,23 @@ fn pressed(name: &str, with: &str, after: f64, lifts: bool) -> Film {
         e.go(l, 3.5);
     }))
 }
+/// Kept up with a short tap now and then, and missed in the end.
+fn kept_up(taps: u32) -> Film {
+    (format!("keepy with {taps} taps"), Box::new(move |l, e| {
+        play(l, "keepy", "");
+        for k in 0..taps {
+            e.go(l, 0.9);
+            l.p.frame();
+            let at = l.p.where_is(Vec3::new(0.0, 0.75, 0.6)) + Vec2::X * (k % 3) as f32 * 20.0;
+            l.p.pointer(Pointer::Down(at));
+            e.touched = e.t;
+            e.go(l, 0.07);
+            l.p.pointer(Pointer::Up(at));
+            e.touched = e.t;
+        }
+        e.go(l, 5.0);
+    }))
+}
 /// The last seconds of one that begins like another one.
 fn end(name: &str, with: &str, last: f64, beside: Option<Vec2>) -> Film {
     let (n, w) = (name.to_string(), with.to_string());
@@ -737,13 +755,16 @@ fn films() -> Vec<Vec<Film>> {
         }
     }
     all.push(["rope", "catch"].iter().flat_map(|g| ["peeks", "deaf", "deflates"].map(|w| whole("balk", &format!("{w},{g}"), 6.0))).collect());
-    all.push(of("daily", &["stuck", "stuck,falls", "stuck,late", "backs", "backs,caught", "melts", "melts,flat", "melts,caught", "waits", "waits,caught", "so,0", "so,3", "huff"], 20.0));
+    all.push(of("daily", &["stuck", "stuck,falls", "stuck,late", "backs", "backs,caught", "melts", "melts,flat", "melts,caught", "waits", "waits,caught", "so,0", "so,3", "huff", "dizzy,2.5", "dizzy,5", "dizzy,8", "dizzy,back"], 20.0));
+    all.push(of("daily", &["chime,door", "chime,belly", "chime,forgets", "chime,springs,10,less", "chime,noon", "chime,six"], 9.0));
     all.push(vec![whole("sign", "0", 20.0), whole("sign", "0:1", 9.0), whole("sign", "0:2", 9.0), whole("sign", "0:3", 9.0), whole("sign", "turn:1", 9.0), whole("sign", "stow", 9.0), whole("sign", "report", 9.0)]);
     all.push(of("sign", &["snap", "score:0", "score:1", "score:2", "hold:0"], 9.0));
     all.push(vec![whole("walk", "2,0", 9.0), whole("walk", "-2,0,run", 9.0), whole("walk", "2,0,low", 9.0), whole("stroll", "", 20.0), whole("edge", "", 15.0), whole("edge", "left", 15.0), whole("follow", "", 10.0)]);
     all.push(vec![whole("brood", "", 15.0), whole("gloom", "", 15.0), whole("sit", "", 15.0)]);
     all.push(vec![whole("low", "low", 15.0), whole("low", "", 15.0), whole("wilt", "", 15.0)]);
     all.push(vec![whole("give", "", 30.0), whole("madeup", "", 30.0), whole("egg", "", 30.0), whole("tease", "", 12.0), whole("here", "", 12.0), whole("bye", "", 4.0)]);
+    all.push(of("keepy", &["", "0,1", "1,9", "2,2", "3,3", "4,4"], 9.0));
+    all.push(vec![kept_up(11)]);
     all.push(of("keeps", &["you", "play", "peas", "fluff", "fluff:9", "made:20", "shell", "shell:2", "egg"], 20.0));
     // Whatever it has with it, somebody wants something else in the middle of that.
     let menu = [id::BED, id::SIGN, id::ROPE, id::EAT + 3, id::SIT];
