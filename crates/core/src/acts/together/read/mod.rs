@@ -37,7 +37,7 @@ pub const DEED: Deed = Deed {
     name: "read",
     menu: "读书",
     far: |p| if p.times > 0 { format!("（第 {} 页）", p.far) } else { "（它说看完了）".into() },
-    first: true,
+    lesson: true,
     feels: ["在看书，书也在看我", "正读书，字都坐好了"],
     says: &[
         ("read.ready", &["从前。……后面你翻。", "坐好，要开始了。", "字都到齐了。", "我念，你翻。"]),

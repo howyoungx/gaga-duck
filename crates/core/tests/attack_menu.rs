@@ -125,13 +125,13 @@ fn bring(l: &mut Life, s: State) {
     }
 }
 
-const ALL: [u32; 78] = [
-    1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14, 15, 16, 20, 21, 22, 24, 25, 26, 28, 29, 30, 32, 33, 34, 35, 36, 40, 41, 42, 43, 44, 45, 50, 51, 52, 53,
+const ALL: [u32; 79] = [
+    1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 20, 21, 22, 24, 25, 26, 28, 29, 30, 32, 33, 34, 35, 36, 40, 41, 42, 43, 44, 45, 50, 51, 52, 53,
     60, 61, 62, 63, 64, 65, 66, 67, 68, 80, 81, 82, 83, 84, 85, 86, 100, 101, 102, 103, 104, 105, 106, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128,
     129, 130, 131, 132, 133,
 ];
 /// Numbers nobody has given out.
-const NOTHING: [u32; 19] = [0, 10, 17, 19, 23, 27, 31, 37, 46, 49, 54, 69, 79, 87, 99, 107, 117, 134, u32::MAX];
+const NOTHING: [u32; 18] = [0, 17, 19, 23, 27, 31, 37, 46, 49, 54, 69, 79, 87, 99, 107, 117, 134, u32::MAX];
 
 /// Chooses each line in each of these states.
 fn choose(states: &[State]) {
@@ -175,10 +175,10 @@ fn choose(states: &[State]) {
             // its snow ducks it hops from one to the next.)
             l.p.world = there(1.0);
             assert!(l.level().is_finite() && (0.0..=100.0).contains(&l.level()), "{what}: {}", l.level());
-            if l.p.gone().is_none() && !l.p.hidden && !matches!(l.p.doing(), "rope" | "catch" | "feed" | "leave" | "back" | "snow") {
+            if l.p.gone().is_none() && !l.p.hidden && !matches!(l.p.doing(), "rope" | "catch" | "feed" | "leave" | "back" | "snow") && !gaga_core::acts::together::DEEDS.iter().any(|d| d.name == l.p.doing()) {
                 let touched = l.p.memory.touched;
                 let q = l.belly();
-                assert!(l.p.pointer(Pointer::Down(q)), "{what}: nothing to take hold of, it does {}", l.p.doing());
+                let q = common::takes_hold(&mut l, q);
                 l.go(0.25);
                 l.p.pointer(Pointer::Up(q));
                 l.go(0.5);

@@ -1045,19 +1045,17 @@ fn the_menu_tells_how_far_they_have_got() {
     let mut l = afternoon();
     let menu = l.p.menu();
     let words = |m: &[Item]| m.iter().map(|i| match i { Item::Do { text, .. } => text.clone(), _ => String::new() }).collect::<Vec<_>>();
-    // Some of them stand in the menu itself, right below the games; the others open to the side, right below those.
+    // What it learns something by stands together, school last; the rest is with the games, below "you choose" and the two old ones.
     let all = |m: &[Item]| {
-        let games = m.iter().position(|i| matches!(i, Item::Sub { text, .. } if text == "一起玩")).unwrap();
-        let n = DEEDS.iter().filter(|d| d.first).count();
-        let mut all = words(&m[games + 1..][..n]);
-        if n + 1 < DEEDS.len() {
-            assert!(matches!(&m[games + 1 + n], Item::Sub { text, .. } if text == "一起做"));
-            all.extend(words(sub(m, "一起做")));
-        }
-        // School is in its drawer, with all that comes of it.
-        all.push(words(sub(m, "它的抽屉")).into_iter().find(|t| t.starts_with("上学")).unwrap());
+        let n = DEEDS.iter().filter(|d| d.lesson).count();
+        let mut all = words(&sub(m, "学本事")[..n]);
+        let play = words(sub(m, "一起玩"));
+        assert_eq!((play[0].as_str(), play.len()), ("随便，你挑", 4 + DEEDS.len() - n - 1));
+        all.extend_from_slice(&play[4..]);
+        all.push(words(sub(m, "学本事")).into_iter().find(|t| t.starts_with("上学")).unwrap());
         all
     };
+    assert!(menu.iter().filter(|i| !matches!(i, Item::Line | Item::Do { on: false, .. })).count() <= 9, "the first page of the menu stays short");
     let school = |d: &&gaga_core::acts::together::Deed| d.name == "school";
     // Before the first time it boasts; afterwards it is the truth.
     let boasts = all(&menu);
@@ -1067,10 +1065,30 @@ fn the_menu_tells_how_far_they_have_got() {
     l.p.memory.grow.class = 5;
     let truth = all(&l.p.menu());
     assert!(boasts.len() == DEEDS.len() && truth.len() == DEEDS.len());
-    for (d, (a, b)) in DEEDS.iter().filter(|d| d.first).chain(DEEDS.iter().filter(|d| !d.first && !school(d))).chain(DEEDS.iter().filter(school)).zip(boasts.iter().zip(&truth)) {
+    for (d, (a, b)) in DEEDS.iter().filter(|d| d.lesson).chain(DEEDS.iter().filter(|d| !d.lesson && !school(d))).chain(DEEDS.iter().filter(school)).zip(boasts.iter().zip(&truth)) {
         for t in [a, b] {
             assert!(t.starts_with(d.menu) && t.chars().count() <= 14, "{t}");
         }
         assert!(a != b && b.len() > d.menu.len(), "{a}, {b}");
     }
+}
+
+/// "You choose": it takes a game or something else that is for fun, never a lesson, and not the same again.
+#[test]
+fn it_chooses_for_itself() {
+    let mut seen = std::collections::BTreeSet::new();
+    for seed in 0..24 {
+        let mut l = afternoon();
+        l.p.rng = gaga_core::util::Rng::new(seed);
+        l.p.settings.sass = 0;
+        for (d, p) in DEEDS.iter().zip(&mut l.p.memory.deeds) {
+            p.last = if d.name == "tug" { 2.0 } else { 1.0 };
+        }
+        l.p.command(id::ANY);
+        l.go(4.0);
+        let did = l.p.doing();
+        assert!(did == "rope" || did == "catch" || DEEDS.iter().any(|d| d.name == did && !d.lesson && did != "tug" && did != "school"), "{did}");
+        seen.insert(did);
+    }
+    assert!(seen.len() > 4, "{seen:?}");
 }

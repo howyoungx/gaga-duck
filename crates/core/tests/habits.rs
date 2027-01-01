@@ -884,7 +884,7 @@ fn whatever_people_want_with_it_keeps_it_here() {
     // It packs, it walks, it steps between the reeds.
     for after in [1.0, 10.0, 15.5] {
         for &i in &all {
-            let wants = matches!(i, id::BOOK | id::ALBUM | id::CURE | id::SHOW_OFF | id::BUY..id::PUT | id::SHOW | id::CALL | id::BED | id::UP | id::ROPE | id::CATCH | id::SIT | id::SNACK | id::EAT..=49 | id::QUIET..=id::ENOUGH | id::SIGN..=149 | id::DO..=179 | id::PLATE | id::NAME | id::KNOCK | id::GUESTS);
+            let wants = matches!(i, id::BOOK | id::ALBUM | id::CURE | id::SHOW_OFF | id::BUY..id::PUT | id::SHOW | id::CALL | id::BED | id::UP | id::ANY | id::ROPE | id::CATCH | id::SIT | id::SNACK | id::EAT..=49 | id::QUIET..=id::ENOUGH | id::SIGN..=149 | id::DO..=179 | id::PLATE | id::NAME | id::KNOCK | id::GUESTS);
             if matches!(i, id::HIDE | id::QUIT) {
                 continue;
             }

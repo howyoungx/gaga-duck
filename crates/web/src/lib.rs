@@ -935,7 +935,7 @@ mod tests {
         }
         // (No other group is in there but its time machine.)
         assert_eq!(set.iter().filter(|i| matches!(i, Item::Sub { .. })).count(), 7);
-        for id in ids(&set).into_iter().filter(|id| *id != id::AUTOSTART) {
+        for id in ids(&set).into_iter().filter(|id| !matches!(*id, id::AUTOSTART | id::HELP)) {
             let was = told(id);
             command(id);
             assert_eq!((was.0, told(id)), (Some("check"), (Some("check"), !was.1)), "{id}");

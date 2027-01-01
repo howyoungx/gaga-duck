@@ -40,6 +40,7 @@ use truths::Does;
 pub const DEED: Deed = Deed {
     name: "work",
     menu: "上班",
+    lesson: true,
     far: |p| if p.times > 0 { format!("（批了 {} 张）", p.far) } else { "（它说请过假了）".into() },
     feels: ["在上班，主要是坐着", "在批假，批自己的"],
     says: &[
