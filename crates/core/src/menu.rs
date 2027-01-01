@@ -42,6 +42,8 @@ pub mod id {
     pub const UP: u32 = 7;
     pub const ROPE: u32 = 8;
     pub const CATCH: u32 = 9;
+    /// It may choose itself what they play.
+    pub const ANY: u32 = 10;
     pub const ROAM: u32 = 11;
     pub const AUTOSTART: u32 = 12;
     pub const TALK: u32 = 13;
@@ -249,42 +251,46 @@ impl Pet {
             if care::READY && self.memory.grow.ail.is_some() {
                 o.push(item(id::CURE, "哄它吃药（它不肯）"));
             }
-            o.push(sub("喂它", food::NAMES.iter().enumerate().map(|(i, n)| item(id::EAT + i as u32, n)).collect()));
-            let best = |name: &str, n: u32, of: &str| if n > 0 { format!("{name}（最多 {n} {of}）") } else { name.to_string() };
-            o.push(sub("一起玩", vec![item(id::ROPE, &best("跳绳", self.memory.rope_best, "下")), item(id::CATCH, &best("接零食", self.memory.catch_best, "个"))]));
-            let (first, more): (Vec<_>, Vec<_>) = DEEDS.iter().zip(&self.memory.deeds).enumerate().filter(|(_, (d, _))| d.name != school::DEED.name).map(|(i, (d, p))| {
-                (d.first, item(id::DO + i as u32, &format!("{}{}", d.menu, (d.far)(p))))
-            }).partition(|q| q.0);
-            let lines = |all: Vec<(bool, Item)>| all.into_iter().map(|q| q.1).collect::<Vec<_>>();
-            o.extend(lines(first));
-            if !more.is_empty() {
-                o.push(sub("一起做", lines(more)));
-            }
-            if !asleep {
-                o.push(self.signs());
-                let on = self.memory.wear as usize;
-                let mut all: Vec<Item> = THINGS.iter().enumerate().map(|(i, t)| choice(id::WEAR + 1 + i as u32, t.menu, on == i + 1)).collect();
-                all.extend([Item::Line, choice(id::WEAR, "什么都不戴", on == 0)]);
-                o.push(sub("换装", all));
-            }
-            o.push(self.drawer());
-            let town = self.town();
-            if !town.is_empty() {
-                o.push(sub("芦苇塘（它说不熟）", town));
-            }
             if self.mood.level < 50.0 {
                 o.push(item(id::SIT, "陪它坐会儿"));
             }
+            if self.brooding().is_some() && !asleep {
+                // Counted from the minute the clock shows.
+                let left = self.memory.quiet - (self.now.unix / 60.0).floor() * 60.0;
+                o.push(choice(id::ENOUGH, &format!("安静陪着，到 {}", clock(self.now.later(left).minutes())), true));
+            }
+            if !matches!(o.last(), Some(Item::Line)) {
+                o.push(Item::Line);
+            }
+            o.push(sub("喂它", food::NAMES.iter().enumerate().map(|(i, n)| item(id::EAT + i as u32, n)).collect()));
+            let best = |name: &str, n: u32, of: &str| if n > 0 { format!("{name}（最多 {n} {of}）") } else { name.to_string() };
+            // All that is for fun in one place, and whoever does not want to choose leaves that to it; what it learns something by in
+            // another.
+            let (lessons, games): (Vec<_>, Vec<_>) = DEEDS.iter().zip(&self.memory.deeds).enumerate().filter(|(_, (d, _))| d.name != school::DEED.name).map(|(i, (d, p))| {
+                (d.lesson, item(id::DO + i as u32, &format!("{}{}", d.menu, (d.far)(p))))
+            }).partition(|q| q.0);
+            let mut play = vec![item(id::ANY, "随便，你挑"), Item::Line, item(id::ROPE, &best("跳绳", self.memory.rope_best, "下")), item(id::CATCH, &best("接零食", self.memory.catch_best, "个"))];
+            play.extend(games.into_iter().map(|q| q.1));
+            o.push(sub("一起玩", play));
+            let mut learn: Vec<Item> = lessons.into_iter().map(|q| q.1).collect();
+            if let Some(k) = DEEDS.iter().position(|d| d.name == school::DEED.name) {
+                learn.push(item(id::DO + k as u32, &format!("{}{}", school::DEED.menu, school::line(&self.memory.grow, today(self.now)))));
+                if skill::learned(self) {
+                    learn.push(item(id::SHOW_OFF, "露一手"));
+                }
+            }
+            o.push(sub("学本事", learn));
+            o.push(self.drawer(asleep));
+            let town = self.town();
+            if !town.is_empty() {
+                o.push(sub("串门", town));
+            }
             if !asleep {
-                o.push(item(id::BED, if late { "哄它睡" } else { "哄它睡一会儿" }));
-                o.push(match self.brooding() {
-                    None => sub("安静陪着", vec![item(id::QUIET, "半小时"), item(id::QUIET + 1, "一小时"), item(id::QUIET + 2, "今天都安静")]),
-                    Some(_) => {
-                        // Counted from the minute the clock shows.
-                        let left = self.memory.quiet - (self.now.unix / 60.0).floor() * 60.0;
-                        choice(id::ENOUGH, &format!("安静陪着，到 {}", clock(self.now.later(left).minutes())), true)
-                    }
-                });
+                let mut rest = vec![item(id::BED, if late { "哄它睡" } else { "哄它睡一会儿" }), self.signs()];
+                if self.brooding().is_none() {
+                    rest.push(sub("安静陪着", vec![item(id::QUIET, "半小时"), item(id::QUIET + 1, "一小时"), item(id::QUIET + 2, "今天都安静")]));
+                }
+                o.push(sub("歇会儿", rest));
             }
         }
         if !egg {
@@ -323,9 +329,25 @@ impl Pet {
             set.extend([choice(id::CLAW, "让我的 agent 叫它", s.claw), note("agent 会知道它在干嘛".into())]);
         }
         if !egg {
-            set.extend([Item::Line, sub("时光机（试试看）", later)]);
+            set.extend([Item::Line, item(id::HELP, "怎么玩"), sub("时光机（试试看）", later)]);
         }
         o.push(sub("设置", set));
+        // (At home these are in its drawer.)
+        if away {
+            o.extend(self.brought());
+        }
+        if egg {
+            o.push(item(id::HELP, "怎么玩"));
+        }
+        o.push(Item::Line);
+        // While it is away, what is hidden is its letter and its empty nest.
+        o.push(if !self.hidden { item(id::HIDE, "隐藏") } else { item(id::SHOW, if away { "显示" } else { "叫它出来" }) });
+        o.push(item(id::QUIT, "退出"));
+        o
+    }
+
+    /// What it has brought home from its trips.
+    fn brought(&self) -> Option<Item> {
         let mut all: Vec<Item> = Vec::new();
         for (i, n) in souvenir::NAMES.iter().enumerate() {
             match self.memory.souvenirs.iter().filter(|&&k| k as usize == i).count() {
@@ -334,19 +356,11 @@ impl Pet {
                 k => all.push(note(format!("{n} ×{k}"))),
             }
         }
-        if !all.is_empty() {
-            o.push(sub("它带回来的", all));
-        }
-        o.push(item(id::HELP, "怎么玩"));
-        o.push(Item::Line);
-        // While it is away, what is hidden is its letter and its empty nest.
-        o.push(if !self.hidden { item(id::HIDE, "隐藏") } else { item(id::SHOW, if away { "显示" } else { "叫它出来" }) });
-        o.push(item(id::QUIT, "退出"));
-        o
+        (!all.is_empty()).then(|| sub("它带回来的", all))
     }
 
-    /// How far it has come: two lines to read, and whatever of the rest is there already.
-    fn drawer(&self) -> Item {
+    /// How far it has come: two lines to read, then all that belongs to it. Asleep it does not dress.
+    fn drawer(&self, asleep: bool) -> Item {
         let m = &self.memory;
         let days = m.days(self.now.unix);
         let [clever, strong, grand] = grow::traits(m);
@@ -359,11 +373,11 @@ impl Pet {
             note(format!("学问{clever} 力气{strong} 派头{grand}")),
         ];
         let mut more = Vec::new();
-        if let Some(k) = DEEDS.iter().position(|d| d.name == school::DEED.name) {
-            more.push(item(id::DO + k as u32, &format!("{}{}", school::DEED.menu, school::line(&m.grow, today(self.now)))));
-            if skill::learned(self) {
-                more.push(item(id::SHOW_OFF, "露一手"));
-            }
+        if !asleep {
+            let on = m.wear as usize;
+            let mut all: Vec<Item> = THINGS.iter().enumerate().map(|(i, t)| choice(id::WEAR + 1 + i as u32, t.menu, on == i + 1)).collect();
+            all.extend([Item::Line, choice(id::WEAR, "什么都不戴", on == 0)]);
+            more.push(sub("换装", all));
         }
         if nest::READY {
             let (goods, things) = (shop::lines(m), nest::lines(m));
@@ -382,6 +396,7 @@ impl Pet {
         if notebook::READY {
             more.extend([item(id::BOOK, "翻它的小本子"), item(id::ALBUM, "看照片"), item(id::CARD, "复制它的名片")]);
         }
+        more.extend(self.brought());
         if !more.is_empty() {
             all.push(Item::Line);
             all.extend(more);
@@ -417,6 +432,14 @@ impl Pet {
             all.push(sub("不接谁", them));
         }
         all
+    }
+
+    /// What it would like to play: anything but a lesson, and not what they have done last.
+    fn any(&mut self) -> Wish {
+        let last = self.memory.deeds.iter().map(|d| d.last).fold(0.0, f64::max);
+        let mut all: Vec<Wish> = DEEDS.iter().zip(&self.memory.deeds).enumerate().filter(|(_, (d, p))| !d.lesson && d.name != school::DEED.name && (p.last <= 0.0 || p.last < last)).map(|(i, _)| Wish::Do(i as u8)).collect();
+        all.extend([Wish::Rope, Wish::Catch]);
+        *self.rng.pick(&all)
     }
 
     /// What it can hold up for people.
@@ -475,6 +498,10 @@ impl Pet {
             id::UP => return self.wish(Wish::Up),
             id::ROPE => return self.wish(Wish::Rope),
             id::CATCH => return self.wish(Wish::Catch),
+            id::ANY => {
+                let w = self.any();
+                return self.wish(w);
+            }
             id::ENOUGH => return self.wish(Wish::Enough),
             id::HELP => return self.ask(Ask::Help),
             id::SIGN_DOWN => return self.wish(Wish::SignDown),

@@ -28,6 +28,7 @@ mod cart;
 pub const DEED: Deed = Deed {
     name: "bike",
     menu: "学骑车",
+    lesson: true,
     far: |p| if p.times > 0 { format!("（摔了{}回）", p.far) } else { "（它说早就会）".into() },
     feels: ["在骑车，别按喇叭", "骑着呢，路归我"],
     says: &[

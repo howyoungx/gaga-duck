@@ -70,8 +70,8 @@ pub struct Deed {
     pub menu: &'static str,
     /// What the menu adds to that: how far they have got with it; and before the first time, what it boasts about it.
     pub far: fn(&Past) -> String,
-    /// It stands in the menu itself, where nobody has to look for it; the others open to the side, under one line.
-    pub first: bool,
+    /// It learns something by it: the menu has these together; the others are for fun, and stand with the games.
+    pub lesson: bool,
     /// What the menu says while they are at it, where it says else how it feels.
     pub feels: [&'static str; 2],
     /// What it says on the way, by occasion: "gym.ready", and at least four lines for that. The rules are those of lines.rs, and
@@ -110,7 +110,7 @@ const NONE: Deed = Deed {
     name: "",
     menu: "",
     far: |_| String::new(),
-    first: false,
+    lesson: false,
     feels: ["", ""],
     says: &[],
     ends: &[],

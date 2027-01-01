@@ -34,7 +34,7 @@ pub const DEED: Deed = Deed {
     name: "gym",
     menu: "健身",
     far: |p| if p.times > 0 { format!("（共 {} 下）", p.far) } else { "（它说88个）".into() },
-    first: true,
+    lesson: true,
     feels: ["在练劲，劲说它在路上", "正健身，圆的也算结实"],
     says: &[
         ("gym.ready", &["就十个，看好了。", "很沉，我先适应一下。", "小意思。先喘口气。", "这根归我管。"]),

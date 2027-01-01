@@ -70,7 +70,7 @@ mod tests {
         // (The page itself is only built for Windows.)
         let all = include_str!("help.rs");
         let page = &all[all.find("static PLAY").unwrap()..all.find("static ZIP").unwrap()];
-        for name in DEEDS.iter().map(|d| d.menu).chain(["跳绳", "接零食", "一起做", "举个牌", "嘴硬", "闹别扭", "几点睡", "时光机", "隐藏", "退出"]) {
+        for name in DEEDS.iter().map(|d| d.menu).chain(["跳绳", "接零食", "举个牌", "嘴硬", "闹别扭", "几点睡", "时光机", "隐藏", "退出"]) {
             assert!(page.contains(name), "not a word about {name}");
         }
     }

@@ -95,7 +95,7 @@ impl Pet {
         // Whoever does not want it to talk back does not want it to look for a way out, either.
         let meek = self.settings.sass == 0;
         nth(id::DO, DEEDS.len()).map(|k| if meek { Sight::Game } else { Sight::Deed(k) })
-            .or(matches!(line, id::ROPE | id::CATCH).then_some(Sight::Game))
+            .or(matches!(line, id::ANY | id::ROPE | id::CATCH).then_some(Sight::Game))
             .or(nth(id::SIGN, sign::CHOICES).map(|_| Sight::Sign))
     }
 }

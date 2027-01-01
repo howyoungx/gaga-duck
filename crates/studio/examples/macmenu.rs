@@ -120,6 +120,10 @@ fn main() {
     let belly = d.pet.spot - Vec2::Y * 0.6 * d.pet.unit();
     d.open(belly, true);
     d.save(&to("1-open"));
+    d.point("一起玩");
+    d.save(&to("1-play"));
+    d.point("捉迷藏");
+    d.save(&to("1-hide"));
     d.point("设置");
     d.point("时光机");
     d.point("假装天黑了");

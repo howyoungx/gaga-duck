@@ -64,6 +64,8 @@ fn patience(doing: &str, hidden: bool) -> f64 {
         "low" => f64::MAX,
         // Games wait for people, but not for ever; and a storm may press now and then.
         "rope" | "catch" => 1200.0,
+        // All alone it goes on with its secret for a quarter of an hour (grow/later.rs).
+        "keeps" => 1000.0,
         _ => 400.0,
     }
 }
@@ -152,7 +154,7 @@ impl Storm {
             let touched = l.p.memory.touched;
             // (Gloomy it lies flat, and beside its place where the screen ends: there is only air where its belly would be.)
             let q = if l.p.doing() == "gloom" { target(&mut l.p, DESK) } else { l.belly() };
-            assert!(l.p.pointer(Pointer::Down(q)), "nothing to take hold of, it does {}", l.p.doing());
+            let q = common::takes_hold(l, q);
             self.go(0.5, 0.25);
             self.l.p.pointer(Pointer::Up(q));
             assert_eq!(self.l.p.memory.touched, touched + 1, "it does {}", self.l.p.doing());

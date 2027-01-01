@@ -158,6 +158,20 @@ impl Life {
     }
 }
 
+/// A finger on it there; or on its head, when something lies on its belly that is left over from what they did and answers for
+/// itself. Returns where it has hold of the duck.
+pub fn takes_hold(l: &mut Life, q: Vec2) -> Vec2 {
+    let unit = l.p.unit();
+    for q in [q, q - Vec2::new(0.0, 0.5 * unit), q - Vec2::new(0.3 * unit, 0.4 * unit)] {
+        assert!(l.p.pointer(Pointer::Down(q)), "nothing to take hold of, it does {}", l.p.doing());
+        if l.p.pinched() {
+            return q;
+        }
+        l.p.pointer(Pointer::Up(q));
+    }
+    panic!("everything but the duck answers, it does {}", l.p.doing());
+}
+
 /// The pixel in the middle of what can be pressed of it.
 pub fn target(p: &mut Pet, a: Area) -> Vec2 {
     let f = p.frame();
