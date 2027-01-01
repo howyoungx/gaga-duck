@@ -2,7 +2,7 @@
 //! from then on all of it hangs on the arrow like a fish on a hook (carry.rs does the swinging) and gets longer and longer. Swung hard it flies
 //! off; left alone it lets go by itself, chews, and does not like it; a click is enough, too. Now and then its teeth close on nothing.
 //! It never moves the pointer, and when people have something else to do it lets go at once.
-use super::{calm, dizzy, looks_away, pointer, Beat};
+use super::{calm, dizzy, looks_away, met, pointer, Beat};
 use crate::acts::carry::Carry;
 use crate::acts::keys::osc;
 use crate::acts::{Act, Ctx, Flow, Room, Touch};
@@ -71,7 +71,7 @@ pub fn urge(p: &mut Pet) -> Option<Box<dyn Act>> {
     let now = p.now.unix;
     let at = p.hand.pointer.filter(|_| p.means != Means::Touch)?;
     let (u, beak) = (p.unit(), p.desk_cam().at(Rig::drawn(&p.pose, &p.soft, TIP)));
-    let quiet = p.doing() == "idle" && p.alone > AFTER && p.world.quiet < 3.0 && !p.hand.busy() && p.brain.menu == 0.0 && p.words().is_none() && !p.young() && calm(p);
+    let quiet = p.doing() == "idle" && p.alone > AFTER && p.world.quiet < 3.0 && !p.hand.busy() && p.brain.menu == 0.0 && p.words().is_none() && met(p, 40.0) && calm(p);
     if p.doing() == NAME {
         // (And it does not take what is left there for a staring match.)
         p.brain.daily.stares.spend();

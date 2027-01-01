@@ -120,6 +120,11 @@ fn calm(p: &Pet) -> bool {
     let calm = p.brooding().is_none() && !p.hidden && !w.typing && !w.hush && p.sign.is_none() && !p.bedtime() && p.skew == 0.0;
     calm && p.settings.sass > 0 && p.mood.level >= GLUM
 }
+/// What a hand begins, somebody who has only just met it may begin, too: they have a minute for it, and not ten. But it has to be out of
+/// its egg for so many seconds, and its hello said.
+fn met(p: &Pet, secs: f64) -> bool {
+    !(0.0..secs).contains(&(p.now.unix - p.memory.born))
+}
 /// May this one come now? Not if people do not like it cheeky, not in quiet company, not while they work, not with its wings full, not
 /// when it is tired or sad, and not while they turn its clock.
 fn may(p: &Pet, name: &str) -> bool {
