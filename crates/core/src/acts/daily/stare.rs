@@ -70,6 +70,13 @@ impl Default for Tally {
     }
 }
 
+impl Tally {
+    /// As long as the pointer stays where it is, it means nothing.
+    pub fn spend(&mut self) {
+        self.spent = true;
+    }
+}
+
 /// In every tick: does somebody stare at it?
 pub fn urge(p: &mut Pet) -> Option<Box<dyn Act>> {
     let (now, scale) = (p.now.unix, p.area().scale);

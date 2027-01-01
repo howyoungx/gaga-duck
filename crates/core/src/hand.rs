@@ -207,6 +207,10 @@ impl Hand {
         (self.last, self.free) = (Some(h), 0.0);
         self.last
     }
+    /// It has gone up from under the finger: another click at that place is for what lies behind.
+    pub(crate) fn flew(&mut self) {
+        self.free = AGAIN;
+    }
     /// What part of it they hold, or have held last.
     pub fn last_region(&self) -> Option<Region> {
         self.last.map(|h| h.region)

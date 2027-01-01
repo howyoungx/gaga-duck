@@ -8,6 +8,7 @@ pub mod calendar;
 pub mod chick;
 pub mod crate_box;
 pub mod crayon;
+pub mod cuckoo;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod cup;
 pub mod desk;

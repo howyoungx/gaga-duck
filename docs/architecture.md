@@ -330,7 +330,9 @@ crates/core/src/town/tang/   msg 号和范围；plays 玉米和绳子怎么算�
 
 一个小别扭一个文件，只管怎么演。来不来全写在 `daily/mod.rs`：`may` 是大家共同的规矩（心情、嘴硬、在不在打字、一小时几次），四个钩子各管一处：`let_go`（touch.rs，松手：头粘着手，或者在哪一出中间按了它一下）、`cool`（brain.rs，准了一顿饭）、`next`（brain.rs，上一件事做完）、`urge`（brain.rs，没有更要紧的事）。演过的记在 `Account` 里，不进存档。人走开时才演的两出用 `finds` 开头，有人看见了（`Account::seen`）才算一次。演到一半被按要有收尾的：在 `urge` 里说它什么样子才算演到一半（`amid`），在 `let_go` 里造那个收尾，收尾都叫 `CAUGHT`。说话用 `tells`：头一次说第一句，往后轮着来。哪一出都不是 `firm`：人一碰，当场让路。收尾共用 `looks_away`：扭头、说一句、眼睛溜回来。要伸出去的戏先问 `c.free(side)`：手机上它离屏幕边只有一个鸭子单位。往哪里吹一口气用 `c.fx.blow(从哪, 速度, 几秒, c.rng)`，别让它飘过眼睛。
 
-看：`studio act daily with=stuck`（名字见 `daily::by_name`；`stuck,pops`、`backs,caught`、`melts,flat`、`waits,sits`、`huff,hides` 点名看哪一种，加 `,left` 是左边）。人的手用 `move=`，按一下用 `tap=`，走开多久用 `quiet=`。
+「咬钩」（`bite.rs`）：鼠标在嘴边（0.40 个鸭子单位以内）慢慢晃或停 1.5 秒它就咬上来，整只挂在箭头上。荡的物理借 `carry.rs`（`Carry::bitten`、`Carry::go`），嘴尖每一刻钉在箭头尖上靠 `Act::bites`（touch.rs 的 `fingers` 把它当成一只手）。箭头从来不归它管；点一下、打字、开菜单、全屏，当场松口。两次之间至少 200 秒，一小时里第三次以后 20 分钟。
+
+看：`studio act daily with=stuck`（名字见 `daily::by_name`；`stuck,pops`、`backs,caught`、`melts,flat`、`waits,sits`、`huff,hides`、`bite,misses`、`dizzy,8`（绕几圈）、`dizzy,back`（再绕回来）点名看哪一种，加 `,left` 是左边）。人的手用 `move=`，按一下用 `tap=`，走开多久用 `quiet=`。
 
 被戳的那一下由 `Both` 里的 `huff` 管，「一起做」的活动不用写。两样可以说：坐在东西里、身边摆着东西，设 `self.both.huff.still = true`，它就不转身；手里的东西想跟着躲开，把 `self.both.huff.aside()` 加到它的左右位置上。
 

@@ -1338,12 +1338,14 @@ fn a_hand_that_slides_while_it_speaks_adds_to_the_face() {
         until(&mut l, 60.0, |l| l.p.together().is_none());
         assert_eq!(times(&l, "enough"), 1);
         (l.p.mood.set(50.0), l.p.memory.gift = None);
+        // (Left there the pointer would be before its beak, and it bites.)
+        l.p.pointer(Pointer::Move(Vec2::new(2.0, 2.0)));
         for after in [2.0, 1100.0] {
             l.go(after);
             l.p.play(by_name("idle", "").unwrap(), 0.0);
             goes(&mut l, 1.5);
             // (When it stands there again its chin is over some of it.)
-            assert!(brow(&mut l) > whole / 3 && l.p.wears() == Some(deed()), "{phones:?}, {when}: after {after} s {} of {whole} are left", brow(&mut l));
+            assert!(brow(&mut l) > whole / 3 && l.p.wears() == Some(deed()), "{phones:?}, {when}: after {after} s {} of {whole} are left, {:?}", brow(&mut l), l.did);
         }
         l.go(200.0);
         assert_eq!(l.p.wears(), None);
