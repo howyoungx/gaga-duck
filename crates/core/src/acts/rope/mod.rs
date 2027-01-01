@@ -1357,6 +1357,7 @@ impl Act for Rope {
     fn bare(&self) -> bool {
         true
     }
+    #[optimize(size)]
     fn step(&mut self, c: &mut Ctx) -> Flow {
         if self.scene == Scene::New {
             self.begin(c);

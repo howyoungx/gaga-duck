@@ -308,6 +308,7 @@ fn looks_away(c: &mut Ctx, b: Beat) {
 /// Starts one by its name: for the studio, for tests. After a comma: how it ends (stuck: "pops", "falls", "late"; melts: "flat", it
 /// lies there already; waits: "sits", it does already; so: which food; and "caught" for backs, melts and waits: they have just let go of
 /// it), "stare", and "left" for the other side. And "huff": it waits to be poked (together/huff.rs, `Shown::new` for what comes after the comma).
+#[optimize(size)]
 pub fn by_name(with: &str) -> Option<Box<dyn Act>> {
     if let Some(how) = with.strip_prefix("huff") {
         return huff::Shown::new(how).map(|s| Box::new(s) as Box<dyn Act>);

@@ -492,6 +492,7 @@ impl Act for Leave {
     fn pack(&mut self, dt: f32) -> bool {
         away_with([&mut self.has, &mut self.straw, &mut self.letter, &mut self.reeds.up], dt) | self.camp.pack(dt)
     }
+    #[optimize(size)]
     fn step(&mut self, c: &mut Ctx) -> Flow {
         if self.side == 0.0 {
             if c.mood.level > 0.0 {
@@ -823,6 +824,7 @@ impl Act for Back {
         // For one picture there is only the camp: then the scene is large enough for both.
         if self.side == 0.0 { Room::default().with(self.camp.room()) } else { self.scene.room() }
     }
+    #[optimize(size)]
     fn step(&mut self, c: &mut Ctx) -> Flow {
         let first = self.side == 0.0;
         if first {
@@ -1046,6 +1048,7 @@ impl Act for Give {
     fn pack(&mut self, dt: f32) -> bool {
         away_with([&mut self.there], dt)
     }
+    #[optimize(size)]
     fn step(&mut self, c: &mut Ctx) -> Flow {
         let kind = match self.kind {
             Some(k) => k,
@@ -1209,6 +1212,7 @@ impl Act for MadeUp {
     fn pace(&self) -> f32 {
         60.0
     }
+    #[optimize(size)]
     fn step(&mut self, c: &mut Ctx) -> Flow {
         // A finger that has been lifted off the glass is nowhere, like a mouse that has left the page.
         let there = c.hand.pointer.filter(|q| c.areas.iter().any(|a| a.off(*q) < c.unit));

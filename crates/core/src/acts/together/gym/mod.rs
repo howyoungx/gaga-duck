@@ -1501,6 +1501,7 @@ impl Act for Gym {
     fn bare(&self) -> bool {
         self.both.bare()
     }
+    #[optimize(size)]
     fn step(&mut self, c: &mut Ctx) -> Flow {
         (self.fresh, self.goal) = (false, [0.0; 2]);
         self.leaned(c);

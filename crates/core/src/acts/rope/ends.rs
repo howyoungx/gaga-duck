@@ -100,6 +100,7 @@ impl End {
 }
 
 impl Rope {
+    #[optimize(size)]
     pub(super) fn end(&mut self, c: &mut Ctx, e: End, kids: &mut [Chick; 2]) {
         let t = self.t;
         self.hud.shown = 1.0;
@@ -470,6 +471,7 @@ impl Rope {
     }
     /// Round and round: from its shins up to its neck and down again. It holds the front of the rope and spins; so one
     /// half goes round its front first, and the other round its back.
+    #[optimize(size)]
     fn wound(&self, rig: &Rig, cam: &Cam, u: f32) -> Line {
         const MID: usize = N / 2;
         // A rope round it is so far from its middle, more or less; and where the rope turns back it is so wide, half of it.

@@ -157,7 +157,7 @@ fn red(c: u32, to: u32, k: f32) -> Vec3 {
 }
 
 /// A net of `n` by `m` corners, closed around the first way (and, if `ring`, around the other one); its faces look outwards.
-fn net(n: usize, m: usize, ring: bool, at: &dyn Fn(usize, usize) -> (Vec3, Vec3)) -> Mesh {
+pub(super) fn net(n: usize, m: usize, ring: bool, at: &dyn Fn(usize, usize) -> (Vec3, Vec3)) -> Mesh {
     let (mut pos, mut col, mut idx) = (Vec::new(), Vec::new(), Vec::new());
     for j in 0..m {
         for i in 0..n {
@@ -183,7 +183,7 @@ fn net(n: usize, m: usize, ring: bool, at: &dyn Fn(usize, usize) -> (Vec3, Vec3)
     o
 }
 /// A band or a tube along a way: for 0 to 1 its middle, which way it is wide and which way thick, and half of how much.
-fn sweep(n: usize, sides: usize, ring: bool, way: &dyn Fn(f32) -> (Vec3, Vec3, Vec3), col: &dyn Fn(f32, f32) -> Vec3) -> Mesh {
+pub(super) fn sweep(n: usize, sides: usize, ring: bool, way: &dyn Fn(f32) -> (Vec3, Vec3, Vec3), col: &dyn Fn(f32, f32) -> Vec3) -> Mesh {
     net(sides, n, ring, &|i, j| {
         let u = j as f32 / if ring { n } else { n - 1 } as f32;
         let (sin, cos) = (i as f32 / sides as f32 * TAU).sin_cos();

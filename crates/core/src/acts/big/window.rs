@@ -262,6 +262,7 @@ impl Act for Window {
         self.left = Some(t);
         t < super::AWAY && self.there > 0.01
     }
+    #[optimize(size)]
     fn step(&mut self, c: &mut Ctx) -> Flow {
         if !self.set.ready(c, &mut self.take, 2.0, 1.25) {
             return Flow::Stay;

@@ -1,5 +1,5 @@
 //! Fingers on GAGA: what a press takes hold of, what a pull does, what letting go sets off.
-use crate::acts::{carry::Carry, ceiling, daily, edge, keepy, react::{Amid, Held, React, Tease}, Touch};
+use crate::acts::{carry::Carry, ceiling, daily, descend, edge, keepy, react::{Amid, Held, React, Tease}, Touch};
 use crate::fx::Bit;
 use crate::hand::{give, protest, Hold, AROUND, TEASED};
 use crate::look;
@@ -539,7 +539,7 @@ impl Pet {
         let (v, drawn, dough) = self.soft.held().map_or((Vec3::ZERO, Vec3::ZERO, false), |p| (p.pull.v, p.pull.x, p.dough));
         let force = self.soft.let_go((v * 0.6).clamp_length_max(10.0));
         self.memory.pinch(self.now);
-        let taps = self.act.name() == keepy::NAME;
+        let taps = matches!(self.act.name(), keepy::NAME | descend::NAME);
         if taps {
             self.hand.flew();
         } else {

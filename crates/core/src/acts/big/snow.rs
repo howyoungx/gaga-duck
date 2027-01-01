@@ -119,6 +119,7 @@ impl Act for Snow {
         self.things.pack(dt);
         self.things.size() > 0.0
     }
+    #[optimize(size)]
     fn step(&mut self, c: &mut Ctx) -> Flow {
         if !self.set.ready(c, &mut self.take, WIDE, WIDE) {
             return Flow::Stay;

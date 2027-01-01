@@ -306,6 +306,7 @@ impl Act for Guests {
     fn rolls(&self, at: Vec2) -> bool {
         self.shuts.is_none() && self.shown >= 1.0 && self.holds_it(at)
     }
+    #[optimize(size)]
     fn step(&mut self, c: &mut Ctx) -> Flow {
         if self.all.is_none() {
             self.all = Some(c.memory.town.guests.iter().rev().copied().collect());

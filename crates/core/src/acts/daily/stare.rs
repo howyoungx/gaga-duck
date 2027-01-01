@@ -469,6 +469,7 @@ impl Act for Stare {
     fn wants(&self, at: Vec2, on: Option<Region>) -> bool {
         self.hit(at).is_some() || self.touch && self.leg == Leg::Stares && on.is_some()
     }
+    #[optimize(size)]
     fn step(&mut self, c: &mut Ctx) -> Flow {
         self.touch = c.means == Means::Touch;
         if c.menu {

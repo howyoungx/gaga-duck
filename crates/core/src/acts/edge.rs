@@ -690,6 +690,7 @@ impl Act for Edge {
         // The curl on its head is on top of everything.
         Rig::place(p, NODES[Node::Tuft as usize].0).y + 0.06
     }
+    #[optimize(size)]
     fn step(&mut self, c: &mut Ctx) -> Flow {
         let (u, side) = (c.unit, self.side);
         let Some(edge) = outer(c.areas, &c.area, c.spot, u, side) else { return Flow::Done };

@@ -481,6 +481,7 @@ impl Act for Habit {
     fn pace(&self) -> f32 {
         if self.still > 0.4 { 12.0 } else if matches!(self.what, 4 | 5) { 60.0 } else { 30.0 }
     }
+    #[optimize(size)]
     fn step(&mut self, c: &mut Ctx) -> Flow {
         if self.side == 0.0 {
             self.side = c.rng.sign();

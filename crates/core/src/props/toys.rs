@@ -588,7 +588,7 @@ pub const SNOW: f32 = 0.42;
 pub const TONGS: f32 = 0.64;
 
 /// Snow is blue where it is not in the light; so it can be told from the duck, and from white wallpaper.
-fn snow(p: Vec3, high: f32) -> Vec3 {
+pub(super) fn snow(p: Vec3, high: f32) -> Vec3 {
     hex(0xBFD7EE).lerp(hex(0xF8FCFF), smooth(0.0, 0.85 * high, p.y))
 }
 

@@ -60,10 +60,12 @@ pub enum Sound {
     Hatch, Kernel, Tear, Midnight, Board,
     /// More about bed: it lands on the desktop and hops twice, down again after 0.30 and 0.45 s; the bubble at its nose bursts.
     Bed, Plop,
+    /// Two edges set across in the snow, "tshaaa": loudest at once, and what they have thrown up patters down from 0.35 s on.
+    Brake,
 }
 
 impl Sound {
-    pub const COUNT: usize = Sound::Plop as usize + 1;
+    pub const COUNT: usize = Sound::Brake as usize + 1;
     pub fn all() -> impl Iterator<Item = Sound> {
         // Every number below COUNT is one of them.
         (0..Self::COUNT as u8).map(|i| unsafe { std::mem::transmute::<u8, Sound>(i) })
@@ -213,7 +215,7 @@ pub fn make(sound: Sound, take: u32) -> Vec<f32> {
 pub fn keep(sound: Sound) -> u32 {
     use Sound::*;
     match length(sound) {
-        _ if sound.is_flesh() || matches!(sound, Hatch | Kernel | Tear | Midnight | Board | Bed | Plop) => 0,
+        _ if sound.is_flesh() || matches!(sound, Hatch | Kernel | Tear | Midnight | Board | Bed | Plop | Brake) => 0,
         t if t < 0.25 => 4,
         t if t < 1.2 => 2,
         _ => 0,

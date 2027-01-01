@@ -1,6 +1,6 @@
 //! Off the desktop: it hangs from the fingers by whatever they hold, and swings. Let go, it falls, bounces off the edges
 //! of the screens, lands on its feet and wobbles.
-use super::{ceiling, edge::Edge, keepy::Keepy, sign, Act, Ctx, Flow, Room};
+use super::{ceiling, descend::Descend, edge::Edge, keepy::Keepy, sign, Act, Ctx, Flow, Room};
 use crate::face::{Eye, Face};
 use crate::fx::Bit;
 use crate::hand::{protest, wrap, Hold, PROTEST, SPEAKS};
@@ -385,6 +385,11 @@ impl Carry {
                 // Thrown up it comes down again, slowly enough for a finger.
                 if let Some(k) = c.hand.ledge.is_none().then(|| Keepy::thrown(self.v, &c.plain, c)).flatten() {
                     return Flow::Then(Box::new(k));
+                }
+                // Let go too high up it does not stay there.
+                let hides = c.hand.ledge.is_some() && self.v.length() < 5.0;
+                if let Some(d) = if hides { None } else { Descend::from(self.v, c) } {
+                    return Flow::Then(Box::new(d));
                 }
                 self.fall(c, c.hand.ledge);
             }

@@ -2266,6 +2266,7 @@ impl Act for Belly {
         let [left, right] = self.lies.unwrap_or_default();
         Room { left: left.max(1.75), right: right.max(1.75), up: (2.12 * g).max(2.75), down: if self.low > 0.0 { 0.65 } else { 0.45 } }
     }
+    #[optimize(size)]
     fn step(&mut self, c: &mut Ctx) -> Flow {
         // A poke at its belly is a word with that, and no reason to stop.
         // (Nor are those that somebody goes on drawing with who has had his turn.)
