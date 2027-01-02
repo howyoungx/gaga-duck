@@ -1,0 +1,35 @@
+/* The page that shows what aide.js does (aide.html). Not needed anywhere else, but for the lines about .stage and .duck: every page that has
+   the duck wants those (see style.css). */
+* { box-sizing: border-box }
+html, body { height: 100%; margin: 0 }
+body {
+  display: flex; flex-direction: column; overflow: hidden; color: #45301f; background: linear-gradient(#cfe8e6, #fcf2d8 78%, #c3dcc0 78%);
+  font: 500 16px/1.6 ui-rounded, "Yuanti SC", "HarmonyOS Sans SC", MiSans, "PingFang SC", "Microsoft YaHei UI", "Noto Sans CJK SC", sans-serif;
+}
+body.dark { color: #f3e9d8; background: linear-gradient(#14161d, #22252f 78%, #1b1e27 78%) }
+main { padding: clamp(18px, 5vh, 48px) clamp(18px, 6vw, 80px) 0 }
+h1 { margin: 10px 0 4px; font-size: clamp(24px, 4vw, 38px); line-height: 1.25 }
+main p { margin: 0 }
+main .tag { display: inline-block; padding: 3px 14px; border-radius: 99px; background: #45301f; color: #fff8ea; font-size: 14px }
+.dark main .tag { background: #ffdc85; color: #45301f }
+nav { margin-top: auto; padding: 12px 16px calc(14px + env(safe-area-inset-bottom, 0px)); display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; background: #fff8ea; border-top: 2px solid #45301f1c }
+.dark nav { background: #2c303c }
+nav button { min-height: 42px; padding: 0 15px; border: 0; border-radius: 99px; background: #f6e6c6; color: #45301f; font: inherit; font-size: 15px; cursor: pointer; touch-action: manipulation }
+nav button:hover { background: #ffdc85 }
+nav .all { background: #c94a12; color: #fff8ea; font-weight: 700 }
+nav .all:hover { background: #9e3508 }
+nav :focus-visible { outline: 3px solid #c94a12; outline-offset: 2px }
+.news { position: absolute; left: 50%; bottom: 150px; translate: -50% 0; margin: 0; padding: 8px 18px; border-radius: 99px; background: #45301f; color: #fff8ea; white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity .3s }
+.news.up { opacity: 1 }
+
+.stage { position: fixed; inset: 0; z-index: 6; overflow: hidden; pointer-events: none }
+.duck, .duck-grip { position: absolute; left: 0; top: 0 }
+.duck { outline: 0; will-change: transform; transition: opacity .2s }
+.duck-grip { pointer-events: auto; touch-action: none; -webkit-touch-callout: none }
+.stage[data-duck="hidden"] .duck, .stage[data-duck="hush"] .duck, .stage[data-duck="gone"] .duck { opacity: 0 }
+.on-duck, .on-duck * { cursor: grab !important }
+.holds-duck, .holds-duck * { cursor: grabbing !important; user-select: none !important; -webkit-user-select: none !important }
+
+/* Without the duck the bubble and the button stand over the row of buttons. */
+.gaga-aide-root { --gaga-aide-bottom: 82px }
+@media (max-width: 900px) { .gaga-aide-root { --gaga-aide-bottom: 180px } }

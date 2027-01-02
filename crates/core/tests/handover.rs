@@ -727,6 +727,13 @@ fn films() -> Vec<Vec<Film>> {
     all.push(of("gesture", acts::gesture::ALL, 12.0));
     all.push(of("habit", &["read:3", "strong:3", "grand:3", "eat:3", "hop:3", "soft:3", "soft:3:read"], 14.0));
     all.extend(["passing", "book", "photo"].map(|w| of("recall", &[w], 14.0)));
+    // What the assistant of a page is at, one thing after the other; some of them only for a moment.
+    all.push(vec![("aide".into(), Box::new(|l: &mut Life, e: &mut Eye| {
+        for (state, secs) in [(1, 9.5), (2, 14.0), (3, 7.0), (4, 5.5), (5, 8.0), (2, 0.2), (1, 0.2), (5, 1.0), (7, 3.0), (2, 2.0), (8, 4.0), (5, 2.0), (6, 3.5)] {
+            l.p.aide(state);
+            e.go(l, secs);
+        }
+    }) as Box<_>)]);
     let names = acts::react::names();
     all.push(names.iter().map(|w| whole("react", w, 12.0)).collect());
     all.push(acts::meet::Hello::names().into_iter().map(|w| whole("hello", w, 20.0)).collect());

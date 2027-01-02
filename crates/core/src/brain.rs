@@ -1,6 +1,6 @@
 //! Decides what it does next. Acts end by themselves (`next`) or are cut short when something more important
 //! comes up (`urge`): something people asked for, bedtime, no heart left. The rules are in docs/design.md.
-use crate::acts::{away, big, brood::Brood, catch::Catch, daily, descend, edge, feed::Feed, gesture, gloom::{self, Gloom, Sat, Sit}, idle::Idle, keepy, meet, rope::Rope, sign, sleep::Sleep, together, trip, walk, year, Act, Touch};
+use crate::acts::{aide, away, big, brood::Brood, catch::Catch, daily, descend, edge, feed::Feed, gesture, gloom::{self, Gloom, Sat, Sit}, idle::Idle, keepy, meet, rope::Rope, sign, sleep::Sleep, together, trip, walk, year, Act, Touch};
 use crate::lines::{festival, lines, Say};
 use crate::memory::Memory;
 use crate::mood::{today, Band, Care};
@@ -725,8 +725,11 @@ pub fn urge(p: &mut Pet) -> Option<Box<dyn Act>> {
     if let Some(a) = new_year(p) {
         return Some(a);
     }
+    if let Some(a) = aide::begins(p) {
+        return Some(a);
+    }
     // Sent to bed, it does not play its game to the end first. (A meal it may finish, and whatever else takes seconds.)
-    let enough = p.brain.to_bed && !p.held() && (matches!(p.doing(), "rope" | "catch" | "sit" | together::BALK) || p.together().is_some());
+    let enough = p.brain.to_bed && !p.held() && (matches!(p.doing(), "rope" | "catch" | "sit" | aide::NAME | together::BALK) || p.together().is_some());
     if !enough && (p.busy() || matches!(p.doing(), "react" | "carry" | "drop" | "egg")) {
         // Past its hour, too: when they are done with it, it waits for a quiet moment once more.
         if let Some(since) = &mut p.brain.tired {

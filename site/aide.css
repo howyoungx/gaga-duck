@@ -1,0 +1,91 @@
+/* The assistant's bubble and its small button (aide.js). Every name begins with gaga-aide-, so this can go into any page. To change how it
+   looks, set these on .gaga-aide-root further down in a style sheet of your own. */
+.gaga-aide-root {
+  --gaga-aide-paper: #fffaf0; --gaga-aide-ink: #45301f; --gaga-aide-soft: #7d6450; --gaga-aide-rim: #45301f26;
+  --gaga-aide-accent: #c94a12; --gaga-aide-accent-ink: #fff8ea; --gaga-aide-busy: #e0862d; --gaga-aide-nod: #ffcf5c;
+  --gaga-aide-shade: 0 8px 22px -8px #1a0f0880, 0 1px 3px #1a0f0826;
+  --gaga-aide-font: 500 15px/1.55 ui-rounded, "Yuanti SC", "HarmonyOS Sans SC", MiSans, "PingFang SC", "Microsoft YaHei UI", "Noto Sans CJK SC", sans-serif;
+  --gaga-aide-wide: 320px; --gaga-aide-lines: 6;
+  /* Where both are while the duck is not to be seen, sleeps, or plays. */
+  --gaga-aide-right: 16px; --gaga-aide-bottom: 16px;
+  position: absolute; inset: 0; z-index: 2; pointer-events: none; color: var(--gaga-aide-ink); font: var(--gaga-aide-font); text-align: start; letter-spacing: normal;
+}
+.gaga-aide-root *, .gaga-aide-root *::before, .gaga-aide-root *::after { box-sizing: border-box }
+.gaga-aide-root [hidden] { display: none !important }
+
+/* ---- the bubble ---- */
+.gaga-aide-bubble {
+  position: absolute; left: 0; top: 0; width: max-content; min-width: 64px; max-width: min(var(--gaga-aide-wide), 100% - 20px); padding: 11px 15px 12px; border-radius: 20px;
+  background: var(--gaga-aide-paper); box-shadow: 0 0 0 1.5px var(--gaga-aide-rim), var(--gaga-aide-shade); cursor: pointer; will-change: transform;
+  opacity: 0; scale: .94; visibility: hidden; transition: opacity .45s ease, scale .45s ease, visibility 0s .45s;
+  transform-origin: 50% 100%; -webkit-tap-highlight-color: transparent;
+}
+.gaga-aide-bubble.gaga-aide-up { opacity: 1; scale: 1; visibility: visible; pointer-events: auto; transition: opacity .16s ease, scale .32s cubic-bezier(.3, 1.6, .5, 1) }
+/* The tail. (Two of its edges have the same rim.) */
+.gaga-aide-bubble::after { content: ""; position: absolute; width: 15px; height: 15px; background: var(--gaga-aide-paper); border: solid var(--gaga-aide-rim); border-width: 0 1.5px 1.5px 0; border-radius: 0 0 5px 0; background-clip: padding-box }
+.gaga-aide-bubble[data-side="over"]::after { left: var(--gaga-aide-tip, 50%); bottom: -8px; transform: translateX(-50%) rotate(45deg) }
+.gaga-aide-bubble[data-side="under"]::after { left: var(--gaga-aide-tip, 50%); top: -8px; transform: translateX(-50%) rotate(225deg) }
+.gaga-aide-bubble[data-side="left"]::after { top: var(--gaga-aide-tip, 50%); right: -8px; transform: translateY(-50%) rotate(-45deg) }
+.gaga-aide-bubble[data-side="right"]::after { top: var(--gaga-aide-tip, 50%); left: -8px; transform: translateY(-50%) rotate(135deg) }
+.gaga-aide-bubble[data-side="none"]::after { display: none }
+
+.gaga-aide-words {
+  max-height: calc(var(--gaga-aide-lines) * 1.55em); overflow: hidden auto; overscroll-behavior: contain; touch-action: pan-y; white-space: pre-wrap; overflow-wrap: anywhere;
+  scrollbar-width: thin; scrollbar-color: var(--gaga-aide-rim) transparent; user-select: text; -webkit-user-select: text; border-radius: 6px;
+}
+.gaga-aide-link { color: var(--gaga-aide-accent); text-decoration: underline; text-underline-offset: 3px }
+.gaga-aide-question { margin: 0 0 10px; font: inherit; max-height: calc(var(--gaga-aide-lines) * 1.55em); overflow: hidden auto; overscroll-behavior: contain; white-space: pre-wrap; overflow-wrap: anywhere }
+.gaga-aide-nod {
+  display: block; min-height: 40px; margin: 0; padding: 0 20px; border: 0; border-radius: 99px; background: var(--gaga-aide-accent); color: var(--gaga-aide-accent-ink); font: inherit; font-weight: 700;
+  cursor: pointer; touch-action: manipulation;
+}
+.gaga-aide-nod:hover { filter: brightness(1.08) }
+.gaga-aide-note { color: var(--gaga-aide-soft); font-size: 12.5px; line-height: 1.5; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+/* (Alone it is all there is to read.) */
+.gaga-aide-words[hidden] ~ .gaga-aide-note { color: inherit; font-size: 14px }
+.gaga-aide-words:not([hidden]) ~ .gaga-aide-note { margin-top: 5px; padding-top: 5px; border-top: 1px dashed var(--gaga-aide-rim) }
+.gaga-aide-dots { display: flex; gap: 6px; height: 22px; align-items: center; justify-content: center }
+.gaga-aide-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--gaga-aide-busy); animation: gaga-aide-hop 1.2s ease-in-out infinite }
+.gaga-aide-dot:nth-child(2) { animation-delay: .15s }
+.gaga-aide-dot:nth-child(3) { animation-delay: .3s }
+@keyframes gaga-aide-hop { 0%, 60%, 100% { transform: none; opacity: .45 } 30% { transform: translateY(-5px); opacity: 1 } }
+
+/* ---- the button ---- */
+.gaga-aide-button {
+  position: absolute; left: 0; top: 0; width: 44px; height: 44px; margin: 0; padding: 0; border: 0; border-radius: 50%; background: var(--gaga-aide-paper); color: var(--gaga-aide-ink);
+  box-shadow: 0 0 0 1.5px var(--gaga-aide-rim), var(--gaga-aide-shade); font: inherit; cursor: pointer; pointer-events: auto; touch-action: manipulation; will-change: transform; transition: opacity .2s, background .2s;
+  -webkit-tap-highlight-color: transparent;
+}
+.gaga-aide-button svg { display: block; width: 26px; height: 26px; margin: auto; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linejoin: round }
+.gaga-aide-button circle { fill: currentColor; stroke: none }
+.gaga-aide-button:active svg { transform: scale(.88) }
+.gaga-aide-mark { display: none; font-size: 25px; line-height: 44px; font-weight: 800; text-align: center }
+/* Busy: its three dots breathe, one after the other. */
+[data-state="thinking"] .gaga-aide-button circle, [data-state="running"] .gaga-aide-button circle, [data-state="writing"] .gaga-aide-button circle, [data-state="retry"] .gaga-aide-button circle { fill: var(--gaga-aide-accent); animation: gaga-aide-dim 1.8s ease-in-out infinite }
+.gaga-aide-button circle:nth-of-type(2) { animation-delay: .3s !important }
+.gaga-aide-button circle:nth-of-type(3) { animation-delay: .6s !important }
+@keyframes gaga-aide-dim { 0%, 70%, 100% { opacity: .3 } 35% { opacity: 1 } }
+/* It waits for a nod. */
+[data-state="waiting"] .gaga-aide-button { background: var(--gaga-aide-nod); color: #45301f; box-shadow: 0 0 0 3px var(--gaga-aide-accent), var(--gaga-aide-shade) }
+[data-state="waiting"] .gaga-aide-button svg { display: none }
+[data-state="waiting"] .gaga-aide-mark { display: block; animation: gaga-aide-nudge 2.4s ease-in-out infinite }
+@keyframes gaga-aide-nudge { 0%, 50%, 100% { transform: none } 8%, 24%, 40% { transform: rotate(-13deg) } 16%, 32% { transform: rotate(13deg) } }
+
+.gaga-aide-root :focus-visible { outline: 3px solid var(--gaga-aide-accent); outline-offset: 3px }
+.gaga-aide-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
+
+/* The duck is in somebody's hand: that comes first, and what it says to that. */
+.gaga-aide-root:not(.gaga-aide-corner):is(.holds-duck *) > :is(.gaga-aide-bubble, .gaga-aide-button) { opacity: 0; pointer-events: none; transition: opacity .2s }
+
+/* ---- without the duck ---- */
+.gaga-aide-corner {
+  position: fixed; inset: auto calc(var(--gaga-aide-right) + env(safe-area-inset-right, 0px)) calc(var(--gaga-aide-bottom) + env(safe-area-inset-bottom, 0px)) auto;
+  display: flex; flex-direction: column; align-items: flex-end; gap: 10px;
+}
+.gaga-aide-corner .gaga-aide-bubble { position: relative; max-width: min(var(--gaga-aide-wide), 100vw - 32px); transform-origin: 100% 100% }
+.gaga-aide-corner .gaga-aide-button { position: relative; flex: none }
+
+@media (prefers-reduced-motion: reduce) {
+  .gaga-aide-root *, .gaga-aide-root *::after { animation: none !important; transition: none !important }
+}
+@media (forced-colors: active) { .gaga-aide-bubble, .gaga-aide-button { border: 1px solid } }

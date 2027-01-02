@@ -19,6 +19,7 @@ use crate::util::{Bags, Now, Rng};
 use glam::{Vec2, Vec3};
 
 pub mod account;
+pub mod aide;
 pub mod away;
 pub mod big;
 pub mod brood;
@@ -86,6 +87,8 @@ pub struct Ctx<'a> {
     pub year: &'a mut Option<year::Year>,
     /// What acts leave there for its corner and its album (grow/mod.rs).
     pub desk: &'a mut Desk,
+    /// What the assistant of the page is at (aide.rs).
+    pub aide: &'a mut aide::Order,
     pub rng: &'a mut Rng,
     /// Shuffled bags, so that nothing comes twice in a row: `let k = c.bags.draw("cheek", 3, c.rng)`.
     pub bags: &'a mut Bags,
@@ -527,6 +530,7 @@ pub trait Act {
 pub fn by_name(name: &str, with: &str) -> Option<Box<dyn Act>> {
     Some(match name {
         "account" => Box::new(account::Account::new(if with == "count" { "grow.count" } else { "grow.first" })),
+        "aide" => return aide::by_name(with),
         "notebook" => Box::new(notebook::Notebook::new(with)),
         "idle" => Box::new(idle::Idle::default()),
         "care" => return care::by_name(with),

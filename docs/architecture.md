@@ -336,6 +336,14 @@ crates/core/src/town/tang/   msg 号和范围；plays 玉米和绳子怎么算�
 
 被戳的那一下由 `Both` 里的 `huff` 管，「一起做」的活动不用写。两样可以说：坐在东西里、身边摆着东西，设 `self.both.huff.still = true`，它就不转身；手里的东西想跟着躲开，把 `self.both.huff.aside()` 加到它的左右位置上。
 
+## 助手状态（acts/aide.rs）
+
+网页里要是有一个助手，鸭子就是它的身子：网页只说它在干什么（`duck.aide('running')` → `aide(2)` → `Pet::aide`），鸭子演出来。1–5（想、办、写、重试、等人点头）一直演到换成别的，这时它自己不走动、不起小戏、不说话、不去睡；6–8（办完、停下、出错）演一次。人要做的事永远在前面：`free` 里写着什么时候让路，`begins`（brain.rs 的 `urge` 里问）在能演的那一刻自己接上。没演成的 6–8 过了 30 秒就算旧闻，不补演。状态不进存档；桌面版没有谁会说这些，所以一点不变。没有声音，也没有台词：话是网页的。
+
+网页那一半：`site/aide.js` 管气泡和小按钮，演示在 `site/aide.html`；别的网站怎么装，写在 [embed.md](embed.md)。程序自己重启以后，`gaga.js` 的 `begin` 把 1–5 再送一次。`duck.close()` 整只拆掉：`gaga.js` 里每个监听都带着 `signal`，新加一个也要带上，不然拆不干净。
+
+看：`studio act aide with=running secs=7`（名字见 `STATES`，`mood=10` 看难过时）。测：`tests/aide.rs`。
+
 ## 拎太高，自己下来（acts/descend）
 
 `carry.rs` 松手、`keepy.rs` 颠完时问一声 `Descend::from`：脚离这块屏幕的底超过 `HIGH`，又没有别的事，就从袋子里抽一种下法（`NAMES`，抽完一轮才重来）。`mod.rs` 管大家一样的：悬空那一愣（`BEAT`）、在哪块屏上往下走、窗口跟着走、落地、半路被叫走（`rush`：直直落下，道具缩掉）。每一步都把 `c.home` 写成正下方的地面，所以什么时候打断，家都在地上。
