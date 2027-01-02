@@ -260,6 +260,7 @@ mod films {
         ("keeps", "you", 15, 12.0), ("keeps", "play", 15, 12.0), ("keeps", "fluff", 15, 8.0), ("keeps", "fluff:9", 15, 6.0), ("keeps", "made", 15, 10.0), ("keeps", "egg", 15, 7.0),
         ("daily", "chime,door", 15, 6.0), ("daily", "chime,belly", 15, 6.0), ("daily", "chime,forgets", 15, 6.0), ("daily", "chime,six", 15, 5.0),
         ("descend", "heli,5", 15, 9.0), ("descend", "chute,5", 15, 9.0), ("descend", "ski,5", 15, 9.0), ("descend", "lift,5", 15, 9.0),
+        ("aide", "thinking", 15, 9.0), ("aide", "running", 15, 13.5), ("aide", "retry", 15, 5.5), ("aide", "waiting", 15, 7.5),
     ];
 
     /// Plays one of them; `each` sees every picture: seconds since it began, and the duck.

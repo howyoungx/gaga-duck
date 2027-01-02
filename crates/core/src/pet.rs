@@ -249,6 +249,8 @@ pub struct Pet {
     pub(crate) letter: Option<Paper>,
     pub(crate) seen: grow::Seen,
     pub(crate) desk: Desk,
+    /// What the assistant of the page is at (acts/aide.rs).
+    pub(crate) aide: acts::aide::Order,
     pub(crate) looks: Looks,
     /// What is left on it of what they have done together.
     pub(crate) worn: [Option<Worn>; 2],
@@ -416,6 +418,7 @@ impl Pet {
             letter: None,
             seen: Default::default(),
             desk: Desk::default(),
+            aide: Default::default(),
             looks: Looks::default(),
             worn: [None, None],
             keeps: None,
@@ -904,6 +907,7 @@ impl Pet {
                 sky: &mut self.sky,
                 year: &mut self.year,
                 desk: &mut self.desk,
+                aide: &mut self.aide,
                 rng: &mut self.rng,
                 bags: &mut self.bags,
                 cues: &mut self.cues,

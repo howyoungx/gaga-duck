@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<!-- Only our own scripts, and nobody else is asked for anything. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>它来传话｜GAGA</title>
+<meta name="description" content="一只嘴硬的鸭子，替助手传话。这是演示。">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#dcefe0">
+<link rel="icon" type="image/png" sizes="48x48" href="img/icon-48.png">
+<link rel="apple-touch-icon" href="img/icon-180.png">
+<link rel="stylesheet" href="aide.css">
+<link rel="stylesheet" href="aide-demo.css">
+<script type="module" src="aide-demo.js"></script>
+</head>
+<body>
+<main>
+  <p class="tag">这是演示，没有接真的助手</p>
+  <h1>助手办事，它来传话</h1>
+  <p>点下面的按钮，看它怎么演。<br>它说它只是顺路。</p>
+</main>
+<div class="stage"></div>
+<nav aria-label="演给你看">
+  <button type="button" class="all" data-do="all">演一遍完整的</button>
+  <button type="button" data-do="idle">闲着</button>
+  <button type="button" data-do="thinking">在想</button>
+  <button type="button" data-do="running">在办</button>
+  <button type="button" data-do="writing">在写</button>
+  <button type="button" data-do="retry">再试一次</button>
+  <button type="button" data-do="waiting">等你点头</button>
+  <button type="button" data-do="ok">办完了</button>
+  <button type="button" data-do="stopped">被叫停</button>
+  <button type="button" data-do="error">出错了</button>
+  <button type="button" data-do="dark" aria-pressed="false">关灯</button>
+</nav>
+<p class="news" role="status"></p>
+<noscript><p>没开 JavaScript，它不肯出来。</p></noscript>
+</body>
+</html>

@@ -4,11 +4,15 @@
 // clicked as if it were not there. What the page around it does with that is up to page.js.
 //
 //   const duck = await gaga(stage, { ground: () => px, roof: () => px, zoom: () => 1.2, x: 0.6, kept: text })
-//   duck.on('ask' | 'link' | 'menu' | 'cue' | 'say' | 'act' | 'pull' | 'game' | 'step', what => ...)
+//   const off = duck.on('ask' | 'link' | 'menu' | 'cue' | 'say' | 'act' | 'pull' | 'game' | 'step', what => ...)
+//   const kept = duck.close()                 nothing of it is left on the page
+// How another page takes it in: docs/embed.md.
 
 import { snap } from './snap.js'
 
 const ASKS = [, 'hide', 'show', 'quit', 'help', 'save', 'keys', 'keys-back', 'copy', 'link']
+/// What an assistant on the page may be at, by its number (crates/core/src/acts/aide.rs).
+const AIDE = ['idle', 'thinking', 'running', 'writing', 'retry', 'waiting', 'ok', 'stopped', 'error']
 /// The page's copy of w.state().
 const STATE = ['hour', 'minute', 'ahead', 'bedtime', 'asleep', 'away', 'mood', 'volume', 'hidden', 'band', 'unit', 'x', 'y', 'held', 'plays', 'both', 'grips']
 /// Pixels per duck unit that a middling phone still draws sixty times a second.
@@ -22,6 +26,9 @@ export async function gaga(stage, { program = fetch(new URL('gaga.wasm', import.
   if (!file.ok) throw new Error(`gaga.wasm: ${file.status}`)
   const code = await (WebAssembly.compileStreaming ? WebAssembly.compileStreaming(file) : file.arrayBuffer().then(b => WebAssembly.compile(b)))
   let w = null, gone = true, memory = kept, falls = 0
+  /// Closed for good. Everything that listens does so until this is over.
+  let ended = false
+  const ending = new AbortController(), { signal } = ending
   /// Does the heavy work beside the page.
   const nest = new Worker(new URL('nest.js', import.meta.url))
   let hatched = () => {}
@@ -42,6 +49,7 @@ export async function gaga(stage, { program = fetch(new URL('gaga.wasm', import.
   const wake = async () => {
     const seed = Math.random() * 2 ** 32 >>> 0
     const [{ exports }, born] = await Promise.all([WebAssembly.instantiate(code, {}), hatch(seed)])
+    if (ended) return
     if (born) {
       const more = born.byteLength - exports.memory.buffer.byteLength
       if (more > 0) exports.memory.grow(more / 65536)
@@ -91,7 +99,11 @@ export async function gaga(stage, { program = fetch(new URL('gaga.wasm', import.
   /// `roof`: where its desktop begins, from the top of the stage. All that it says stays below that, and so does its home; only
   /// in somebody's hand it gets further up.
   const state = { roof: 0 }, ears = {}
-  const on = (what, f) => (ears[what] ??= []).push(f)
+  /// Returns what ends that again.
+  const on = (what, f) => {
+    (ears[what] ??= []).push(f)
+    return () => { ears[what] = ears[what]?.filter(g => g !== f) }
+  }
   const tell = (what, about) => ears[what]?.forEach(f => f(about))
 
   // ---- the picture ----
@@ -136,6 +148,7 @@ export async function gaga(stage, { program = fetch(new URL('gaga.wasm', import.
   }
   /// For the style sheet: is it to be seen?
   const mark = () => {
+    if (ended) return
     const is = gone ? 'gone' : state.hidden ? 'hidden' : hush || document.fullscreenElement ? 'hush' : 'here'
     if (stage.dataset.duck !== is) stage.dataset.duck = is
     if (is !== 'here') root.classList.remove('on-duck')
@@ -354,8 +367,8 @@ export async function gaga(stage, { program = fetch(new URL('gaga.wasm', import.
     e.stopPropagation()
     live(performance.now())
     hurry()
-  }, true)
-  document.addEventListener('mousedown', e => { if (held) e.preventDefault() }, true)
+  }, { capture: true, signal })
+  document.addEventListener('mousedown', e => { if (held) e.preventDefault() }, { capture: true, signal })
   document.addEventListener('pointermove', e => {
     if (gone || (held ? held.id !== e.pointerId : e.pointerType === 'touch')) return
     // (The button came up where nobody has told us.)
@@ -367,7 +380,7 @@ export async function gaga(stage, { program = fetch(new URL('gaga.wasm', import.
     const off = Math.hypot(x / fine - state.x, y / fine + state.roof - state.y) / state.unit
     if (held || off < 5) hurry()
     if (held || off < 3) sound.near()
-  }, { passive: true })
+  }, { passive: true, signal })
   /// A finger does not hover: after a while it is nowhere. Games go on where it was last, so it is nowhere when they are over:
   /// the duck keeps still for as long as it takes something to be close by.
   const lifted = () => setTimeout(() => { if (!gone && performance.now() - letGo > 2900) state.plays ? lifted() : far() }, 3000)
@@ -384,16 +397,16 @@ export async function gaga(stage, { program = fetch(new URL('gaga.wasm', import.
     hurry()
     if (e.pointerType !== 'mouse') lifted()
   }
-  document.addEventListener('pointerup', up(2))
-  document.addEventListener('pointercancel', up(3))
+  document.addEventListener('pointerup', up(2), { signal })
+  document.addEventListener('pointercancel', up(3), { signal })
   // (Some browsers take the mouse away from us as soon as any of its buttons comes up. If that was another one the hand is still there. Asked
   // for a pointer that has nothing pressed they give nothing back, and do not say so.)
   stage.addEventListener('lostpointercapture', e => {
     if (held?.id !== e.pointerId) return
     try { stage.setPointerCapture(e.pointerId) } catch { /* the finger is gone */ }
     if (!stage.hasPointerCapture(e.pointerId)) up(3)(e)
-  })
-  root.addEventListener('mouseleave', far)
+  }, { signal })
+  root.addEventListener('mouseleave', far, { signal })
   // Something that it holds open for people: over that the wheel turns pages, and the page stays where it is. (Only while they do
   // something together the browser has to ask before it scrolls.)
   const roll = e => {
@@ -404,32 +417,32 @@ export async function gaga(stage, { program = fetch(new URL('gaga.wasm', import.
   on('step', s => {
     if (rolls === s.both) return
     rolls = s.both
-    document[rolls ? 'addEventListener' : 'removeEventListener']('wheel', roll, { passive: false })
+    document[rolls ? 'addEventListener' : 'removeEventListener']('wheel', roll, { passive: false, signal })
   })
   // A finger on the duck must not scroll the page away; a finger beside it must. (While the page still rolls from the
   // last push, nothing can be prevented.)
-  document.addEventListener('touchstart', e => { if (e.cancelable && (held || aim(e.changedTouches[0], true))) e.preventDefault() }, { passive: false })
-  document.addEventListener('touchmove', e => { if (e.cancelable && held) e.preventDefault() }, { passive: false })
+  document.addEventListener('touchstart', e => { if (e.cancelable && (held || aim(e.changedTouches[0], true))) e.preventDefault() }, { passive: false, signal })
+  document.addEventListener('touchmove', e => { if (e.cancelable && held) e.preventDefault() }, { passive: false, signal })
   // Letting go of it over a button is not a click on the button.
   document.addEventListener('click', e => {
     if (e.detail && performance.now() - letGo < 60) {
       e.preventDefault()
       e.stopPropagation()
     }
-  }, true)
+  }, { capture: true, signal })
   document.addEventListener('contextmenu', e => {
     const finger = !!e.pointerType && e.pointerType !== 'mouse'
     if (held || (finger && aim(e, true))) return e.preventDefault()
     if (finger || !aim(e, false)) return
     e.preventDefault()
     tell('menu', { x: e.clientX, y: e.clientY })
-  })
+  }, { signal })
   // The space bar belongs to the page, but for the moments when a game has a use for it. And what people have reached with the
   // keyboard, a button, a link, a text, keeps it even then. (A button that was clicked has the focus as well: that says nothing.)
   let walked = false, taken = false
-  document.addEventListener('focusin', e => { walked = e.target !== canvas && e.target.matches(':focus-visible') })
-  document.addEventListener('focusout', () => { walked = false })
-  document.addEventListener('pointerdown', () => { walked &&= document.activeElement.matches('input, textarea, [contenteditable]') }, true)
+  document.addEventListener('focusin', e => { walked = e.target !== canvas && e.target.matches(':focus-visible') }, { signal })
+  document.addEventListener('focusout', () => { walked = false }, { signal })
+  document.addEventListener('pointerdown', () => { walked &&= document.activeElement.matches('input, textarea, [contenteditable]') }, { capture: true, signal })
   document.addEventListener('keydown', e => {
     const bar = e.code === 'Space' && !(e.ctrlKey || e.altKey || e.metaKey)
     if (bar && !gone && !(walked && document.activeElement !== document.body) && w.space()) {
@@ -444,22 +457,22 @@ export async function gaga(stage, { program = fetch(new URL('gaga.wasm', import.
       hurry()
     // What goes into a button or into its menu is not typed: that is how people without a mouse talk to it.
     } else if (!['Shift', 'Control', 'Alt', 'Meta', 'Tab'].includes(e.key) && !e.target.closest?.('button, a, [role="menu"]')) typed = performance.now()
-  }, true)
+  }, { capture: true, signal })
   // (Some browsers press a button only when the key comes up.)
   document.addEventListener('keyup', e => {
     if (taken && e.code === 'Space') {
       taken = false
       e.preventDefault()
     }
-  }, true)
+  }, { capture: true, signal })
   // On a telephone there is none to speak of, and nothing hovers. Whoever chooses a game with a key will play it with one.
   const fingers = window.matchMedia('(hover: none)')
   let keyed = false
   const hands = () => w.means(fingers.matches ? 1 : keyed ? 2 : 0)
-  fingers.addEventListener('change', () => { if (!gone) hands() })
-  for (const what of ['keydown', 'pointerdown']) window.addEventListener(what, () => { keyed = what === 'keydown' }, { passive: true, capture: true })
+  fingers.addEventListener('change', () => { if (!gone) hands() }, { signal })
+  for (const what of ['keydown', 'pointerdown']) window.addEventListener(what, () => { keyed = what === 'keydown' }, { passive: true, capture: true, signal })
   for (const what of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart', 'scroll']) {
-    window.addEventListener(what, () => { touched = performance.now() }, { passive: true, capture: true })
+    window.addEventListener(what, () => { touched = performance.now() }, { passive: true, capture: true, signal })
   }
   // As long as it plays all of them are held, not only the duck; but when it waits for people, or shows them how it went, they may
   // want to move the page. (Those who run after snacks need more room than those who skip.)
@@ -473,11 +486,11 @@ export async function gaga(stage, { program = fetch(new URL('gaga.wasm', import.
   // Browsers let a page make noise once it has been touched: a mouse counts when it is pressed, a finger only when it
   // is lifted. So with a finger the very first squeeze is silent, and the first thing to be heard is the letting go.
   for (const what of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) {
-    document.addEventListener(what, sound.unlock, { passive: true, capture: true })
+    document.addEventListener(what, sound.unlock, { passive: true, capture: true, signal })
   }
 
   // ---- its life ----
-  let made = null, throat = null
+  let made = null, throat = null, helps = 0
   const begin = (x = stage.clientWidth * startX, hidden = 0) => {
     measure()
     hands()
@@ -485,6 +498,8 @@ export async function gaga(stage, { program = fetch(new URL('gaga.wasm', import.
     if (throat !== null) w.voice(throat)
     w.begin(x * fine, (ground() - state.roof) * fine)
     if (hidden) w.hide(1)
+    // (What is played only once has been seen.)
+    if (helps > 0 && helps < 6) w.aide?.(helps)
     gone = false
     last = performance.now()
     fair = last + 2500
@@ -494,11 +509,13 @@ export async function gaga(stage, { program = fetch(new URL('gaga.wasm', import.
   /// `kept`: what the duck of another page remembers. This one takes that over in the place that people have given it here
   /// (it may be on a walk just now), and hidden if it was.
   const again = async kept => {
+    if (ended) return
     const place = kept && !gone && state.away < 0 ? [read(w.kept()).match(/^x (.*)$/m)[1] / fine, state.hidden] : []
     if (kept) memory = kept
     gone = true
     settle(null)
     await wake()
+    if (ended) return
     begin(...place)
     awake = false
     stir()
@@ -511,21 +528,52 @@ export async function gaga(stage, { program = fetch(new URL('gaga.wasm', import.
     measure(fine)
     hurry()
   }
-  await wake()
+  const sizes = new ResizeObserver(fit)
+  const sight = new IntersectionObserver(all => {
+    seen = all[all.length - 1].isIntersecting
+    stir()
+  }, { rootMargin: '-60px 0px' })
+  /// For good: nothing of it is left, neither on the page nor beside it. Returns what it remembers, for the next one (`kept`).
+  const close = () => {
+    if (ended) return memory
+    // It is put down, and its clock stands still.
+    seen = false
+    stir()
+    if (!gone) memory = read(w.kept())
+    ended = gone = true
+    settle(null)
+    for (const o of [sizes, sight]) o.disconnect()
+    ending.abort()
+    for (const what in ears) delete ears[what]
+    nest.terminate()
+    hatched(null)
+    sound.close()
+    canvas.remove()
+    grip.remove()
+    delete stage.dataset.duck
+    root.classList.remove('on-duck', 'holds-duck')
+    // (Whoever still has the duck in hand does not hold its memory with it. It may have been closed out of its own step: that ends first.)
+    queueMicrotask(() => { w = picture = home = null })
+    return memory
+  }
+  try {
+    await wake()
+  } catch (e) {
+    close()
+    throw e
+  }
   // (For some minutes after a new version has come, a browser may still have the program of the last one, which does not know that.)
   w.hatched?.()
   begin()
   ;(window.requestIdleCallback ?? (f => setTimeout(f, 300)))(() => {
+    if (ended) return
     sound.open()
     sound.stock(Array.from({ length: w.sounds() }, (_, i) => w.stock(i)))
   })
-  new ResizeObserver(fit).observe(stage)
-  new IntersectionObserver(all => {
-    seen = all[all.length - 1].isIntersecting
-    stir()
-  }, { rootMargin: '-60px 0px' }).observe(stage)
-  document.addEventListener('visibilitychange', stir)
-  document.addEventListener('fullscreenchange', hurry)
+  sizes.observe(stage)
+  sight.observe(stage)
+  document.addEventListener('visibilitychange', stir, { signal })
+  document.addEventListener('fullscreenchange', hurry, { signal })
   stir()
 
   return {
@@ -535,6 +583,7 @@ export async function gaga(stage, { program = fetch(new URL('gaga.wasm', import.
     fit,
     /// It had left; now it is back. Or it has been cared for on another page, and lives on with that memory.
     again,
+    close,
     get act() { return act },
     /// What it is saying.
     get words() { return words },
@@ -636,6 +685,15 @@ export async function gaga(stage, { program = fetch(new URL('gaga.wasm', import.
       live(performance.now())
       hurry()
     },
+    /// What an assistant on the page is at, and the duck acts that out: 'thinking', 'running', 'writing', 'retry' or 'waiting' until another
+    /// one comes, 'ok', 'stopped' and 'error' once; anything else is 'idle'. False: it cannot just now, and goes on with that when it can.
+    aide(name) {
+      helps = name === 'preparing' ? 2 : Math.max(0, AIDE.indexOf(name))
+      if (gone) return false
+      const yes = w.aide?.(helps)
+      hurry()
+      return !!yes
+    },
     /// Its mood jumps there, 0 to 100: to show what that looks like.
     feel(level) {
       if (gone) return
@@ -688,14 +746,16 @@ export function speaker(volume, make) {
   let ctx = null, out = null, waiting = [], playing = [], quiet = 0, orders = 0, filling = false, plan = [], age = 0
   /// Whether it has ever been open: before the page has been touched it may not be.
   let heard = false
+  /// What the page had said before about its noises (see `open`), and whether this has been put away for good.
+  let session = null, ended = false
   /// So much of what sounds together is let through as it is; above, it bends softly and never reaches 1.
   const LOUD = 0.6, MOST = 4
   /// How a sound is made that is to lie ready: at its own pitch, for a middling pull, by a fresh voice.
   const PLAIN = [1, 0.5, 0, 0, 0, 0]
   const open = () => {
-    if (ctx || !window.AudioContext) return
+    if (ctx || ended || !window.AudioContext) return
     // Beside other people's music, not instead of it. On an iPhone this also means: as silent as its switch says.
-    if (navigator.audioSession) navigator.audioSession.type = 'ambient'
+    if (navigator.audioSession) [session, navigator.audioSession.type] = [navigator.audioSession.type, 'ambient']
     ctx = new AudioContext({ latencyHint: 'interactive' })
     out = ctx.createGain()
     const bend = ctx.createWaveShaper(), rest = 0.98 - LOUD
@@ -818,6 +878,16 @@ export function speaker(volume, make) {
       waiting = []
       for (const v of playing.splice(0)) v.source.stop()
       if (ctx?.state === 'running') ctx.suspend()
+    },
+    /// Put away for good.
+    close() {
+      this.rest()
+      ended = true
+      clearTimeout(quiet)
+      shelf.length = lacks.length = 0
+      ctx?.close()
+      if (session) navigator.audioSession.type = session
+      ctx = out = null
     },
   }
 }

@@ -764,10 +764,18 @@ fn glint(p: Vec2, half: Vec2, turn: f32) -> f32 {
 
 /// A small cloud: three balls in one, each time a little different; white like the duck, and warm below.
 fn puff(c: &mut Canvas, mid: Vec2, r: f32, spin: f32, a: f32) {
+    cloud(c, mid, r, spin, a, [MILK, 0xEDD3B2, 0xB98A5C]);
+}
+/// The same of something that has burnt through.
+pub(crate) fn smoke(c: &mut Canvas, mid: Vec2, r: f32, spin: f32, a: f32) {
+    cloud(c, mid, r, spin, a, [0xB4AAA5, 0x857A76, 0x5E5450]);
+}
+#[inline(never)]
+fn cloud(c: &mut Canvas, mid: Vec2, r: f32, spin: f32, a: f32, [top, low, rim]: [u32; 3]) {
     let some = |k: f32| (spin * k).sin() * 0.10;
     let side = if spin > TAU * 0.5 { 1.0 } else { -1.0 };
     let balls = [(Vec2::new(-0.56 * side, 0.18 + some(3.0)), 0.40), (Vec2::new(0.02, -0.14), 0.54 + some(5.0)), (Vec2::new(0.58 * side, 0.12 + some(7.0)), 0.46)];
-    let coat = Coat { top: MILK, low: 0xEDD3B2, rim: ink(0xB98A5C, 0.60), wide: (r * 0.08).max(0.8), soft: r * 0.4, shade: 0.28 };
+    let coat = Coat { top, low, rim: ink(rim, 0.60), wide: (r * 0.08).max(0.8), soft: r * 0.4, shade: 0.28 };
     c.thing(mid, Vec2::new(1.1, 0.75) * r, &coat, a * 0.95, |p| {
         let d = balls.iter().fold(f32::MAX, |d, b| melt(d, circle(p / r - b.0, b.1), 0.14)) * r;
         // Light on every ball.

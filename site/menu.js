@@ -247,14 +247,18 @@ export function menus(duck, chosen) {
   }
 
   // Anything that happens elsewhere puts it away, as people know it.
+  const ending = new AbortController(), { signal } = ending
   document.addEventListener('pointerdown', e => {
     pressed = { x: e.clientX, y: e.clientY }
     if (box && !box.contains(e.target)) close()
-  }, true)
-  document.addEventListener('keydown', e => { if (box && e.key === 'Escape') close(true) })
-  window.addEventListener('blur', () => close())
-  window.addEventListener('resize', () => close())
-  document.addEventListener('scroll', () => { if (!few.matches) close() }, { passive: true })
+  }, { capture: true, signal })
+  document.addEventListener('keydown', e => { if (box && e.key === 'Escape') close(true) }, { signal })
+  window.addEventListener('blur', () => close(), { signal })
+  window.addEventListener('resize', () => close(), { signal })
+  document.addEventListener('scroll', () => { if (!few.matches) close() }, { passive: true, signal })
 
-  return { open, close, get shown() { return !!box } }
+  /// For good, before the duck is closed.
+  const end = () => { close(); ending.abort() }
+
+  return { open, close, end, get shown() { return !!box } }
 }

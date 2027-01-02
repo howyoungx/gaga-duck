@@ -665,6 +665,14 @@ pub extern "C" fn waits() -> u32 {
     with(|s| matches!(s.wanted, Some(Wanted::Act(_)))) as u32
 }
 
+/// What the assistant of the page is at, for the duck to show that: 0 nothing, 1 it thinks, 2 it works, 3 it writes its answer, 4 it tries
+/// again, 5 it waits for people; until another one is said. 6 done, 7 stopped, 8 it has failed: each is played once. Returns 1 if that is to
+/// be seen now or in a moment; 0 if the duck cannot just now: then it is kept in mind.
+#[no_mangle]
+pub extern "C" fn aide(state: u32) -> u32 {
+    with(|s| s.pet.aide(state)) as u32
+}
+
 /// The game is over, as if its cross had been pressed: whoever has only a keyboard cannot get there. One that it lets them wait for does
 /// not begin.
 #[no_mangle]
